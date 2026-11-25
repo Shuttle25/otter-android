@@ -7,6 +7,7 @@ import app.ottermsg.core.data.calls.IcePhase
 import app.ottermsg.core.data.calls.IceServerSpec
 import app.ottermsg.core.data.calls.MediaEngine
 import app.ottermsg.core.data.calls.MediaListener
+import app.ottermsg.core.data.calls.MediaStats
 import app.ottermsg.core.data.calls.PathInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +112,14 @@ class WebRtcEngine(private val context: Context) : MediaEngine {
             if (cont.isActive) cont.resume(path?.let { PathInfo(it, rtt.toLong()) })
         }
     }
+
+    // Video: stubs until M10 Task 10.
+    override suspend fun setCamera(on: Boolean) {}
+    override suspend fun setPaused(paused: Boolean) {}
+    override suspend fun switchCamera(): Boolean? = null
+    override suspend fun setSaver(saver: Boolean) {}
+    override suspend fun stats(): MediaStats? = null
+    override fun peerVideo() = false
 
     override fun close() {
         listener = null; trickle = false

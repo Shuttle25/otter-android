@@ -224,6 +224,8 @@ class CallManager @Inject constructor(
             is CallEffect.Missed -> alerts.missed(e.peer, lastLineChat)
             is CallEffect.Ended -> _ended.emit(e.outcome)
             CallEffect.Release -> release()
+            CallEffect.StartCamera, CallEffect.StopCamera, CallEffect.SwitchCamera, is CallEffect.SetVideoPaused,
+            is CallEffect.ApplySaver, is CallEffect.SendMedia -> {} // M10 Task 8
         }
     }
 
@@ -270,6 +272,8 @@ class CallManager @Inject constructor(
                 }
             }
             override fun onCandidate(c: Candidate) { if (engine === eng) { synchronized(pending) { pending += c }; scheduleFlush() } }
+            override fun onRemoteVideo(active: Boolean) {} // M10 Task 8
+            override fun onCameraError() {} // M10 Task 8
         })
         if (_muted.value) eng.setMuted(true)
         return eng

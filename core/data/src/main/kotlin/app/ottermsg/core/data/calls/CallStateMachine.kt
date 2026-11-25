@@ -39,6 +39,8 @@ class CallStateMachine {
             }
             is IceLost -> iceLost(ev)
             is Tick -> tick(ev)
+            is UserCamera, is UserSwitchCamera, is SaverChanged, is CameraDenied, is CameraFailed, is CameraSwitched,
+            is PeerVideo, is RemoteCamera, is RemoteVideo, is ScreenVisible, is Bandwidth -> emptyList() // Task 7
         }
     }
 
