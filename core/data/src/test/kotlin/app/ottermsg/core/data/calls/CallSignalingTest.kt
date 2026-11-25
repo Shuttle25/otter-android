@@ -5,6 +5,7 @@ import app.ottermsg.core.data.TestClock
 import app.ottermsg.core.data.TestGraph
 import app.ottermsg.proto.v1.CallAnswer
 import app.ottermsg.proto.v1.CallHangup
+import app.ottermsg.proto.v1.CallMedia
 import app.ottermsg.proto.v1.CallMessage
 import app.ottermsg.proto.v1.CallOffer
 import app.ottermsg.proto.v1.IceCandidate
@@ -106,6 +107,16 @@ class CallSignalingTest {
             assertTrue(msg.kindCase.name, item.expiresMs in before + CallSignaling.EXPIRY_MS..clock.now() + CallSignaling.EXPIRY_MS)
         }
         assertEquals(sent.size, b.db.outboxDao().due(Long.MAX_VALUE).size)
+    }
+
+    @Test fun cameraStateGoesOutNotUrgent() = runBlocking {
+        setup()
+        val m = CallMessage.newBuilder().setCallId(ByteString.copyFrom(callId.bytes()))
+            .setMedia(CallMedia.newBuilder().setCameraOn(true)).build()
+        CallSignaling(b.outbox, clock).send(a.me.userId, m)
+        val item = b.db.outboxDao().due(Long.MAX_VALUE).single()
+        assertFalse("camera state must not use the call-wake budget", item.urgent)
+        assertTrue(item.expiresMs > clock.now())
     }
 
     /** The caller cancels while the callee sleeps: the offer's push wakes it, the hangup (no push) comes in the same fetch. */

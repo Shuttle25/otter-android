@@ -21,7 +21,8 @@ class CallSignaling @Inject constructor(private val outbox: Outbox, private val 
     /**
      * 2-minute record expiry. Only an offer is urgent (its push wakes the callee): nodes count every urgent short-lived
      * envelope against the call-wake budget (D108), and the rest is fetched by a peer that is already awake — the callee
-     * woken by the offer, the caller held online by the call lease.
+     * woken by the offer, the caller held online by the call lease. The camera state (CallMedia) is never urgent
+     * either (D125: camera toggles must not use the call-wake budget).
      */
     override suspend fun send(peer: ByteArray, msg: CallMessage) {
         val now = clock.now()

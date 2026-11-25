@@ -206,6 +206,10 @@ class Settings @Inject constructor(private val dao: SettingsDao) {
     suspend fun callsRelayOnly(): Boolean = (int(CALLS_RELAY_ONLY) ?: 1) != 0
     suspend fun setCallsRelayOnly(v: Boolean) = putInt(CALLS_RELAY_ONLY, if (v) 1 else 0)
     fun observeCallsRelayOnly(): Flow<Boolean> = observeInt(CALLS_RELAY_ONLY, 1).map { it != 0 }
+    /** «Экономить трафик в видеозвонках» (D126): every call starts with the 360p ≤ 500 kbit/s cap; default off. */
+    suspend fun videoSaver(): Boolean = (int(VIDEO_SAVER) ?: 0) != 0
+    suspend fun setVideoSaver(v: Boolean) = putInt(VIDEO_SAVER, if (v) 1 else 0)
+    fun observeVideoSaver(): Flow<Boolean> = observeInt(VIDEO_SAVER, 0).map { it != 0 }
     suspend fun notificationPermissionAsked(): Boolean = (int(NOTIF_ASKED) ?: 0) != 0
     suspend fun setNotificationPermissionAsked() = putInt(NOTIF_ASKED, 1)
     /** The one-time «Звонки на заблокированном экране» prompt (USE_FULL_SCREEN_INTENT, Android 14+) was shown. */
@@ -269,6 +273,7 @@ class Settings @Inject constructor(private val dao: SettingsDao) {
         const val NOTIF_ASKED = "notifications_permission_asked"
         const val FSI_ASKED = "full_screen_intent_asked"
         const val CALLS_RELAY_ONLY = "calls_relay_only"
+        const val VIDEO_SAVER = "calls_video_saver"
         const val INSTALLED_MS = "installed_ms"
         const val RESTORE_PENDING = "restore_pending"
         const val SUPERSEDED = "superseded"
