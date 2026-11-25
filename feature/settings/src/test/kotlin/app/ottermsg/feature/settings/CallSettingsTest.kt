@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +23,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,13 +71,53 @@ class CallSettingsTest {
         compose.onNodeWithText("Звонки только через сервер").assertExists()
         compose.onNodeWithText("Разрешить звонки на заблокированном экране").performClick()
         assertEquals(1, fixes)
-        compose.onNode(isToggleable()).assertIsOn().performClick()
+        compose.onNode(isToggleable() and hasText("Звонки только через сервер")).assertIsOn().performClick()
         assertEquals(false, on)
-        compose.onNode(isToggleable()).assertIsOff()
+        compose.onNode(isToggleable() and hasText("Звонки только через сервер")).assertIsOff()
     }
 
     @Test fun fsiRowHiddenWhenAllowed() {
         compose.setContent { OtterTheme { CallSettingsRows(true, {}, fsiBlocked = false, onFsiFix = {}) } }
         compose.onNodeWithText("Разрешить звонки на заблокированном экране").assertDoesNotExist()
+    }
+
+    @Test fun videoSaverDefaultsOffAndTogglingSavesIt() {
+        val d = StandardTestDispatcher()
+        Dispatchers.setMain(d)
+        try {
+            runTest(d) {
+                val stored = MutableStateFlow(false)
+                val saved = mutableListOf<Boolean>()
+                val vm = SettingsViewModel(MutableStateFlow(null), MutableStateFlow(ConnectionState.Connecting), MutableStateFlow(true), {},
+                    saver = stored, saveSaver = { saved += it; stored.value = it })
+                advanceUntilIdle()
+                assertEquals(false, vm.videoSaver.value)
+                vm.setVideoSaver(true); advanceUntilIdle()
+                assertEquals(listOf(true), saved)
+                assertEquals(true, vm.videoSaver.value)
+            }
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun videoSaverIsOffBeforeTheStoreAnswers() {
+        val d = StandardTestDispatcher()
+        Dispatchers.setMain(d)
+        try {
+            val vm = SettingsViewModel(MutableStateFlow(null), MutableStateFlow(ConnectionState.Connecting), emptyFlow(), {})
+            assertEquals(false, vm.videoSaver.value)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun saverRowSitsUnderTheRelayRowAndToggles() {
+        var saver by mutableStateOf(false)
+        compose.setContent { OtterTheme { Column { CallSettingsRows(true, {}, fsiBlocked = false, onFsiFix = {}, saver = saver, onSaver = { saver = it }) } } }
+        compose.onNodeWithText("Видео до 360p и не больше 500 кбит/с").assertExists()
+        val row = compose.onNode(isToggleable() and hasText("Экономить трафик в видеозвонках"))
+        row.assertIsOff().performClick()
+        assertEquals(true, saver)
+        row.assertIsOn()
+        val top = compose.onNodeWithText("Звонки только через сервер").fetchSemanticsNode().boundsInRoot.top
+        val below = compose.onNodeWithText("Экономить трафик в видеозвонках").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("saver row is below the relay row", below > top)
     }
 }

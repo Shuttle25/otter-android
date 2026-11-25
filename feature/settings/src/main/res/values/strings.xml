@@ -75,6 +75,8 @@
     <string name="notif_mode_saver_off_hint">Проверяем каждые 15 минут: пробуждение через Google выключено</string>
     <string name="settings_calls_relay_only">Звонки только через сервер</string>
     <string name="settings_calls_relay_only_sub">Собеседник не увидит ваш IP-адрес</string>
+    <string name="settings_calls_video_saver">Экономить трафик в видеозвонках</string>
+    <string name="settings_calls_video_saver_sub">Видео до 360p и не больше 500 кбит/с</string>
     <string name="settings_calls_fsi">Разрешить звонки на заблокированном экране</string>
     <string name="settings_app_lock">Блокировка приложения</string>
     <string name="settings_app_lock_on">Включена</string>

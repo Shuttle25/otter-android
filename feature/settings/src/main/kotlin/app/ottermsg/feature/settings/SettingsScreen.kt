@@ -4,12 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.outlined.PhoneLocked
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -41,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import app.ottermsg.core.ui.components.OtterAvatar
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.DataSaverOn
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PersonAdd
@@ -77,11 +75,12 @@ class SettingsViewModel internal constructor(
     appLockOn: Flow<Boolean> = emptyFlow(), screenSecure: Flow<Boolean> = emptyFlow(),
     private val saveScreenSecure: suspend (Boolean) -> Unit = {}, themeMode: Flow<Int> = emptyFlow(),
     listed: Flow<Boolean> = emptyFlow(), private val saveListed: suspend (Boolean) -> Unit = {},
+    saver: Flow<Boolean> = emptyFlow(), private val saveSaver: suspend (Boolean) -> Unit = {},
 ) : ViewModel() {
     @Inject constructor(accounts: AccountRepository, sync: SyncEngine, settings: AppSettings, profile: ProfileRepository) :
         this(accounts.account, sync.connection, settings.observeCallsRelayOnly(), { settings.setCallsRelayOnly(it) },
             settings.observeAppLockOn(), settings.observeScreenSecure(), { settings.setScreenSecure(it) }, settings.observeThemeMode(),
-            settings.observeCatalogListed(), { profile.setListed(it) })
+            settings.observeCatalogListed(), { profile.setListed(it) }, settings.observeVideoSaver(), { settings.setVideoSaver(it) })
 
     /** «Звонки только через сервер» (D79), on by default. */
     val callsRelayOnly: StateFlow<Boolean> = relayOnly.stateIn(viewModelScope, SharingStarted.Eagerly, true)
@@ -98,6 +97,9 @@ class SettingsViewModel internal constructor(
     /** «Показывать меня в каталоге сети» (D136): signed into our own entry, off by default. */
     val catalogListed: StateFlow<Boolean> = listed.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     fun setCatalogListed(v: Boolean) { viewModelScope.launch { saveListed(v) } }
+    /** «Экономить трафик в видеозвонках» (D126), off by default. */
+    val videoSaver: StateFlow<Boolean> = saver.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setVideoSaver(v: Boolean) { viewModelScope.launch { saveSaver(v) } }
 }
 
 fun connectionLabel(state: ConnectionState): Int = when (state) {
@@ -118,6 +120,7 @@ fun SettingsRoute(onBack: () -> Unit, onInvite: () -> Unit, onProfile: () -> Uni
     val screenSecure by vm.screenSecure.collectAsStateWithLifecycle()
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
     val catalogListed by vm.catalogListed.collectAsStateWithLifecycle()
+    val saver by vm.videoSaver.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Re-read on every resume: the member may come back from Android's settings with full-screen ringing allowed.
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -148,30 +151,23 @@ fun SettingsRoute(onBack: () -> Unit, onInvite: () -> Unit, onProfile: () -> Uni
                     context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.packageName))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-            })
+            }, saver = saver, onSaver = vm::setVideoSaver)
             if (versionText.isNotEmpty()) VersionFooter(versionText)
         }
     }
 }
 
 /**
- * Call rows: the relay-only switch and, when Android 14+ forbids full-screen ringing on the lock screen, a one-tap fix
- * that opens the system page.
+ * Call rows: the relay-only switch, the video data saver switch right under it (D126) and, when Android 14+ forbids
+ * full-screen ringing on the lock screen, a one-tap fix that opens the system page.
  */
 @Composable
-internal fun CallSettingsRows(relayOnly: Boolean, onRelayOnly: (Boolean) -> Unit, fsiBlocked: Boolean, onFsiFix: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowWithCaptionMin)
-        .toggleable(value = relayOnly, onValueChange = onRelayOnly, role = Role.Switch)
-        .padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(Dimens.s16))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.settings_calls_relay_only), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.settings_calls_relay_only_sub), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = relayOnly, onCheckedChange = null)
-    }
+internal fun CallSettingsRows(relayOnly: Boolean, onRelayOnly: (Boolean) -> Unit, fsiBlocked: Boolean, onFsiFix: () -> Unit,
+                              saver: Boolean = false, onSaver: (Boolean) -> Unit = {}) {
+    SwitchRow(stringResource(R.string.settings_calls_relay_only), stringResource(R.string.settings_calls_relay_only_sub),
+        relayOnly, onRelayOnly, icon = Icons.Outlined.Dns)
+    SwitchRow(stringResource(R.string.settings_calls_video_saver), stringResource(R.string.settings_calls_video_saver_sub),
+        saver, onSaver, icon = Icons.Outlined.DataSaverOn)
     if (fsiBlocked) OtterSettingsRow(stringResource(R.string.settings_calls_fsi), icon = Icons.Outlined.PhoneLocked, onClick = onFsiFix)
 }
 
