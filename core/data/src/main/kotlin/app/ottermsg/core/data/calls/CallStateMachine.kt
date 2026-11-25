@@ -12,6 +12,10 @@ class CallStateMachine {
     var state: CallState = CallState.Idle
         private set
     private val ended = LinkedHashMap<CallId, Long>() // call ids already hung up (a hangup may overtake its offer)
+    /** Camera and video of the current call (D125–D127). */
+    var video: VideoState = VideoState()
+        private set
+    private val watchdog = VideoWatchdog()
 
     fun on(ev: CallEvent): List<CallEffect> {
         ended.entries.removeIf { ev.nowMs - it.value > 10 * 60_000 }
@@ -39,8 +43,17 @@ class CallStateMachine {
             }
             is IceLost -> iceLost(ev)
             is Tick -> tick(ev)
-            is UserCamera, is UserSwitchCamera, is SaverChanged, is CameraDenied, is CameraFailed, is CameraSwitched,
-            is PeerVideo, is RemoteCamera, is RemoteVideo, is ScreenVisible, is Bandwidth -> emptyList() // Task 7
+            is UserCamera -> if (ev.on) userCameraOn() else cameraOff()
+            is UserSwitchCamera -> if (video.cameraOn && inCall()) listOf(SwitchCamera) else emptyList()
+            is CameraSwitched -> { video = video.copy(front = ev.front); emptyList() }
+            is SaverChanged -> { video = video.copy(saver = ev.on); listOf(ApplySaver(ev.on)) }
+            is CameraDenied -> { video = video.copy(cameraDenied = true); emptyList() }
+            is CameraFailed -> cameraOff()
+            is PeerVideo -> peerVideo(ev)
+            is RemoteCamera -> { if (idOf(state) == ev.id) video = video.copy(remote = RemoteMedia(ev.cameraOn, ev.paused)); emptyList() }
+            is RemoteVideo -> { if (state != CallState.Idle) video = video.copy(remoteFrames = ev.active); emptyList() }
+            is ScreenVisible -> screen(ev)
+            is Bandwidth -> bandwidth(ev)
         }
     }
 
@@ -151,12 +164,75 @@ class CallStateMachine {
 
     private fun end(id: CallId, fx: List<CallEffect>, nowMs: Long): List<CallEffect> {
         ended[id] = nowMs
+        video = VideoState(hidden = video.hidden)
+        watchdog.reset()
         state = CallState.Idle
         return fx + Release
     }
 
     private fun idOf(s: CallState): CallId? = when (s) {
         is CallState.Outgoing -> s.id; is CallState.Incoming -> s.id; is CallState.Connecting -> s.id; is CallState.Active -> s.id
+        CallState.Idle -> null
+    }
+
+    /** Outgoing, connecting or active: the camera may be used (never while ringing, D127). */
+    private fun inCall() = state is CallState.Outgoing || state is CallState.Connecting || state is CallState.Active
+
+    /** The ONLY place StartCamera is produced (D127): reached from CallEvent.UserCamera(on = true) alone. */
+    private fun userCameraOn(): List<CallEffect> {
+        if (!inCall() || video.cameraOn || video.peerVideo == false) return emptyList()
+        video = video.copy(cameraOn = true, cameraDenied = false, netPaused = false)
+        watchdog.reset()
+        return listOf(StartCamera, SetVideoPaused(video.hidden)) + media()
+    }
+
+    private fun cameraOff(): List<CallEffect> {
+        if (!video.cameraOn) return emptyList()
+        video = video.copy(cameraOn = false, netPaused = false)
+        watchdog.reset()
+        return listOf(StopCamera) + media()
+    }
+
+    private fun peerVideo(ev: PeerVideo): List<CallEffect> {
+        if (!inCall()) return emptyList()
+        video = video.copy(peerVideo = ev.capable)
+        if (ev.capable || !video.cameraOn) return emptyList()
+        video = video.copy(cameraOn = false, netPaused = false)
+        watchdog.reset()
+        return listOf(StopCamera)
+    }
+
+    /** What the peer should show; nothing for a peer known to be old (it would ignore it anyway). */
+    private fun media(): List<CallEffect> {
+        if (video.peerVideo == false) return emptyList()
+        val (id, peer) = idPeer(state) ?: return emptyList()
+        val on = video.cameraOn && !video.hidden
+        return listOf(SendMedia(id, peer, cameraOn = on, paused = on && video.netPaused))
+    }
+
+    private fun screen(ev: ScreenVisible): List<CallEffect> {
+        val hidden = !ev.visible
+        if (hidden == video.hidden) return emptyList()
+        video = video.copy(hidden = hidden)
+        if (!video.cameraOn) return emptyList()
+        if (video.netPaused) watchdog.restartPaused(ev.nowMs) else watchdog.reset()
+        return listOf(SetVideoPaused(hidden || video.netPaused)) + media()
+    }
+
+    private fun bandwidth(ev: Bandwidth): List<CallEffect> {
+        if (state !is CallState.Active || !video.cameraOn || video.hidden || video.peerVideo != true) return emptyList()
+        return when (watchdog.sample(ev.availableKbps, ev.nowMs)) {
+            VideoWatchdog.Action.NONE -> emptyList()
+            VideoWatchdog.Action.PAUSE -> { video = video.copy(netPaused = true); listOf(SetVideoPaused(true)) + media() }
+            VideoWatchdog.Action.PROBE_START -> listOf(SetVideoPaused(false)) // test burst: the peer keeps the notice
+            VideoWatchdog.Action.PROBE_STOP -> listOf(SetVideoPaused(true))
+            VideoWatchdog.Action.RESUME -> { video = video.copy(netPaused = false); media() }
+        }
+    }
+
+    private fun idPeer(s: CallState): Pair<CallId, Peer>? = when (s) {
+        is CallState.Outgoing -> s.id to s.peer; is CallState.Incoming -> s.id to s.peer
+        is CallState.Connecting -> s.id to s.peer; is CallState.Active -> s.id to s.peer
         CallState.Idle -> null
     }
 
