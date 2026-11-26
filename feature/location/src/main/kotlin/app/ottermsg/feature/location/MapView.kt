@@ -91,6 +91,20 @@ fun MapPlaceholder(spec: MapSpec, modifier: Modifier) {
 
 private const val MARKERS = "otter-markers"
 
+/** A camera step: go to [target]; [zoom] null = keep the zoom the map has now. */
+internal data class CameraMove(val target: GeoPoint, val zoom: Double?)
+
+/**
+ * Where the camera goes for a new [spec], given the place and zoom the screen last asked for. Null = stay where the user
+ * panned or zoomed. A new place keeps the user's zoom unless the screen also asks for another zoom: the picker and the
+ * live map start on the world at zoom 1 and only then learn a position (zoom 15 / 14).
+ */
+internal fun cameraMove(lastCamera: GeoPoint?, lastZoom: Double?, spec: MapSpec): CameraMove? {
+    val zoomChanged = spec.zoom != lastZoom
+    if (spec.camera == lastCamera && !zoomChanged) return null
+    return CameraMove(spec.camera, if (zoomChanged) spec.zoom else null)
+}
+
 @Composable
 private fun MapLibreSurface(spec: MapSpec, modifier: Modifier) {
     val ctx = LocalContext.current
@@ -107,7 +121,7 @@ private fun MapLibreSurface(spec: MapSpec, modifier: Modifier) {
                 map.uiSettings.isTiltGesturesEnabled = false
                 val s = current.value
                 map.cameraPosition = CameraPosition.Builder().target(s.camera.latLng()).zoom(s.zoom).build()
-                holder.camera = s.camera
+                holder.camera = s.camera; holder.zoom = s.zoom
                 map.addOnCameraIdleListener { map.cameraPosition.target?.let { t -> current.value.onCenter?.invoke(GeoPoint(t.latitude, t.longitude)) } }
                 map.addOnMapLongClickListener { p -> current.value.onLongPress?.let { it(GeoPoint(p.latitude, p.longitude)); true } ?: false }
                 map.setStyle(Style.Builder().fromUri("asset://map/style.json")) { style ->
@@ -154,12 +168,17 @@ private class MapHolder {
     var map: MapLibreMap? = null
     var style: Style? = null
     var camera: GeoPoint? = null
+    var zoom: Double? = null
 
     fun apply(spec: MapSpec) {
         val map = map ?: return
         val style = style ?: return
         // the camera moves only when the screen asks for a new place, never back after the user panned
-        if (spec.camera != camera) { camera = spec.camera; map.animateCamera(CameraUpdateFactory.newLatLng(spec.camera.latLng())) }
+        cameraMove(camera, zoom, spec)?.let { m ->
+            camera = spec.camera; zoom = spec.zoom
+            map.animateCamera(m.zoom?.let { CameraUpdateFactory.newLatLngZoom(m.target.latLng(), it) }
+                ?: CameraUpdateFactory.newLatLng(m.target.latLng()))
+        }
         style.getSourceAs<GeoJsonSource>(MARKERS)?.setGeoJson(FeatureCollection.fromFeatures(spec.markers.map { m ->
             Feature.fromGeometry(Point.fromLngLat(m.point.lon, m.point.lat)).apply {
                 addStringProperty("label", m.label); addStringProperty("color", m.color)
