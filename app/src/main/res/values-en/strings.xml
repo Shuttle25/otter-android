@@ -41,4 +41,7 @@
     <string name="fsi_ask_text">To let an incoming call wake the phone and show full screen, allow Otter full-screen notifications.</string>
     <string name="fsi_ask_allow">Allow</string>
     <string name="fsi_ask_later">Not now</string>
+    <string name="notif_channel_location">Location</string>
+    <string name="location_sharing_title">You are sharing your location</string>
+    <string name="location_stop">Stop</string>
 </resources>

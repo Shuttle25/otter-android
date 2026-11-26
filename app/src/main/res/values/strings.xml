@@ -41,4 +41,7 @@
     <string name="fsi_ask_text">Чтобы входящий звонок будил телефон и показывался на весь экран, разрешите Otter полноэкранные уведомления.</string>
     <string name="fsi_ask_allow">Разрешить</string>
     <string name="fsi_ask_later">Не сейчас</string>
+    <string name="notif_channel_location">Местоположение</string>
+    <string name="location_sharing_title">Вы делитесь местоположением</string>
+    <string name="location_stop">Остановить</string>
 </resources>

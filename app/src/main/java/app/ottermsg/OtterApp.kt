@@ -11,6 +11,7 @@ import app.ottermsg.core.data.calls.CallManager
 import app.ottermsg.core.data.calls.CallState
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.di.ApplicationScope
+import app.ottermsg.core.data.location.LiveShares
 import app.ottermsg.core.data.push.PushMonitor
 import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.settings.Settings
@@ -41,6 +42,7 @@ class OtterApp : Application(), Configuration.Provider {
     @Inject lateinit var calls: dagger.Lazy<CallManager>
     @Inject lateinit var appLock: AppLock
     @Inject lateinit var notifier: dagger.Lazy<MessageNotifier>
+    @Inject lateinit var liveShares: dagger.Lazy<LiveShares>
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -63,6 +65,11 @@ class OtterApp : Application(), Configuration.Provider {
         appScope.launch(Dispatchers.Main) {
             accounts.account.filterNotNull().first()
             ProcessLifecycleOwner.get().lifecycle.addObserver(foregroundSync)
+        }
+        // A fresh process has no live-location service: own shares left on are stopped, never resumed (D142).
+        appScope.launch {
+            accounts.account.filterNotNull().first() // loaded below (or right after registration)
+            liveShares.get().stopOrphans()
         }
         appScope.launch {
             val available = PushAvailability.check(this@OtterApp)
