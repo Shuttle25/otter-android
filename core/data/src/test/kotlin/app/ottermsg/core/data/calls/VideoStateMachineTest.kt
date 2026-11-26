@@ -30,8 +30,8 @@ class VideoStateMachineTest {
         val m = CallStateMachine()
         m.on(Dial(id, anna, 0))
         assertTrue(StartCamera in m.on(UserCamera(true, 500)))               // ringing on their side: preview here
-        m.on(RemoteAnswer(id, "a", 1_000))
-        assertEquals(listOf(StopCamera), m.on(PeerVideo(false, 1_100)))
+        // an old app's answer has video = false (amendment A): no add-video offer, the camera goes off at once
+        assertEquals(listOf(ApplyAnswer("a"), StopCamera), m.on(RemoteAnswer(id, "a", 1_000, video = false)))
         assertFalse(m.video.cameraOn)
         assertEquals(false, m.video.peerVideo)
         assertTrue(m.on(UserCamera(true, 2_000)).isEmpty())

@@ -59,16 +59,62 @@ class CallManagerVideoTest {
     private fun engine() = engines.last()
     private fun media() = synchronized(transport.sent) { transport.sent.filter { it.second.kindCase == CallMessage.KindCase.MEDIA }.map { it.second } }
 
-    /** Our outgoing call answered by a 0.11 peer and connected. */
+    private fun offers() = synchronized(transport.sent) { transport.sent.filter { it.second.kindCase == CallMessage.KindCase.OFFER }.map { it.second.offer } }
+    private fun answers() = synchronized(transport.sent) { transport.sent.filter { it.second.kindCase == CallMessage.KindCase.ANSWER }.map { it.second.answer } }
+
+    /** Our outgoing call answered by a 0.12 peer, video added by the re-offer (amendment A), connected. */
     private fun activeOutgoing(): CallId {
         manager.dial(peer)
         settle("offer") { transport.sent.isNotEmpty() }
         val id = (manager.state.value as CallState.Outgoing).id
-        deliver(msg(id).setAnswer(CallAnswer.newBuilder().setSdp("answer-sdp")).build())
-        settle("answer applied") { "apply:answer-sdp" in engine().calls }
+        deliver(msg(id).setAnswer(CallAnswer.newBuilder().setSdp("answer-sdp").setVideo(true)).build())
+        settle("add-video offer") { offers().size == 2 }
+        assertEquals("addVideo", engine().video.first())
+        deliver(msg(id).setAnswer(CallAnswer.newBuilder().setSdp("answer-2").setVideo(true)).build())
+        settle("re-answer applied") { "apply:answer-2" in engine().calls }
         engine().listener!!.onIce(IcePhase.CONNECTED)
         settle("active") { manager.state.value is CallState.Active && manager.video.value.peerVideo == true }
         return id
+    }
+
+    @Test fun theFirstOfferIsAudioOnlyAndTheReOfferAddsVideo() {
+        val id = activeOutgoing()
+        val (first, add) = offers()
+        assertTrue(first.video); assertFalse(first.addVideo); assertFalse(first.restart)
+        assertTrue(add.video); assertTrue(add.addVideo); assertFalse(add.restart)
+        assertEquals("offer, answer, re-offer, re-answer", listOf("offer:false", "apply:answer-sdp", "offer:false", "apply:answer-2"),
+            engine().calls.filter { it.startsWith("offer") || it.startsWith("apply") })
+        assertEquals(1, engine().video.count { it == "addVideo" })
+        assertEquals(id, (manager.state.value as CallState.Active).id)
+    }
+
+    @Test fun theCalleeAnswersTheAddVideoOfferWithoutAReceipt() {
+        val id = CallId.random()
+        deliver(msg(id).setOffer(CallOffer.newBuilder().setSdp("their-offer").setVideo(true)).build())
+        settle("ringing") { alerts.incoming.isNotEmpty() }
+        manager.accept()
+        settle("answered") { answers().size == 1 }
+        assertTrue("every 0.12 answer says it can do video", answers().single().video)
+        engine().listener!!.onIce(IcePhase.CONNECTED)
+        settle("active") { manager.state.value is CallState.Active }
+        assertEquals(null, manager.video.value.peerVideo)
+        deliver(msg(id).setOffer(CallOffer.newBuilder().setSdp("add-offer").setVideo(true).setAddVideo(true)).build())
+        settle("re-answered") { answers().size == 2 && manager.video.value.peerVideo == true }
+        assertTrue(answers().last().video)
+        assertTrue("answer:add-offer" in engine().calls)
+        assertEquals("a receipt for the first offer only", listOf(id), transport.delivered.toList())
+        assertEquals("the callee never adds video itself", 0, engine().video.count { it == "addVideo" })
+    }
+
+    @Test fun anOldCallerMeansNoVideo() {
+        val id = CallId.random()
+        deliver(msg(id).setOffer(CallOffer.newBuilder().setSdp("their-offer")).build()) // 0.11: no video field
+        settle("ringing") { alerts.incoming.isNotEmpty() }
+        manager.accept()
+        settle("old caller seen") { answers().size == 1 && manager.video.value.peerVideo == false }
+        manager.userCamera(true)
+        test.advanceTimeBy(1_000); test.runCurrent()
+        assertTrue(engine().video.isEmpty())
     }
 
     private fun cameraOn() { manager.userCamera(true); settle("camera") { "camera:true" in engine().video } }
@@ -77,7 +123,7 @@ class CallManagerVideoTest {
         val id = activeOutgoing()
         cameraOn()
         settle("media sent") { media().isNotEmpty() }
-        assertEquals(listOf("camera:true", "paused:false"), engine().video.toList())
+        assertEquals(listOf("addVideo", "camera:true", "paused:false"), engine().video.toList())
         val m = media().single()
         assertEquals(id, CallId.of(m.callId.toByteArray()))
         assertTrue(m.media.cameraOn); assertFalse(m.media.paused)
@@ -89,7 +135,7 @@ class CallManagerVideoTest {
 
     @Test fun answeringWithTheCallersCameraOnNeverOpensOurs() {
         val id = CallId.random()
-        deliver(msg(id).setOffer(CallOffer.newBuilder().setSdp("their-offer")).build())
+        deliver(msg(id).setOffer(CallOffer.newBuilder().setSdp("their-offer").setVideo(true)).build())
         deliver(msg(id).setMedia(CallMedia.newBuilder().setCameraOn(true)).build())
         settle("ringing") { alerts.incoming.isNotEmpty() && manager.video.value.remote?.cameraOn == true }
         manager.accept()
@@ -106,10 +152,10 @@ class CallManagerVideoTest {
     @Test fun anOldPeerKeepsTheCameraOff() {
         manager.dial(peer)
         settle("offer") { transport.sent.isNotEmpty() }
-        engine().peerVideoResult = false
         val id = (manager.state.value as CallState.Outgoing).id
-        deliver(msg(id).setAnswer(CallAnswer.newBuilder().setSdp("answer-sdp")).build())
+        deliver(msg(id).setAnswer(CallAnswer.newBuilder().setSdp("answer-sdp")).build()) // 0.11: video = false
         settle("old peer seen") { manager.video.value.peerVideo == false }
+        assertEquals("no add-video offer to an old app", 1, offers().size)
         manager.userCamera(true)
         test.advanceTimeBy(1_000); test.runCurrent()
         assertTrue(engine().video.isEmpty())

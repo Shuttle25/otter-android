@@ -53,12 +53,13 @@ class FakeEngine : MediaEngine {
     override fun setMuted(muted: Boolean) { calls += "muted:$muted" }
     @Volatile var livePath: PathInfo? = PathInfo("relay-udp", 40) // null = no selected pair (e.g. the peer already closed)
     override suspend fun path() = livePath
-    /** Video calls in order: "camera:true", "paused:false", "switch" (kept apart from [calls], whose exact lists M8 tests assert). */
+    /** Video calls in order: "addVideo", "camera:true", "paused:false", "switch" (kept apart from [calls], whose exact lists M8 tests assert). */
     val video: MutableList<String> = Collections.synchronizedList(mutableListOf())
     @Volatile var saver: Boolean? = null
     @Volatile var peerVideoResult = true
     @Volatile var nextStats: MediaStats? = null
     @Volatile var front = true
+    override suspend fun addVideo() { video += "addVideo" }
     override suspend fun setCamera(on: Boolean) { video += "camera:$on" }
     override suspend fun setPaused(paused: Boolean) { video += "paused:$paused" }
     override suspend fun switchCamera(): Boolean? { video += "switch"; front = !front; return front }

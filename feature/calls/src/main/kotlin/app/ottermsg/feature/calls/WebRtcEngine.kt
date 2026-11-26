@@ -43,10 +43,11 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * WebRTC M150 engine (D76/D77, video D125–D128): Opus mono with DTX, one audio and one video transceiver in every call
- * (unified plan, max-bundle: one ICE transport, one TURN allocation), ICE policy RELAY when «Звонки только через
- * сервер» is on. Video: the camera is attached with RtpSender.setTrack and detached with setTrack(null), never a new
- * offer. One instance per call.
+ * WebRTC M150 engine (D76/D77, video D125–D128): Opus mono with DTX, unified plan, max-bundle (one ICE transport, one
+ * TURN allocation), ICE policy RELAY when «Звонки только через сервер» is on. Video (amendment A): the first offer is
+ * audio-only (an app before 0.12.0 crashes natively on a video section); the caller adds one track-less sendrecv video
+ * transceiver with [addVideo] and re-offers once. Afterwards the camera is attached with RtpSender.setTrack and
+ * detached with setTrack(null), never a new offer. One instance per call.
  */
 class WebRtcEngine(
     private val context: Context,
@@ -132,28 +133,36 @@ class WebRtcEngine(
         Unit
     }
 
-    override suspend fun offer(restart: Boolean): String {
+    override suspend fun addVideo() = withContext(Dispatchers.Default) {
         val p = checkNotNull(pc)
-        // M10: the caller adds the video section once; it stays for ICE restarts (no renegotiation for the camera)
+        // the video section stays for ICE restarts (no renegotiation for the camera)
         if (video && videoTx == null) videoTx = p.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
             RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV, listOf("s0")))
         attachRemote()
+    }
+
+    override suspend fun offer(restart: Boolean): String {
+        val p = checkNotNull(pc)
         if (restart) p.restartIce()
+        // a re-offer within the connected call (add-video) needs no new candidates: the bundled transport exists
+        val gather = restart || p.remoteDescription == null
         val sdp = suspendSdp { p.createOffer(it, MediaConstraints()) }
-        return setLocalAndGather(p, SessionDescription(sdp.type, tuneOpus(sdp.description)))
+        return setLocalAndGather(p, SessionDescription(sdp.type, tuneOpus(sdp.description)), gather)
     }
 
     override suspend fun answer(remoteOffer: String): String {
         val p = checkNotNull(pc)
+        // first offer, or an ICE restart (new ufrag): wait for candidates; the add-video re-offer keeps the transport
+        val gather = p.remoteDescription?.description?.let { iceUfrag(it) != iceUfrag(remoteOffer) } ?: true
         suspendSet { p.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, remoteOffer)) }
-        // M10: a remote video section created its own transceiver (JSEP matches only addTrack ones): make it sendrecv.
-        // An offer from an app before 0.12.0 has no video section → no transceiver → peerVideo() false.
+        // M10: the add-video re-offer's video section created its own transceiver (JSEP matches only addTrack ones):
+        // make it sendrecv. A first offer never has a video section (amendment A) → no transceiver yet.
         if (video && videoTx == null) videoTx = p.transceivers.firstOrNull {
             it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO && !it.isStopped
         }?.also { it.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV) }
         attachRemote()
         val sdp = suspendSdp { p.createAnswer(it, MediaConstraints()) }
-        val local = setLocalAndGather(p, SessionDescription(sdp.type, tuneOpus(sdp.description)))
+        val local = setLocalAndGather(p, SessionDescription(sdp.type, tuneOpus(sdp.description)), gather)
         applyCaps()
         return local
     }
@@ -168,7 +177,7 @@ class WebRtcEngine(
     override fun addCandidates(c: List<Candidate>) { c.forEach { pc?.addIceCandidate(IceCandidate(it.sdpMid, it.mLineIndex, it.sdp)) } }
     override fun setMuted(muted: Boolean) { track?.setEnabled(!muted) }
 
-    /** An app before 0.12.0 answers our video section recvonly (or rejects it): only sendrecv means video works. */
+    /** After the add-video exchange only sendrecv means video works (null/inactive/recvonly: it does not). */
     override fun peerVideo(): Boolean = videoTx?.currentDirection == RtpTransceiver.RtpTransceiverDirection.SEND_RECV
 
     override suspend fun setCamera(on: Boolean) = withContext(Dispatchers.Default) {
@@ -309,12 +318,12 @@ class WebRtcEngine(
         remoteVideo = t
     }
 
-    /** Sets the local description and waits ≤ 2 s for candidates (D81); later ones are trickled. */
-    private suspend fun setLocalAndGather(p: PeerConnection, sdp: SessionDescription): String {
+    /** Sets the local description and waits ≤ 2 s for candidates (D81) when [gather]; later ones are trickled. */
+    private suspend fun setLocalAndGather(p: PeerConnection, sdp: SessionDescription, gather: Boolean = true): String {
         trickle = false
         gatheringDone = CompletableDeferred()
         suspendSet { p.setLocalDescription(it, sdp) }
-        withTimeoutOrNull(CallTimers.GATHER_MS) { gatheringDone?.await() }
+        if (gather) withTimeoutOrNull(CallTimers.GATHER_MS) { gatheringDone?.await() }
         trickle = true
         return p.localDescription.description // includes the candidates gathered so far
     }
@@ -359,6 +368,9 @@ class WebRtcEngine(
     }
 
     companion object {
+        private fun iceUfrag(sdp: String): String? =
+            sdp.lineSequence().firstOrNull { it.startsWith("a=ice-ufrag:") }?.trim()
+
         /** No remote frame for this long → onRemoteVideo(false) (checked in [stats], once a second). */
         private const val REMOTE_IDLE_NS = 2_000_000_000L
         private val log = Logger.getLogger("WebRtcEngine")

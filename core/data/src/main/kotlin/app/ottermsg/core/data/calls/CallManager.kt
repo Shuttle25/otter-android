@@ -152,11 +152,13 @@ class CallManager @Inject constructor(
             val now = clock.now()
             when (msg.kindCase) {
                 CallMessage.KindCase.OFFER -> {
-                    if (!msg.offer.restart) runCatching { transport.delivered(from, msg.callId.toByteArray()) }
-                    val busy = runCatching { systemBusy() }.getOrDefault(false)
-                    post(CallEvent.RemoteOffer(id, peer, msg.offer.sdp, msg.offer.restart, createdMs, busy, now))
+                    val o = msg.offer
+                    // a receipt only for a first offer: it switches the caller to «Звонит…»
+                    if (!o.restart && !o.addVideo) runCatching { transport.delivered(from, msg.callId.toByteArray()) }
+                    val busy = !o.addVideo && runCatching { systemBusy() }.getOrDefault(false)
+                    post(CallEvent.RemoteOffer(id, peer, o.sdp, o.restart, createdMs, busy, now, video = o.video, addVideo = o.addVideo))
                 }
-                CallMessage.KindCase.ANSWER -> post(CallEvent.RemoteAnswer(id, msg.answer.sdp, now))
+                CallMessage.KindCase.ANSWER -> post(CallEvent.RemoteAnswer(id, msg.answer.sdp, now, video = msg.answer.video))
                 CallMessage.KindCase.CANDIDATES -> ops.trySend(Op.RemoteCandidates(id,
                     msg.candidates.candidatesList.map { Candidate(it.sdpMid, it.sdpMlineIndex, it.candidate) }))
                 CallMessage.KindCase.HANGUP -> post(CallEvent.RemoteHangup(id, reasonOf(msg.hangup.reason), now))
@@ -218,20 +220,23 @@ class CallManager @Inject constructor(
                     sentOffers += e.id.hex
                     while (sentOffers.size > 16) sentOffers.remove(sentOffers.first())
                 }
+                if (e.addVideo) eng.addVideo()
                 val sdp = eng.offer(e.restart)
-                transport.send(e.peer.id, msg(e.id).setOffer(CallOffer.newBuilder().setSdp(sdp).setRestart(e.restart)).build())
+                // every offer says we can do video; only the add-video one carries a video section (amendment A)
+                transport.send(e.peer.id, msg(e.id).setOffer(CallOffer.newBuilder().setSdp(sdp).setRestart(e.restart)
+                    .setVideo(true).setAddVideo(e.addVideo)).build())
             }
             is CallEffect.SendAnswer -> {
                 val eng = engineFor(e.id, e.peer)
                 val sdp = eng.answer(e.offerSdp)
-                post(CallEvent.PeerVideo(eng.peerVideo(), clock.now()))
+                if (e.addVideo) post(CallEvent.PeerVideo(eng.peerVideo(), clock.now()))
                 remoteReady = true
                 applyPendingRemote(e.id)
-                transport.send(e.peer.id, msg(e.id).setAnswer(CallAnswer.newBuilder().setSdp(sdp)).build())
+                transport.send(e.peer.id, msg(e.id).setAnswer(CallAnswer.newBuilder().setSdp(sdp).setVideo(true)).build())
             }
             is CallEffect.ApplyAnswer -> engine?.let { eng ->
                 eng.applyAnswer(e.sdp)
-                post(CallEvent.PeerVideo(eng.peerVideo(), clock.now()))
+                if (e.addVideo) post(CallEvent.PeerVideo(eng.peerVideo(), clock.now()))
                 remoteReady = true
                 trickleTo?.first?.let { applyPendingRemote(it) }
             }

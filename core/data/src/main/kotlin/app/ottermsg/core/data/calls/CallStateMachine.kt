@@ -2,6 +2,7 @@ package app.ottermsg.core.data.calls
 
 import app.ottermsg.core.data.calls.CallEffect.*
 import app.ottermsg.core.data.calls.CallEvent.*
+import app.ottermsg.core.data.calls.CallTimers.ADD_VIDEO_MS
 import app.ottermsg.core.data.calls.CallTimers.ICE_CONNECT_MS
 import app.ottermsg.core.data.calls.CallTimers.ICE_RESTART_MS
 import app.ottermsg.core.data.calls.CallTimers.MAX_SKEW_MS
@@ -17,6 +18,15 @@ class CallStateMachine {
         private set
     private val watchdog = VideoWatchdog()
 
+    /** Caller: the offer whose answer we wait for after the first one (one negotiation at a time, amendment A). */
+    private enum class Nego { RESTART, ADD_VIDEO }
+    private var awaiting: Nego? = null
+    private var awaitingSinceMs = 0L
+    /** Caller: an ICE restart became due while the add-video exchange was pending. */
+    private var restartQueued = false
+    /** Callee: answered a video-capable caller, waiting for its add-video re-offer since then. */
+    private var addVideoWaitSinceMs: Long? = null
+
     fun on(ev: CallEvent): List<CallEffect> {
         ended.entries.removeIf { ev.nowMs - it.value > 10 * 60_000 }
         return when (ev) {
@@ -27,6 +37,7 @@ class CallStateMachine {
             is RemoteHangup -> remoteHangup(ev)
             is Accept -> (state as? CallState.Incoming)?.let {
                 state = CallState.Connecting(it.id, it.peer, outgoing = false, sinceMs = ev.nowMs)
+                if (video.peerVideo == null) addVideoWaitSinceMs = ev.nowMs
                 listOf(SendAnswer(it.id, it.peer, it.offerSdp))
             } ?: emptyList()
             is Decline -> (state as? CallState.Incoming)?.let {
@@ -65,6 +76,16 @@ class CallStateMachine {
 
     private fun remoteOffer(ev: RemoteOffer): List<CallEffect> {
         val s = state
+        if (ev.addVideo) { // only ever within a call we answered; never a new call (amendment A)
+            val same = when (s) {
+                is CallState.Active -> s.id == ev.id && !s.outgoing
+                is CallState.Connecting -> s.id == ev.id && !s.outgoing
+                else -> false
+            }
+            if (!same) return emptyList()
+            addVideoWaitSinceMs = null
+            return listOf(SendAnswer(ev.id, ev.peer, ev.sdp, addVideo = true))
+        }
         if (ev.restart) {
             val same = (s as? CallState.Active)?.id == ev.id || (s as? CallState.Connecting)?.id == ev.id
             return if (same) listOf(SendAnswer(ev.id, ev.peer, ev.sdp)) else emptyList()
@@ -77,7 +98,10 @@ class CallStateMachine {
         if (s is CallState.Outgoing && s.peer == ev.peer) { // glare (D78)
             if (ev.id < s.id) {
                 state = CallState.Connecting(ev.id, ev.peer, outgoing = false, sinceMs = ev.nowMs)
-                return listOf(SendAnswer(ev.id, ev.peer, ev.sdp))
+                // our own call was dropped: forget what its preview or answer may have set
+                video = video.copy(peerVideo = if (ev.video) null else false)
+                if (ev.video) addVideoWaitSinceMs = ev.nowMs
+                return listOf(SendAnswer(ev.id, ev.peer, ev.sdp)) + (if (!ev.video && video.cameraOn) cameraOff() else emptyList())
             }
             return emptyList()
         }
@@ -87,16 +111,50 @@ class CallStateMachine {
             return listOf(SendHangup(ev.id, ev.peer, HangupReason.BUSY), Line(ev.peer, CallOutcome.MISSED, 0, ev.nowMs), Missed(ev.peer, ev.nowMs))
         }
         state = CallState.Incoming(ev.id, ev.peer, ev.sdp, sinceMs = ev.nowMs)
+        if (!ev.video) video = video.copy(peerVideo = false) // a caller before 0.12.0 (amendment A)
         return emptyList()
     }
 
     private fun remoteAnswer(ev: RemoteAnswer): List<CallEffect> = when (val s = state) {
         is CallState.Outgoing -> if (s.id == ev.id) {
             state = CallState.Connecting(s.id, s.peer, outgoing = true, sinceMs = ev.nowMs)
-            listOf(ApplyAnswer(ev.sdp))
+            if (ev.video) { // a 0.12+ callee: add the video section by one re-offer (amendment A)
+                awaiting = Nego.ADD_VIDEO; awaitingSinceMs = ev.nowMs
+                listOf(ApplyAnswer(ev.sdp), SendOffer(s.id, s.peer, restart = false, addVideo = true))
+            } else listOf(ApplyAnswer(ev.sdp)) + peerVideo(PeerVideo(false, ev.nowMs))
         } else emptyList()
-        is CallState.Active -> if (s.id == ev.id && s.outgoing) listOf(ApplyAnswer(ev.sdp)) else emptyList()
+        is CallState.Connecting -> if (s.id == ev.id && s.outgoing) laterAnswer(ev) else emptyList()
+        is CallState.Active -> if (s.id == ev.id && s.outgoing) laterAnswer(ev) else emptyList()
         else -> emptyList()
+    }
+
+    /** The answer to our restart or add-video offer; nothing is applied when we wait for none (a duplicate or late one). */
+    private fun laterAnswer(ev: RemoteAnswer): List<CallEffect> = when (awaiting) {
+        null -> emptyList()
+        Nego.RESTART -> { awaiting = null; listOf(ApplyAnswer(ev.sdp)) }
+        Nego.ADD_VIDEO -> { awaiting = null; listOf(ApplyAnswer(ev.sdp, addVideo = true)) + queuedRestart() }
+    }
+
+    private fun queuedRestart(): List<CallEffect> {
+        if (!restartQueued) return emptyList()
+        restartQueued = false
+        val (id, peer) = idPeer(state) ?: return emptyList()
+        awaiting = Nego.RESTART
+        return listOf(SendOffer(id, peer, restart = true))
+    }
+
+    /** Tick: the add-video exchange did not finish in time → no video in this call. */
+    private fun videoTimeouts(nowMs: Long): List<CallEffect> {
+        if (awaiting == Nego.ADD_VIDEO && nowMs - awaitingSinceMs >= ADD_VIDEO_MS) {
+            awaiting = null
+            return peerVideo(PeerVideo(false, nowMs)) + queuedRestart()
+        }
+        val since = addVideoWaitSinceMs
+        if (since != null && nowMs - since >= 2 * ADD_VIDEO_MS) {
+            addVideoWaitSinceMs = null
+            if (video.peerVideo == null) return peerVideo(PeerVideo(false, nowMs))
+        }
+        return emptyList()
     }
 
     private fun remoteHangup(ev: RemoteHangup): List<CallEffect> {
@@ -141,10 +199,18 @@ class CallStateMachine {
         if (s.restarted) { state = s.copy(lostSinceMs = ev.nowMs); return emptyList() }
         state = s.copy(lostSinceMs = ev.nowMs, restarted = true)
         // only the caller restarts (no restart glare); the callee waits for the restart offer
-        return if (s.outgoing) listOf(SendOffer(s.id, s.peer, restart = true)) else emptyList()
+        if (!s.outgoing) return emptyList()
+        if (awaiting == Nego.ADD_VIDEO) { restartQueued = true; return emptyList() } // one negotiation at a time
+        awaiting = Nego.RESTART
+        return listOf(SendOffer(s.id, s.peer, restart = true))
     }
 
-    private fun tick(ev: Tick): List<CallEffect> = when (val s = state) {
+    private fun tick(ev: Tick): List<CallEffect> {
+        val fx = callTick(ev)
+        return if (state == CallState.Idle) fx else videoTimeouts(ev.nowMs) + fx
+    }
+
+    private fun callTick(ev: Tick): List<CallEffect> = when (val s = state) {
         is CallState.Outgoing -> if (ev.nowMs - s.sinceMs < RING_MS) emptyList() else
             end(s.id, listOf(SendHangup(s.id, s.peer, HangupReason.TIMEOUT), Line(s.peer, CallOutcome.NO_ANSWER, 0, ev.nowMs),
                 Ended(CallOutcome.NO_ANSWER)), ev.nowMs)
@@ -166,6 +232,7 @@ class CallStateMachine {
         ended[id] = nowMs
         video = VideoState(hidden = video.hidden)
         watchdog.reset()
+        awaiting = null; restartQueued = false; addVideoWaitSinceMs = null
         state = CallState.Idle
         return fx + Release
     }

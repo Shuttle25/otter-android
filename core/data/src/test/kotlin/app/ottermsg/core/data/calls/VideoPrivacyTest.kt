@@ -15,8 +15,9 @@ class VideoPrivacyTest {
 
     /** One event of every kind except UserCamera(on = true). */
     private fun others(now: Long, r: Random): List<CallEvent> = listOf(
-        Dial(id, anna, now), OfferDelivered(id, now), RemoteOffer(id, anna, "o", r.nextBoolean(), now - 1, false, now),
-        RemoteAnswer(id, "a", now), RemoteHangup(id, HangupReason.NORMAL, now), Accept(now), Decline(now), HangUp(now),
+        Dial(id, anna, now), OfferDelivered(id, now), RemoteOffer(id, anna, "o", r.nextBoolean(), now - 1, false, now,
+            video = r.nextBoolean(), addVideo = r.nextBoolean()),
+        RemoteAnswer(id, "a", now, video = r.nextBoolean()), RemoteHangup(id, HangupReason.NORMAL, now), Accept(now), Decline(now), HangUp(now),
         IceConnected(now), IceLost(now), Tick(now), UserCamera(false, now), UserSwitchCamera(now),
         SaverChanged(r.nextBoolean(), now), CameraDenied(now), CameraFailed(now), CameraSwitched(r.nextBoolean(), now),
         PeerVideo(r.nextBoolean(), now), RemoteCamera(id, true, r.nextBoolean(), now), RemoteVideo(r.nextBoolean(), now),
@@ -52,7 +53,7 @@ class VideoPrivacyTest {
     @Test fun aTapStartsTheCameraOnlyInACall() {
         val m = CallStateMachine()
         assertTrue(m.on(UserCamera(true, 0)).isEmpty())                     // idle
-        m.on(RemoteOffer(id, anna, "o", false, 0, false, 1))
+        m.on(RemoteOffer(id, anna, "o", false, 0, false, 1, video = true))  // a 0.12 caller
         assertTrue("never while ringing", m.on(UserCamera(true, 2)).isEmpty())
         m.on(Accept(3)); m.on(IceConnected(4))
         assertTrue(StartCamera in m.on(UserCamera(true, 5)))

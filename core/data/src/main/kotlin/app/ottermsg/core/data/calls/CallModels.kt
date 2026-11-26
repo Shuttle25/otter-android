@@ -29,6 +29,9 @@ object CallTimers { // D81
     const val ICE_CONNECT_MS = 15_000L
     const val ICE_RESTART_MS = 20_000L
     const val GATHER_MS = 2_000L
+    /** Caller: no answer to the add-video re-offer within this → the peer cannot do video (amendment A). The callee
+     *  waits twice as long for that re-offer after answering (it starts only when the caller has our answer). */
+    const val ADD_VIDEO_MS = 10_000L
     /** Login allows ±5 min (D52); an offer dated further ahead is not trusted to be fresh (D108). */
     const val MAX_SKEW_MS = 5 * 60_000L
 }
@@ -55,7 +58,8 @@ data class RemoteMedia(val cameraOn: Boolean, val paused: Boolean)
 
 /** Camera and video of the current call (D125–D127). Reset when the call ends (only [hidden] survives). */
 data class VideoState(
-    /** null until the offer/answer exchange shows it; false: the peer's app is older than 0.12.0. */
+    /** null until the add-video exchange shows it (amendment A); false: the peer's app is older than 0.12.0, or the
+     *  exchange did not finish in time. */
     val peerVideo: Boolean? = null,
     val cameraOn: Boolean = false,
     val front: Boolean = true,
@@ -89,9 +93,12 @@ sealed interface CallEvent {
     val nowMs: Long
     data class Dial(val id: CallId, val peer: Peer, override val nowMs: Long) : CallEvent
     data class OfferDelivered(val id: CallId, override val nowMs: Long) : CallEvent
+    /** [video]: the caller's app can do video (0.12+); [addVideo]: the re-offer that adds the video section (amendment A). */
     data class RemoteOffer(val id: CallId, val peer: Peer, val sdp: String, val restart: Boolean, val createdMs: Long,
-                           val systemBusy: Boolean, override val nowMs: Long) : CallEvent
-    data class RemoteAnswer(val id: CallId, val sdp: String, override val nowMs: Long) : CallEvent
+                           val systemBusy: Boolean, override val nowMs: Long,
+                           val video: Boolean = false, val addVideo: Boolean = false) : CallEvent
+    /** [video]: the answerer's app can do video (0.12+). */
+    data class RemoteAnswer(val id: CallId, val sdp: String, override val nowMs: Long, val video: Boolean = false) : CallEvent
     data class RemoteHangup(val id: CallId, val reason: HangupReason, override val nowMs: Long) : CallEvent
     data class Accept(override val nowMs: Long) : CallEvent
     data class Decline(override val nowMs: Long) : CallEvent
@@ -120,9 +127,12 @@ sealed interface CallEvent {
 }
 
 sealed interface CallEffect {
-    data class SendOffer(val id: CallId, val peer: Peer, val restart: Boolean) : CallEffect
-    data class SendAnswer(val id: CallId, val peer: Peer, val offerSdp: String) : CallEffect
-    data class ApplyAnswer(val sdp: String) : CallEffect
+    /** [addVideo]: add the video transceiver, then re-offer (caller only, once, after the first answer). */
+    data class SendOffer(val id: CallId, val peer: Peer, val restart: Boolean, val addVideo: Boolean = false) : CallEffect
+    /** [addVideo]: answers the add-video re-offer; afterwards the engine tells whether video was negotiated. */
+    data class SendAnswer(val id: CallId, val peer: Peer, val offerSdp: String, val addVideo: Boolean = false) : CallEffect
+    /** [addVideo]: the answer to our add-video re-offer; afterwards the engine tells whether video was negotiated. */
+    data class ApplyAnswer(val sdp: String, val addVideo: Boolean = false) : CallEffect
     data class SendHangup(val id: CallId, val peer: Peer, val reason: HangupReason) : CallEffect
     data class Line(val peer: Peer, val outcome: CallOutcome, val durationS: Long, val atMs: Long) : CallEffect
     data class Missed(val peer: Peer, val atMs: Long) : CallEffect

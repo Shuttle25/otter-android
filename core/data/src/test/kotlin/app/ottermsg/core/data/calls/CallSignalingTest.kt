@@ -91,8 +91,12 @@ class CallSignalingTest {
         fun m() = CallMessage.newBuilder().setCallId(ByteString.copyFrom(callId.bytes()))
         val sent = listOf(
             m().setOffer(CallOffer.newBuilder().setSdp("v=0")).build() to true,
+            m().setOffer(CallOffer.newBuilder().setSdp("v=0").setVideo(true)).build() to true,
             m().setOffer(CallOffer.newBuilder().setSdp("v=0").setRestart(true)).build() to true,
+            // M10 amendment A: the add-video re-offer reaches a peer that is in the call: never urgent
+            m().setOffer(CallOffer.newBuilder().setSdp("v=0").setAddVideo(true).setVideo(true)).build() to false,
             m().setAnswer(CallAnswer.newBuilder().setSdp("v=0")).build() to false,
+            m().setAnswer(CallAnswer.newBuilder().setSdp("v=0").setVideo(true)).build() to false,
             m().setCandidates(IceCandidates.newBuilder().addCandidates(
                 IceCandidate.newBuilder().setSdpMid("0").setSdpMlineIndex(0).setCandidate("candidate:x"))).build() to false,
             m().setHangup(CallHangup.newBuilder().setReason(CallHangup.Reason.NORMAL)).build() to false,

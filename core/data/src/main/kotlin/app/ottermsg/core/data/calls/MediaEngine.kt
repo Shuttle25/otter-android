@@ -25,6 +25,9 @@ interface MediaEngine {
     fun addCandidates(c: List<Candidate>)
     fun setMuted(muted: Boolean)
     suspend fun path(): PathInfo?
+    /** Caller, once, after the first answer: adds the track-less send-receive video transceiver; the next [offer] is
+     *  the add-video re-offer (amendment A: the first offer never has a video section, old apps crash on one). */
+    suspend fun addVideo()
     /** Opens (true) or closes (false) the camera; video is sent while it is on and not paused. CallManager calls
      *  it only for a StartCamera/StopCamera effect (D127). */
     suspend fun setCamera(on: Boolean)
@@ -36,7 +39,7 @@ interface MediaEngine {
     suspend fun setSaver(saver: Boolean)
     /** The last second's measurements; null before ICE connects. Also notices that remote frames stopped. */
     suspend fun stats(): MediaStats?
-    /** After the offer/answer exchange: the peer negotiated a send-receive video section (app 0.12.0+). */
+    /** After the add-video exchange: the peer negotiated a send-receive video section (app 0.12.0+). */
     fun peerVideo(): Boolean
     fun close()
     fun interface Factory { fun create(): MediaEngine }
