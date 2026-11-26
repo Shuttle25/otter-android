@@ -38,14 +38,14 @@ class LocationSender @Inject constructor(
 
     /** Starts a live share for [periodS] (one of [LocationCodec.PERIODS_S]); returns the share id (the message_id). */
     suspend fun startLive(cid: Long, fix: Fix, periodS: Int): ByteArray? {
-        require(periodS != 0) { "a live share needs a period" }
+        require(periodS in LocationCodec.PERIODS_S) { "unknown live period $periodS" }
         return start(cid, fix, periodS)?.second
     }
 
     /** Queues one update of our live share; false when the share is not ours, stopped or over. */
     suspend fun sendUpdate(shareId: ByteArray, fix: Fix): Boolean = update(shareId, fix, stopped = false)
 
-    /** Stops our live share: marks the row and queues `stopped` (false when nothing needed to be sent). */
+    /** Stops our live share: always marks our row stopped, and queues `stopped` unless it is already over (then false). */
     suspend fun stop(shareId: ByteArray): Boolean = update(shareId, null, stopped = true)
 
     private suspend fun start(cid: Long, fix: Fix, periodS: Int): Pair<Long, ByteArray>? {
@@ -53,7 +53,7 @@ class LocationSender @Inject constructor(
         val loc = Location.newBuilder().setLatE7(fix.latE7).setLonE7(fix.lonE7).setAccuracyM(fix.accuracyM)
             .setLivePeriodS(periodS).build()
         val queued = messages.queueData(cid, LocationCodec.fallbackText(fix.latE7, fix.lonE7), MessageKind.LOCATION,
-            location = loc, systemData = loc.toByteArray()) { messageId, now ->
+            location = loc, systemData = loc.toByteArray(), clearDraft = false) { messageId, now ->
             if (periodS != 0) shares.upsert(LiveLocationEntity(messageId = messageId, conversationId = cid, senderId = me.userId,
                 outgoing = true, latE7 = fix.latE7, lonE7 = fix.lonE7, accuracyM = fix.accuracyM, headingDeg = fix.headingDeg,
                 speedCms = fix.speedCms, fixMs = fix.fixMs, liveUntilMs = LocationCodec.liveUntil(now, periodS), updatedMs = now))
@@ -67,6 +67,7 @@ class LocationSender @Inject constructor(
             val row = shares.get(shareId) ?: return@withTransaction false
             if (!row.outgoing || row.stopped) return@withTransaction false
             val now = clock.now()
+            // marked stopped even when nothing is sent below (share already over, conversation gone, left the group)
             if (stopped) shares.markStopped(shareId)
             // past its end the receivers already show it as over and the record would be dropped unsent
             if (row.liveUntilMs <= now) return@withTransaction false

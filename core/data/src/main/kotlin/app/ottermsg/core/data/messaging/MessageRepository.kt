@@ -128,11 +128,11 @@ class MessageRepository @Inject constructor(
 
     /**
      * The one path for an outgoing DataMessage without a blob (text, location pin or live start, D140): stores the message
-     * ([kind], [systemData]) and its urgent outbox item atomically, with [inTx] run in the same transaction. Groups freeze
+     * ([kind], [systemData]) and its urgent outbox item atomically, with [inTx] run in the same transaction; [clearDraft] only for a sent text. Groups freeze
      * the recipient set (D23). Returns (local id, message_id), or null for a group we are no longer a member of.
      */
     internal suspend fun queueData(conversationId: Long, body: String, kind: Int = MessageKind.TEXT, location: Location? = null,
-                                   systemData: ByteArray? = null,
+                                   systemData: ByteArray? = null, clearDraft: Boolean = true,
                                    inTx: suspend (messageId: ByteArray, now: Long) -> Unit = { _, _ -> }): Pair<Long, ByteArray>? {
         val me = accounts.require()
         val now = clock.now()
@@ -159,7 +159,7 @@ class MessageRepository @Inject constructor(
                     contentBytes = content, messageLocalId = localId, urgent = true, createdMs = now))
             }
             inTx(messageId, now)
-            conversations.setDraft(conversationId, "")
+            if (clearDraft) conversations.setDraft(conversationId, "") // a location send keeps the typed draft
             conversations.touch(conversationId, now)
             localId
         } ?: return null

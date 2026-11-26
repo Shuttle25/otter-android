@@ -217,6 +217,25 @@ class LocationSenderTest {
         assertEquals(4, a.sendTriggers.get())
     }
 
+    @Test fun locationSendsKeepTheDraft() = runBlocking {
+        val cid = direct()
+        a.messages.setDraft(cid, "черновик")
+        a.location.sendPin(cid, fix)
+        assertEquals("черновик", a.db.conversationDao().get(cid)!!.draft)
+        a.location.startLive(cid, fix, 3600)
+        assertEquals("черновик", a.db.conversationDao().get(cid)!!.draft)
+        a.messages.sendText(cid, "текст")
+        assertEquals("", a.db.conversationDao().get(cid)!!.draft)
+    }
+
+    @Test fun onlyKnownLivePeriods() = runBlocking {
+        val cid = direct()
+        for (p in listOf(0, 60, 7200)) {
+            try { a.location.startLive(cid, fix, p); throw AssertionError("period $p accepted") } catch (_: IllegalArgumentException) {}
+        }
+        assertEquals(0, a.db.messageDao().all().count { it.kind == MessageKind.LOCATION })
+    }
+
     @Test fun incomingShareIsNotOurs() = runBlocking {
         val cid = direct()
         val share = a.location.startLive(cid, fix, 900)!!
