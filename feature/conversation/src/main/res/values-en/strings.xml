@@ -77,4 +77,8 @@
     <string name="conv_call_mic">Microphone access needed</string>
     <string name="username_link_label">Open %1$s</string>
     <string name="conv_info_location">📍 Location</string>
+    <string name="conv_mute">Turn off notifications</string>
+    <string name="conv_unmute">Turn on notifications</string>
+    <string name="conv_muted_done">Notifications off</string>
+    <string name="conv_unmuted_done">Notifications on</string>
 </resources>

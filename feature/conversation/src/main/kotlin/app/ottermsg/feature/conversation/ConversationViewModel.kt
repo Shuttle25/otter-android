@@ -87,6 +87,8 @@ data class ConversationUi(
     val peerRekeying: Boolean = false,
     /** Own live shares in this chat still running (D142): the «Вы делитесь местоположением · Остановить» strip. */
     val ownShares: List<ByteArray> = emptyList(),
+    /** D146: muted on this phone (bell 🔕). */
+    val muted: Boolean = false,
 ) {
     fun nameOf(id: ByteArray): String = names[id.hex()] ?: "?"
 }
@@ -145,7 +147,8 @@ fun conversationUi(
         me = me, names = names, isNews = isNews,
         canCall = !isGroup && !isNews && !peerRevoked && conv?.peerUserId != null, peerId = conv?.peerUserId ?: ByteArray(0),
         peerRemoved = peerRemoved, peerRekeying = peerRekeying,
-        ownShares = live.filter { it.outgoing && LocationMapping.ticking(it, now) }.map { it.messageId })
+        ownShares = live.filter { it.outgoing && LocationMapping.ticking(it, now) }.map { it.messageId },
+        muted = conv?.muted == true)
 }
 
 @OptIn(FlowPreview::class)
@@ -205,6 +208,15 @@ class ConversationViewModel @Inject constructor(
     private val _events = MutableSharedFlow<PhotoEvent>(extraBufferCapacity = 4)
     /** One-off messages for a snackbar. */
     val events: SharedFlow<PhotoEvent> = _events
+
+    private val _muteEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    /** The new mute state after a tap on the bell (snackbar). */
+    val muteEvents: SharedFlow<Boolean> = _muteEvents
+
+    fun toggleMute() {
+        val muted = !ui.value.muted
+        viewModelScope.launch { store.setMuted(conversationId, muted); _muteEvents.tryEmit(muted) }
+    }
 
     private val _text = MutableStateFlow("")
     val text: StateFlow<String> = _text
