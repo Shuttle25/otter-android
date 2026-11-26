@@ -7,6 +7,7 @@ import app.ottermsg.core.database.entity.OutboxEntity
 import app.ottermsg.core.database.entity.SeenEnvelopeEntity
 import app.ottermsg.core.database.entity.SettingEntity
 import app.ottermsg.core.database.entity.SignalKvEntity
+import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.model.MessageStatus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -103,6 +104,8 @@ class MessagingDaoTest {
         assertEquals(listOf(a), m.unreadReceiptsPending(cid).map { it.localId })
         m.markReadReceiptSent(listOf(a))
         assertTrue(m.unreadReceiptsPending(cid).isEmpty())
+        val loc = m.insert(msg(3, cid, false, 12).copy(kind = MessageKind.LOCATION)) // M11: pins are read-receipted
+        assertEquals(listOf(loc), m.unreadReceiptsPending(cid).map { it.localId })
     }
 
     @Test fun seenEnvelopes() = runTest {

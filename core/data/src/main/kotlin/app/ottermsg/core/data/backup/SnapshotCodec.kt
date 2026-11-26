@@ -24,12 +24,17 @@ import app.ottermsg.proto.v1.BackupGroupMember
 import app.ottermsg.proto.v1.BackupMessage
 import app.ottermsg.proto.v1.BackupRecipient
 import app.ottermsg.proto.v1.BackupSnapshot
+import app.ottermsg.proto.v1.Location
+import com.google.protobuf.InvalidProtocolBufferException
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
-/** DB ↔ BackupSnapshot (D55). Signal state, outbox, seen envelopes, pending group items and endpoint stats are never included. */
+/**
+ * DB ↔ BackupSnapshot (D55). Signal state, outbox, seen envelopes, pending group items, endpoint stats and live location
+ * shares (D140) are never included.
+ */
 object SnapshotCodec {
     const val FORMAT = 1
 
@@ -55,7 +60,7 @@ object SnapshotCodec {
             val mb = BackupMessage.newBuilder().setMessageId(bs(m.messageId)).setConversationId(m.conversationId)
                 .setSenderId(bs(m.senderId)).setOutgoing(m.outgoing).setSentMs(m.sentMs).setReceivedMs(m.receivedMs)
                 .setBody(m.body).setStatus(m.status).setKind(m.kind).setReadReceiptSent(m.readReceiptSent)
-            m.systemData?.let { mb.setSystemData(bs(it)) }
+            m.systemData?.let { mb.setSystemData(bs(if (m.kind == MessageKind.LOCATION) plainPin(it) else it)) }
             db.attachmentDao().forMessage(m.localId)?.let { a ->
                 val ab = BackupAttachment.newBuilder().setBlobKey(bs(a.blobKey)).setKey(bs(a.key)).setDigest(bs(a.digest))
                     .setSize(a.size).setMime(a.mime).setWidth(a.width).setHeight(a.height)
@@ -125,6 +130,15 @@ object SnapshotCodec {
         settings.setPhotoAutoDownload(s.photoAutoDownload)
         settings.setPhotoSaveToGallery(s.photoSaveToGallery)
         settings.setEntryVersion(maxOf(settings.entryVersion(), s.entryVersion))
+    }
+
+    /**
+     * A live share start is backed up as a plain pin (live_period_s = 0, D140): live_locations is never exported, so a
+     * restored phone shows the last start position only. Bytes that don't parse are kept as they are.
+     */
+    private fun plainPin(data: ByteArray): ByteArray {
+        val loc = try { Location.parseFrom(data) } catch (_: InvalidProtocolBufferException) { return data }
+        return if (loc.livePeriodS == 0) data else loc.toBuilder().setLivePeriodS(0).build().toByteArray()
     }
 
     fun gzip(s: BackupSnapshot): ByteArray = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { s.writeTo(it) } }.toByteArray()

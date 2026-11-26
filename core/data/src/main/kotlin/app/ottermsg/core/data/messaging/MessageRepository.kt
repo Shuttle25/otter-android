@@ -32,6 +32,7 @@ import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.proto.v1.Content
 import app.ottermsg.proto.v1.DataMessage
 import app.ottermsg.proto.v1.GroupContext
+import app.ottermsg.proto.v1.Location
 import app.ottermsg.proto.v1.ReceiptMessage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -227,7 +228,7 @@ class MessageRepository @Inject constructor(
         var upload = false
         val ok = db.withTransaction {
             val m = messages.get(localId) ?: return@withTransaction false
-            if (!m.outgoing || m.status != MessageStatus.FAILED || (m.kind != MessageKind.TEXT && m.kind != MessageKind.PHOTO)) return@withTransaction false
+            if (!m.outgoing || m.status != MessageStatus.FAILED || m.kind !in RETRYABLE) return@withTransaction false
             var att: AttachmentEntity? = null
             var held = false
             if (m.kind == MessageKind.PHOTO) {
@@ -241,16 +242,18 @@ class MessageRepository @Inject constructor(
                     upload = true
                 } else att = a
             }
+            // a location message re-sends its original Location (D140)
+            val loc = if (m.kind == MessageKind.LOCATION) Location.parseFrom(m.systemData ?: return@withTransaction false) else null
             val conv = conversations.get(m.conversationId) ?: return@withTransaction false
             val gid = conv.groupId
             if (gid != null) {
                 if (db.groupDao().get(gid)?.iAmMember != true) return@withTransaction false
                 db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid,
-                    contentBytes = dataContent(m.messageId, m.body, m.sentMs, gid, att).toByteArray(), messageLocalId = localId,
+                    contentBytes = dataContent(m.messageId, m.body, m.sentMs, gid, att, loc).toByteArray(), messageLocalId = localId,
                     urgent = true, createdMs = now, held = held))
             } else {
                 db.outboxDao().insert(OutboxEntity(recipientUserId = checkNotNull(conv.peerUserId),
-                    contentBytes = dataContent(m.messageId, m.body, m.sentMs, null, att).toByteArray(), messageLocalId = localId,
+                    contentBytes = dataContent(m.messageId, m.body, m.sentMs, null, att, loc).toByteArray(), messageLocalId = localId,
                     urgent = true, createdMs = now, held = held))
             }
             messages.resetFailed(localId)
@@ -295,8 +298,12 @@ class MessageRepository @Inject constructor(
     }
 
     private fun dataContent(messageId: ByteArray, text: String, sentMs: Long, groupId: ByteArray? = null,
-                            attachment: AttachmentEntity? = null): Content =
+                            attachment: AttachmentEntity? = null, location: Location? = null): Content =
         Content.newBuilder().setData(DataMessage.newBuilder().setMessageId(bs(messageId)).setText(text)
             .apply { if (groupId != null) setGroup(GroupContext.newBuilder().setGroupId(bs(groupId))) }
-            .apply { if (attachment != null) addAttachments(BlobMetaBuilder.attachment(attachment)) }).setSentMs(sentMs).build()
+            .apply { if (attachment != null) addAttachments(BlobMetaBuilder.attachment(attachment)) }
+            .apply { if (location != null) setLocation(location) }).setSentMs(sentMs).build()
 }
+
+/** Kinds «Повторить» can re-send: what the user sent (D140 adds LOCATION). */
+private val RETRYABLE = setOf(MessageKind.TEXT, MessageKind.PHOTO, MessageKind.LOCATION)

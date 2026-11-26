@@ -10,7 +10,9 @@ object MessageKind { const val TEXT = 0; const val SYSTEM_UNDECRYPTABLE = 1; con
     /** M9.2 (D104): a member was removed; system_data = "revoked" | "duplicate_invite". Local only, never sent. */
     const val SYSTEM_MEMBER = 7
     /** M9.3 (D111): a contact's account was re-keyed (lost phone); sender = the new account. Local only, never sent. */
-    const val SYSTEM_KEY_CHANGED = 8 }
+    const val SYSTEM_KEY_CHANGED = 8
+    /** M11 (D140): a location pin or the start of a live share; body = fallback text, system_data = Location bytes. */
+    const val LOCATION = 9 }
 
 /** attachments.state (D48). */
 object AttachmentState {
