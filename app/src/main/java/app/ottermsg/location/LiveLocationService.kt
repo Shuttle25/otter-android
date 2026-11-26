@@ -14,23 +14,16 @@ import androidx.core.content.ContextCompat
 import app.ottermsg.MainActivity
 import app.ottermsg.R
 import app.ottermsg.core.data.account.AccountRepository
-import app.ottermsg.core.data.location.Fix
+import app.ottermsg.core.data.location.LiveShareLoop
 import app.ottermsg.core.data.location.LiveShares
 import app.ottermsg.core.data.location.PositionSource
 import app.ottermsg.notify.Channels
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -48,6 +41,7 @@ class LiveLocationService : Service() {
     @Inject lateinit var accounts: AccountRepository
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val loop by lazy { LiveShareLoop(shares, positions) }
     private var job: Job? = null
     private var lastStartId = 0
 
@@ -55,18 +49,15 @@ class LiveLocationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        // every start via startForegroundService must reach startForeground in time
-        try {
-            val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-            ServiceCompat.startForeground(this, ID, notification(this), type)
-        } catch (e: Exception) {
-            // location permission gone (Android 14 checks it here): the shares cannot go on
-            log.log(Level.WARNING, "location foreground refused", e)
-            stopEverything()
+        if (!enterForeground()) {
+            stopEverything() // foreground (if any) only with the permission-free shortService type, removed when done
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_STOP) stopEverything()
-        else if (job == null) job = scope.launch { share() }
+        when {
+            intent?.action == ACTION_STOP -> stopEverything()
+            job == null -> job = scope.launch { share() }
+            else -> loop.nudge() // a share started or stopped: re-check at once
+        }
         return START_NOT_STICKY
     }
 
@@ -75,23 +66,30 @@ class LiveLocationService : Service() {
         super.onDestroy()
     }
 
-    private suspend fun share() {
+    /**
+     * Every start via startForegroundService must reach startForeground, or stopping the service crashes the app.
+     * Android 14+ refuses the location type without the permission: then the permission-free shortService type
+     * satisfies the start and the service stops at once. True only when the location type was accepted.
+     */
+    private fun enterForeground(): Boolean {
+        val n = notification(this)
+        val location = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
         try {
-            accounts.load() // every background entry point loads the account first (D61)
-            if (shares.expire()) {
-                // a ticker ends timed shares on time while standing still (no new fixes)
-                val ticks = flow { while (true) { delay(TICK_MS); emit(null) } }
-                merge(positions.fixes().map<Fix, Fix?> { it }, ticks)
-                    .takeWhile { f -> if (f == null) shares.expire() else shares.onFix(f) }
-                    .collect()
-            }
-        } catch (e: CancellationException) {
-            throw e
+            ServiceCompat.startForeground(this, ID, n, location)
+            return true
         } catch (e: Exception) {
-            // no permission any more (SecurityException) or no position source: never share a frozen position
-            log.log(Level.WARNING, "live location ended: ${e.javaClass.simpleName}") // never the coordinates
-            shares.stopAll()
+            log.log(Level.WARNING, "location foreground refused", e)
         }
+        if (Build.VERSION.SDK_INT >= 34) {
+            try { ServiceCompat.startForeground(this, ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE) }
+            catch (e: Exception) { log.log(Level.WARNING, "shortService foreground refused", e) }
+        }
+        return false
+    }
+
+    private suspend fun share() {
+        accounts.load() // every background entry point loads the account first (D61)
+        loop.run()
         finish()
     }
 
@@ -100,20 +98,38 @@ class LiveLocationService : Service() {
         job = scope.launch { shares.stopAll(); finish() }
     }
 
+    /** Runs on the main thread with no suspension after the loop's last check, so no start can slip in between. */
     private fun finish() {
         job = null
+        if (loop.takeNudge()) { job = scope.launch { share() }; return } // a share started meanwhile: go on
+        // a start still on its way keeps the service: its onStartCommand enters the foreground again and relaunches
         if (stopSelfResult(lastStartId)) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        else job = scope.launch { share() } // started again meanwhile (a new share): go on
     }
 
     companion object {
         const val ID = Int.MAX_VALUE - 5
         const val ACTION_STOP = "app.ottermsg.location.STOP"
-        private const val TICK_MS = 60_000L
         private val log = Logger.getLogger("LiveLocationService")
 
-        /** Starts (or keeps) the service after an own live share started. */
-        fun start(c: Context) = ContextCompat.startForegroundService(c, Intent(c, LiveLocationService::class.java))
+        /**
+         * Starts the service after an own live share started, or nudges a running one to re-check the shares (also
+         * after a single share stopped). Without the location permission, or when Android refuses the start (app in
+         * the background), every own share is stopped and the result is false.
+         */
+        suspend fun start(c: Context, shares: LiveShares): Boolean = start(c) { shares.stopAll() }
+
+        internal suspend fun start(c: Context, refused: suspend () -> Unit): Boolean {
+            val started = PositionSources.hasPermission(c) && try {
+                ContextCompat.startForegroundService(c, Intent(c, LiveLocationService::class.java))
+                true
+            } catch (e: IllegalStateException) { // ForegroundServiceStartNotAllowedException (Android 12+) is one
+                log.log(Level.WARNING, "live location service not started", e); false
+            } catch (e: SecurityException) {
+                log.log(Level.WARNING, "live location service not started", e); false
+            }
+            if (!started) refused()
+            return started
+        }
 
         /** «Остановить»: stops every own share, then the service. */
         fun stop(c: Context): Intent = Intent(c, LiveLocationService::class.java).setAction(ACTION_STOP)

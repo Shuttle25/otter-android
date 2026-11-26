@@ -39,23 +39,44 @@ import kotlin.coroutines.resume
 
 /** Fixes from Android: never logged (privacy). */
 object PositionSources {
-    /** The fix time is put on our clock from the fix's age (GNSS and network times may differ from the phone's). */
-    fun toFix(l: Location, nowMs: Long = System.currentTimeMillis(), elapsedMs: Long = SystemClock.elapsedRealtime()): Fix {
+    /**
+     * The fix time is put on our clock from the fix's age (GNSS and network times may differ from the phone's).
+     * Null without an accuracy: unknown is not 0 m, and no fix is sent with a made-up accuracy.
+     */
+    fun toFix(l: Location, nowMs: Long = System.currentTimeMillis(), elapsedMs: Long = SystemClock.elapsedRealtime()): Fix? {
+        if (!l.hasAccuracy()) return null
         val ageMs = (elapsedMs - l.elapsedRealtimeNanos / 1_000_000).coerceAtLeast(0)
         return Fix(LocationCodec.toE7(l.latitude), LocationCodec.toE7(l.longitude), l.accuracy.toInt(),
             if (l.hasBearing()) l.bearing.toInt().coerceIn(0, 359) else 0,
             if (l.hasSpeed()) (l.speed * 100).toInt() else 0, nowMs - ageMs)
     }
 
+    fun hasPermission(ctx: Context): Boolean =
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
     internal fun requirePermission(ctx: Context) {
-        val fine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
-        val coarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (fine != PackageManager.PERMISSION_GRANTED && coarse != PackageManager.PERMISSION_GRANTED)
-            throw SecurityException("no location permission")
+        if (!hasPermission(ctx)) throw SecurityException("no location permission")
     }
 
     /** One wait for the current position. */
     const val CURRENT_TIMEOUT_MS = 30_000L
+}
+
+/**
+ * Two platform providers interleave: a network fix much worse than a recent GPS fix would make the share jump.
+ * A fix less accurate than [factor] x the best fix of the last [windowMs] is dropped. Not thread-safe (one flow).
+ */
+class CoarseFixFilter(private val windowMs: Long = 30_000, private val factor: Int = 4) {
+    private val recent = ArrayDeque<Fix>()
+
+    fun accept(f: Fix): Boolean {
+        while (recent.isNotEmpty() && f.fixMs - recent.first().fixMs > windowMs) recent.removeFirst()
+        val best = recent.minOfOrNull { it.accuracyM }
+        if (best != null && f.accuracyM > factor.toLong() * best.coerceAtLeast(1)) return false
+        recent.addLast(f)
+        return true
+    }
 }
 
 /** Google Play services' fused positions (only where they are available). */
@@ -67,9 +88,9 @@ class FusedPositionSource(private val ctx: Context) : PositionSource {
         PositionSources.requirePermission(ctx)
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMs).setMinUpdateIntervalMillis(5_000).build()
         val callback = object : LocationCallback() {
-            override fun onLocationResult(r: LocationResult) { r.lastLocation?.let { trySend(PositionSources.toFix(it)) } }
+            override fun onLocationResult(r: LocationResult) { r.lastLocation?.let(PositionSources::toFix)?.let { trySend(it) } }
         }
-        client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+        client.requestLocationUpdates(request, callback, Looper.getMainLooper()).addOnFailureListener { close(it) }
         awaitClose { client.removeLocationUpdates(callback) }
     }
 
@@ -97,7 +118,8 @@ class PlatformPositionSource(private val ctx: Context) : PositionSource {
     override fun fixes(intervalMs: Long): Flow<Fix> = callbackFlow {
         PositionSources.requirePermission(ctx)
         val request = LocationRequestCompat.Builder(intervalMs).setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY).build()
-        val listener = LocationListenerCompat { l -> trySend(PositionSources.toFix(l)) }
+        val filter = CoarseFixFilter()
+        val listener = LocationListenerCompat { l -> PositionSources.toFix(l)?.takeIf(filter::accept)?.let { trySend(it) } }
         // both providers, also when off now: a provider switched on later starts delivering
         for (p in providers) LocationManagerCompat.requestLocationUpdates(lm, p, request, ContextCompat.getMainExecutor(ctx), listener)
         awaitClose { LocationManagerCompat.removeUpdates(lm, listener) }
@@ -114,7 +136,7 @@ class PlatformPositionSource(private val ctx: Context) : PositionSource {
                     LocationManagerCompat.getCurrentLocation(lm, p, signal, ContextCompat.getMainExecutor(ctx)) { if (c.isActive) c.resume(it) }
                 }
             }
-            if (l != null) return PositionSources.toFix(l)
+            l?.let(PositionSources::toFix)?.let { return it }
         }
         return null
     }
