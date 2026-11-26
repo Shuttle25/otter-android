@@ -30,3 +30,11 @@ dependencies {
     androidTestImplementation(libs.junit); androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit); androidTestImplementation(libs.coroutines.test)
 }
+// CameraEntryPointsTest scans every module's src/main: make those files test inputs, or Gradle would keep an
+// up-to-date (or cached) pass after a new camera caller appears in another module.
+tasks.withType<Test>().configureEach {
+    inputs.files(fileTree(rootDir) {
+        include("**/src/main/**/*.kt", "**/src/main/**/*.java")
+        exclude("**/build/**", ".gradle/**", ".kotlin/**")
+    }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("projectMainSources")
+}
