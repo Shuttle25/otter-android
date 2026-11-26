@@ -10,9 +10,11 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.zip.GZIPOutputStream
 
 /**
  * TileBridge (D141, D144): the map's only way out. Calls go through a real OkHttpClient built like MapInit's, so a
@@ -133,6 +135,25 @@ class TileBridgeTest {
             get(api, "https://${TileBridge.HOST}$p").use { assertEquals(p, 400, it.code) }
         }
         assertEquals(emptyList<Triple<Int, Int, Int>>(), asked)
+    }
+
+    private fun gzip(b: ByteArray) = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(b) } }.toByteArray()
+
+    /** Upstreams send gzip pieces and nodes keep them as received (D141); MapLibre only parses plain ones. */
+    @Test fun gzipPieceIsHandedOverUnzipped() {
+        val plain = byteArrayOf(0x1a, 0x02, 0x03)
+        get(node { _, _, _ -> gzip(plain) }, tile(14, 9904, 5122)).use { r ->
+            assertEquals(200, r.code); assertArrayEquals(plain, r.body.bytes())
+        }
+    }
+
+    @Test fun brokenOrHugeGzipPieceIs404() {
+        val full = gzip(ByteArray(4096).also { java.util.Random(1).nextBytes(it) })
+        val broken = full.copyOf(full.size / 2) // cut off mid-stream
+        get(node { _, _, _ -> broken }, tile(3, 4, 2)).use { assertEquals(404, it.code) }
+        val bomb = gzip(ByteArray(TileBridge.MAX_UNZIPPED + 1)) // small on the wire, over the node's 8 MiB limit unzipped
+        get(node { _, _, _ -> bomb }, tile(3, 4, 2)).use { assertEquals(404, it.code) }
+        get(node { _, _, _ -> gzip(ByteArray(TileBridge.MAX_UNZIPPED)) }, tile(3, 4, 2)).use { assertEquals(200, it.code) }
     }
 
     @Test fun clientHasNoWayOut() {
