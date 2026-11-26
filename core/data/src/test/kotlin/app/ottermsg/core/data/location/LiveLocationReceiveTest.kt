@@ -1,0 +1,304 @@
+package app.ottermsg.core.data.location
+
+import app.ottermsg.core.data.FakeNode
+import app.ottermsg.core.data.TestClock
+import app.ottermsg.core.data.TestGraph
+import app.ottermsg.core.data.bs
+import app.ottermsg.core.data.eventually
+import app.ottermsg.core.database.entity.LiveLocationEntity
+import app.ottermsg.core.database.entity.MessageEntity
+import app.ottermsg.core.database.entity.OutboxEntity
+import app.ottermsg.core.database.model.MessageKind
+import app.ottermsg.proto.v1.Content
+import app.ottermsg.proto.v1.DataMessage
+import app.ottermsg.proto.v1.Envelope
+import app.ottermsg.proto.v1.GroupContext
+import app.ottermsg.proto.v1.Location
+import app.ottermsg.proto.v1.LocationUpdate
+import app.ottermsg.proto.v1.Record
+import app.ottermsg.proto.v1.RecordBody
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.security.SecureRandom
+
+/** M11 (D140): incoming pins and live starts become LOCATION messages; only the author's newer fixes move a live share. */
+@RunWith(RobolectricTestRunner::class)
+class LiveLocationReceiveTest {
+    private val clock = TestClock()
+    private val node = FakeNode(clock::now)
+    private val a = TestGraph(node, clock)
+    private val b = TestGraph(node, clock)
+    private val c = TestGraph(node, clock)
+    private val all = listOf(a, b, c)
+    /** A public landmark. */
+    private val fix = Fix(557_558_000, 376_173_000, 12, fixMs = 1_800_000_000_000)
+
+    @After fun tearDown() = all.forEach { it.close() }
+
+    /** A invites B and C; B and C look each other up by id (M9.5), so all three are contacts of each other. */
+    private suspend fun threeContacts() {
+        a.register(node.bootstrapLink(), "Анна", "anna").getOrThrow()
+        a.online()
+        b.register(a.invites.create().link, "Борис", "boris").getOrThrow()
+        b.online()
+        c.register(a.invites.create().link, "Вера", "vera").getOrThrow()
+        c.online()
+        eventually(what = "inviter and invitees know each other") {
+            listOf(b, c).all { y -> a.db.contactDao().get(y.me.userId) != null && y.db.contactDao().get(a.me.userId)?.entryVersion?.let { it > 0 } == true }
+        }
+        b.meet(c); c.meet(b)
+        eventually(what = "B and C know each other") {
+            b.db.contactDao().get(c.me.userId)?.entryVersion?.let { it > 0 } == true &&
+                c.db.contactDao().get(b.me.userId)?.entryVersion?.let { it > 0 } == true
+        }
+    }
+
+    private suspend fun TestGraph.chatWith(other: TestGraph): Long = messages.conversationWith(other.me.userId)
+
+    /** Everything [from] queued has left its outbox and every graph has acked its mailbox (processed). */
+    private suspend fun settle(vararg from: TestGraph = all.toTypedArray()) {
+        eventually(what = "outboxes drained") { from.all { it.db.outboxDao().all().isEmpty() } }
+        eventually(what = "mailboxes drained") { all.all { node.mailbox(it.me.userId).isEmpty() } }
+    }
+
+    private fun update(share: ByteArray, latE7: Int, lonE7: Int, fixMs: Long, stopped: Boolean = false, gid: ByteArray? = null) =
+        Content.newBuilder().setLocationUpdate(LocationUpdate.newBuilder().setMessageId(bs(share)).setLatE7(latE7).setLonE7(lonE7)
+            .setAccuracyM(5).setFixMs(fixMs).setStopped(stopped)
+            .apply { if (gid != null) setGroup(GroupContext.newBuilder().setGroupId(bs(gid))) })
+            .setSentMs(clock.now()).build()
+
+    /** A raw 1:1 content from [from] to [to], as a hostile or buggy client could send it. */
+    private suspend fun sendRawContent(from: TestGraph, to: TestGraph, content: Content, urgent: Boolean = false) {
+        from.outbox.enqueue(to.me.userId, content, null, urgent, expiresMs = clock.now() + UpdatePolicy.UPDATE_TTL_MS)
+        settle(from)
+    }
+
+    /** A raw group content from [from] (a member in its own state) to group [gid]. */
+    private suspend fun sendRawGroup(from: TestGraph, gid: ByteArray, content: Content) {
+        val now = clock.now()
+        from.db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid, contentBytes = content.toByteArray(),
+            messageLocalId = null, urgent = false, createdMs = now, expiresMs = now + UpdatePolicy.UPDATE_TTL_MS))
+        from.outbox.kick()
+        settle(from)
+    }
+
+    private fun startContent(messageId: ByteArray, latE7: Int, lonE7: Int, periodS: Int, sentMs: Long) =
+        Content.newBuilder().setData(DataMessage.newBuilder().setMessageId(bs(messageId)).setText("📍")
+            .setLocation(Location.newBuilder().setLatE7(latE7).setLonE7(lonE7).setAccuracyM(10).setLivePeriodS(periodS)))
+            .setSentMs(sentMs).build()
+
+    private suspend fun TestGraph.share(id: ByteArray): LiveLocationEntity? = db.liveLocationDao().get(id)
+    private suspend fun TestGraph.message(id: ByteArray): MessageEntity? = db.messageDao().byMessageId(id)
+    private suspend fun TestGraph.chatsWith(other: TestGraph) =
+        db.conversationDao().all().count { it.peerUserId?.contentEquals(other.me.userId) == true }
+    private fun newId() = ByteArray(16).also(SecureRandom()::nextBytes)
+
+    /** A live start from A arrives at B: a LOCATION message and an incoming share whose end B counts from its own clock. */
+    private suspend fun liveFromAtoB(periodS: Int = 900): ByteArray {
+        val share = checkNotNull(a.location.startLive(a.chatWith(b), fix, periodS))
+        eventually(what = "B has the share") { b.share(share) != null }
+        settle()
+        return share
+    }
+
+    @Test fun pinBecomesLocationMessageWithoutShare() = runBlocking {
+        threeContacts()
+        val local = checkNotNull(a.location.sendPin(a.chatWith(b), fix))
+        val id = a.db.messageDao().get(local)!!.messageId
+        eventually(what = "B has the pin") { b.message(id) != null }
+        val m = b.message(id)!!
+        assertEquals(MessageKind.LOCATION, m.kind)
+        assertEquals(LocationCodec.fallbackText(fix.latE7, fix.lonE7), m.body)
+        val loc = Location.parseFrom(m.systemData)
+        assertEquals(fix.latE7, loc.latE7); assertEquals(fix.lonE7, loc.lonE7); assertEquals(0, loc.livePeriodS)
+        assertNull("a pin is not a live share", b.share(id))
+    }
+
+    @Test fun liveStartMakesIncomingShareAndAuthorsUpdatesMoveIt() = runBlocking {
+        threeContacts()
+        val share = liveFromAtoB()
+        val m = b.message(share)!!
+        assertEquals(MessageKind.LOCATION, m.kind)
+        assertEquals(900, Location.parseFrom(m.systemData).livePeriodS)
+        val row = b.share(share)!!
+        assertFalse(row.outgoing); assertFalse(row.stopped)
+        assertArrayEquals(a.me.userId, row.senderId)
+        assertEquals(m.conversationId, row.conversationId)
+        assertEquals(LocationCodec.liveUntil(minOf(m.sentMs, m.receivedMs), 900), row.liveUntilMs)
+
+        val moved = fix.copy(latE7 = fix.latE7 + 10_000, fixMs = row.fixMs + 60_000)
+        val messagesBefore = b.db.messageDao().all().size
+        assertTrue(a.location.sendUpdate(share, moved))
+        eventually(what = "B moves the share") { b.share(share)!!.latE7 == moved.latE7 }
+        settle()
+        assertEquals(moved.fixMs, b.share(share)!!.fixMs)
+        assertEquals("an update is never a message", messagesBefore, b.db.messageDao().all().size)
+        assertTrue("an update sends no receipt", b.db.outboxDao().all().isEmpty())
+
+        assertTrue(a.location.stop(share))
+        eventually(what = "B sees the stop") { b.share(share)!!.stopped }
+    }
+
+    @Test fun strangerCannotMoveSomeoneElsesShare() = runBlocking {
+        threeContacts()
+        val share = liveFromAtoB()
+        val t = b.share(share)!!.fixMs // B counts the start fix from its own clock
+        val forged = update(share, 0, 0, t + 60_000)
+        sendRawContent(c, b, forged)
+        assertEquals(fix.latE7, b.share(share)!!.latE7)
+        assertEquals(0, b.chatsWith(c))
+        sendRawContent(c, b, update(share, 0, 0, t + 61_000, stopped = true))
+        assertFalse("a stranger cannot stop it either", b.share(share)!!.stopped)
+        // the author still can
+        sendRawContent(a, b, update(share, fix.latE7 + 1, fix.lonE7, t + 62_000))
+        assertEquals(fix.latE7 + 1, b.share(share)!!.latE7)
+    }
+
+    @Test fun olderOrReplayedFixIsIgnored() = runBlocking {
+        threeContacts()
+        val share = liveFromAtoB()
+        val t = b.share(share)!!.fixMs
+        sendRawContent(a, b, update(share, fix.latE7 + 2, fix.lonE7, t + 120_000))
+        assertEquals(fix.latE7 + 2, b.share(share)!!.latE7)
+        sendRawContent(a, b, update(share, fix.latE7 + 1, fix.lonE7, t + 60_000))
+        sendRawContent(a, b, update(share, fix.latE7 + 3, fix.lonE7, t + 120_000))
+        val row = b.share(share)!!
+        assertEquals(fix.latE7 + 2, row.latE7)
+        assertEquals(t + 120_000, row.fixMs)
+    }
+
+    @Test fun updateAfterLiveEndIsIgnoredButStopStillCounts() = runBlocking {
+        threeContacts()
+        val share = liveFromAtoB()
+        val t = b.share(share)!!.fixMs
+        clock.advance(900_001)
+        sendRawContent(a, b, update(share, fix.latE7 + 5, fix.lonE7, t + 1_000_000))
+        assertEquals(fix.latE7, b.share(share)!!.latE7)
+        sendRawContent(a, b, update(share, fix.latE7, fix.lonE7, t + 1_000_001, stopped = true))
+        assertTrue("the author's stop marks it even after the end", b.share(share)!!.stopped)
+    }
+
+    @Test fun updateAfterStopIsIgnored() = runBlocking {
+        threeContacts()
+        val share = liveFromAtoB()
+        assertTrue(a.location.stop(share))
+        eventually(what = "B sees the stop") { b.share(share)!!.stopped }
+        settle()
+        sendRawContent(a, b, update(share, fix.latE7 + 5, fix.lonE7, clock.now() + 60_000))
+        val row = b.share(share)!!
+        assertTrue(row.stopped)
+        assertEquals(fix.latE7, row.latE7)
+    }
+
+    @Test fun datingTheStartDoesNotExtendTheShare() = runBlocking {
+        threeContacts()
+        // sent_ms far in the future: the share still ends 15 min after B received it
+        val future = newId()
+        val sentAt = clock.now()
+        sendRawContent(a, b, startContent(future, fix.latE7, fix.lonE7, 900, sentMs = sentAt + 30L * 86_400_000), urgent = true)
+        val row = b.share(future)!!
+        assertTrue("end counted from the receive time", row.liveUntilMs <= clock.now() + 900_000)
+        assertTrue(row.liveUntilMs >= sentAt + 900_000)
+        // back-dated by 10 min: ends 5 min after receipt
+        val past = newId()
+        sendRawContent(a, b, startContent(past, fix.latE7, fix.lonE7, 900, sentMs = clock.now() - 600_000), urgent = true)
+        assertTrue(b.share(past)!!.liveUntilMs <= clock.now() + 300_000)
+
+        clock.advance(900_001)
+        sendRawContent(a, b, update(future, fix.latE7 + 7, fix.lonE7, clock.now()))
+        sendRawContent(a, b, update(past, fix.latE7 + 7, fix.lonE7, clock.now()))
+        assertEquals(fix.latE7, b.share(future)!!.latE7)
+        assertEquals(fix.latE7, b.share(past)!!.latE7)
+    }
+
+    @Test fun updateForUnknownShareCreatesNoChat() = runBlocking {
+        threeContacts()
+        val before = b.db.conversationDao().all().size
+        sendRawContent(c, b, update(newId(), fix.latE7, fix.lonE7, clock.now()))
+        assertEquals(before, b.db.conversationDao().all().size)
+        assertEquals(0, b.chatsWith(c))
+        assertTrue(b.db.messageDao().all().isEmpty())
+        assertTrue(b.db.liveLocationDao().ownActive().isEmpty())
+    }
+
+    @Test fun absurdCoordinatesAreDropped() = runBlocking {
+        threeContacts()
+        val share = liveFromAtoB()
+        val t = b.share(share)!!.fixMs
+        sendRawContent(a, b, update(share, 950_000_000, fix.lonE7, t + 60_000))
+        sendRawContent(a, b, update(share, fix.latE7, -1_900_000_000, t + 61_000))
+        val row = b.share(share)!!
+        assertEquals(fix.latE7, row.latE7); assertEquals(fix.lonE7, row.lonE7); assertEquals(t, row.fixMs)
+        // a live start with impossible coordinates is plain text: no map, no share
+        val bad = newId()
+        sendRawContent(a, b, startContent(bad, Int.MAX_VALUE, 0, 900, clock.now()), urgent = true)
+        val m = b.message(bad)!!
+        assertEquals(MessageKind.TEXT, m.kind)
+        assertNull(m.systemData)
+        assertNull(b.share(bad))
+    }
+
+    @Test fun groupUpdateFromMemberWhoIsNotTheAuthorIsIgnored() = runBlocking {
+        threeContacts()
+        val cid = a.groups.create("Семья", false, listOf(b.me.userId, c.me.userId))
+        val gid = checkNotNull(a.db.conversationDao().get(cid)!!.groupId)
+        for (g in listOf(b, c)) eventually(what = "group reaches a member") { g.db.groupDao().get(gid)?.version == 1L }
+        val share = checkNotNull(a.location.startLive(cid, fix, 900))
+        eventually(what = "B has the group share") { b.share(share) != null }
+        settle()
+        val row = b.share(share)!!
+        assertEquals(b.db.conversationDao().byGroup(gid)!!.id, row.conversationId)
+        val t = row.fixMs
+
+        sendRawGroup(c, gid, update(share, 0, 0, t + 60_000, gid = gid))
+        assertEquals(fix.latE7, b.share(share)!!.latE7)
+        // the author's update through the group moves it; a 1:1 copy of a group share's update does not
+        sendRawContent(a, b, update(share, fix.latE7 + 9, fix.lonE7, t + 61_000))
+        assertEquals(fix.latE7, b.share(share)!!.latE7)
+        assertTrue(a.location.sendUpdate(share, fix.copy(latE7 = fix.latE7 + 4, fixMs = t + 62_000)))
+        eventually(what = "B moves the group share") { b.share(share)!!.latE7 == fix.latE7 + 4 }
+    }
+
+    @Test fun groupUpdateFromRemovedAuthorIsIgnored() = runBlocking {
+        threeContacts()
+        val cid = a.groups.create("Семья", false, listOf(b.me.userId, c.me.userId))
+        val gid = checkNotNull(a.db.conversationDao().get(cid)!!.groupId)
+        for (g in listOf(b, c)) eventually(what = "group reaches a member") { g.db.groupDao().get(gid)?.version == 1L }
+        val share = checkNotNull(b.location.startLive(b.db.conversationDao().byGroup(gid)!!.id, fix, 900))
+        eventually(what = "C has B's share") { c.share(share) != null }
+        settle()
+        val t = c.share(share)!!.fixMs
+        // C is offline while B, still a member, sends two updates; C gets them only later, by hand
+        eventually(what = "C's mailbox drained") { node.mailbox(c.me.userId).isEmpty() }
+        c.offline()
+        assertTrue(b.location.sendUpdate(share, fix.copy(latE7 = fix.latE7 + 1, fixMs = t + 60_000)))
+        assertTrue(b.location.sendUpdate(share, fix.copy(latE7 = fix.latE7 + 2, fixMs = t + 120_000)))
+        fun groupFromB(r: Record) = RecordBody.parseFrom(r.body).let { it.author.toByteArray().contentEquals(b.me.userId) &&
+            Envelope.parseFrom(it.payload).kind == Envelope.Kind.SENDER_KEY }
+        eventually(what = "both updates wait for C") { node.mailbox(c.me.userId).count(::groupFromB) == 2 }
+        val (u1, u2) = node.mailbox(c.me.userId).filter(::groupFromB)
+        node.forgetMailbox(c.me.userId)
+        suspend fun deliverByHand(r: Record) {
+            val body = RecordBody.parseFrom(r.body)
+            c.groupReceiver.onEnvelope(b.me.userId, body.author.toByteArray() + body.id.toByteArray(), r, body, Envelope.parseFrom(body.payload))
+        }
+        deliverByHand(u1)
+        assertEquals("a member's update applies", fix.latE7 + 1, c.share(share)!!.latE7)
+
+        c.online()
+        a.groups.removeMember(gid, b.me.userId)
+        eventually(what = "C applies the removal") {
+            c.db.groupDao().get(gid)?.version == 2L && c.db.groupDao().isMember(gid, b.me.userId) == 0
+        }
+        deliverByHand(u2)
+        assertEquals("a removed member's update is ignored", fix.latE7 + 1, c.share(share)!!.latE7)
+    }
+}
