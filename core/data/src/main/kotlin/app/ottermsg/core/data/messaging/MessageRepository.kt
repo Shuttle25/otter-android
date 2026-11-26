@@ -123,6 +123,17 @@ class MessageRepository @Inject constructor(
     override suspend fun sendText(conversationId: Long, text: String): Long? {
         val body = text.trim()
         if (body.isEmpty()) return null
+        return queueData(conversationId, body)?.first
+    }
+
+    /**
+     * The one path for an outgoing DataMessage without a blob (text, location pin or live start, D140): stores the message
+     * ([kind], [systemData]) and its urgent outbox item atomically, with [inTx] run in the same transaction. Groups freeze
+     * the recipient set (D23). Returns (local id, message_id), or null for a group we are no longer a member of.
+     */
+    internal suspend fun queueData(conversationId: Long, body: String, kind: Int = MessageKind.TEXT, location: Location? = null,
+                                   systemData: ByteArray? = null,
+                                   inTx: suspend (messageId: ByteArray, now: Long) -> Unit = { _, _ -> }): Pair<Long, ByteArray>? {
         val me = accounts.require()
         val now = clock.now()
         val messageId = ByteArray(16).also(rng::nextBytes)
@@ -135,22 +146,25 @@ class MessageRepository @Inject constructor(
                 db.groupDao().members(gid).map { it.userId }.filterNot { it.contentEquals(me.userId) }
             } else null
             val localId = messages.insert(MessageEntity(messageId = messageId, conversationId = conversationId, senderId = me.userId,
-                outgoing = true, sentMs = now, receivedMs = now, body = body, status = MessageStatus.PENDING))
+                outgoing = true, sentMs = now, receivedMs = now, body = body, status = MessageStatus.PENDING, kind = kind,
+                systemData = systemData))
+            val content = dataContent(messageId, body, now, gid, location = location).toByteArray()
             if (gid != null) {
                 // D23: the recipient set is frozen now (current members except me); one outbox item, one envelope.
                 db.messageRecipientDao().insertAll(recipients.orEmpty().map { MessageRecipientEntity(localId, it) })
                 db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid,
-                    contentBytes = dataContent(messageId, body, now, gid).toByteArray(), messageLocalId = localId, urgent = true, createdMs = now))
+                    contentBytes = content, messageLocalId = localId, urgent = true, createdMs = now))
             } else {
                 db.outboxDao().insert(OutboxEntity(recipientUserId = checkNotNull(conv.peerUserId),
-                    contentBytes = dataContent(messageId, body, now).toByteArray(), messageLocalId = localId, urgent = true, createdMs = now))
+                    contentBytes = content, messageLocalId = localId, urgent = true, createdMs = now))
             }
+            inTx(messageId, now)
             conversations.setDraft(conversationId, "")
             conversations.touch(conversationId, now)
             localId
         } ?: return null
         outbox.kick()
-        return localId
+        return localId to messageId
     }
 
     override suspend fun sendPhoto(conversationId: Long, source: File, caption: String): Long? {

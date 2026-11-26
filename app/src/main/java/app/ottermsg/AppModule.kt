@@ -3,8 +3,10 @@ package app.ottermsg
 import app.ottermsg.core.data.di.AllowPlaintext
 import app.ottermsg.core.data.news.InstalledVersion
 import app.ottermsg.core.data.news.UpdateInstaller
+import app.ottermsg.core.data.location.SendTrigger
 import app.ottermsg.core.data.push.PushTokenSource
 import app.ottermsg.push.FirebasePushTokens
+import app.ottermsg.push.WakeScheduler
 import app.ottermsg.update.ApkInstaller
 import dagger.Module
 import dagger.Provides
@@ -21,4 +23,6 @@ object AppModule {
     @Provides fun updateInstaller(i: ApkInstaller): UpdateInstaller = i
     /** «Пробуждение через Google» deletes and re-fetches the FCM token (D94). */
     @Provides fun pushTokens(f: FirebasePushTokens): PushTokenSource = f
+    /** D142: a queued live location update is sent by one expedited wake (no persistent connection). */
+    @Provides fun sendTrigger(w: WakeScheduler): SendTrigger = SendTrigger { w.wakeNow() }
 }
