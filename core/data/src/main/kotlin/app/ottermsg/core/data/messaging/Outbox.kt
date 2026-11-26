@@ -159,6 +159,29 @@ class Outbox @Inject constructor(
         afterSend(item)
     }
 
+    /**
+     * Encrypts every not yet encrypted group item of [groupId] now, while we are still a member: called right before we
+     * leave, so what we queued before (the stop of our live shares, D140) still goes out afterwards. No network needed:
+     * SKDMs for members lacking our key are queued 1:1 as usual. False if the group can't be sent to (not a member).
+     */
+    suspend fun sealGroup(groupId: ByteArray): Boolean = mutex.withLock {
+        val me = accounts.require()
+        val items = outbox.unsealedGroupItems(groupId)
+        if (items.isEmpty()) return@withLock true
+        try {
+            val (dist, _) = groupSender.ensureShared(groupId, me.userId)
+            for (item in items) {
+                if (item.expiresMs in 1..clock.now()) continue
+                groupSender.buildRecord(item, me, dist)?.let { outbox.setRecord(item.id, it.toByteArray()) }
+            }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     /** The account was disabled (verified): nothing will be sent again; unsent messages show as failed. */
     suspend fun cancelAll() = mutex.withLock {
         db.withTransaction {

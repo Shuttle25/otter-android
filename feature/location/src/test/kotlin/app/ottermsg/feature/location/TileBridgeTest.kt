@@ -38,6 +38,12 @@ class TileBridgeTest {
 
     private fun tile(z: Int, x: Int, y: Int) = "https://${TileBridge.HOST}/$z/$x/$y.pbf"
 
+    @Test fun clientAsksAtMostFourAtOnce() {
+        val d = MapInit.client { null }.dispatcher
+        assertEquals(4, d.maxRequests)
+        assertEquals(4, d.maxRequestsPerHost)
+    }
+
     @Test fun answersFromTilesGet() {
         val bytes = byteArrayOf(0x1a, 0x02, 0x03)
         get(node { _, _, _ -> bytes }, tile(14, 9904, 5122)).use { r ->

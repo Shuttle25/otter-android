@@ -331,9 +331,76 @@ class LiveLocationReceiveTest {
         eventually(what = "C applies the removal") {
             c.db.groupDao().get(gid)?.version == 2L && c.db.groupDao().isMember(gid, b.me.userId) == 0
         }
-        assertFalse(c.share(share)!!.stopped)
+        assertTrue("the removal itself ends the removed author's share", c.share(share)!!.stopped)
         c.deliverByHand(b, stop)
-        assertTrue("the author's stop counts after the removal", c.share(share)!!.stopped)
+        assertTrue("the author's late stop changes nothing", c.share(share)!!.stopped)
+    }
+
+    /** A group of A (admin), B and C; returns (gid, B's conversation id of it). */
+    private suspend fun groupOfThree(): Pair<ByteArray, Long> {
+        threeContacts()
+        val cid = a.groups.create("Семья", false, listOf(b.me.userId, c.me.userId))
+        val gid = checkNotNull(a.db.conversationDao().get(cid)!!.groupId)
+        for (g in listOf(b, c)) eventually(what = "group reaches a member") { g.db.groupDao().get(gid)?.version == 1L }
+        return gid to b.db.conversationDao().byGroup(gid)!!.id
+    }
+
+    @Test fun leavingSendsTheStopOfOpenEndedShares() = runBlocking {
+        val (gid, bCid) = groupOfThree()
+        val share = checkNotNull(b.location.startLive(bCid, fix, LocationCodec.UNTIL_STOPPED))
+        eventually(what = "A has B's open-ended share") { a.share(share) != null }
+        settle()
+        // A is offline: what B sends while leaving waits in A's mailbox
+        eventually(what = "A's mailbox drained") { node.mailbox(a.me.userId).isEmpty() }
+        a.offline()
+        b.offline() // B leaves offline: its outbox sends the stop only after the leave took effect
+        b.groups.leave(gid)
+        assertTrue("B's own share stopped", b.share(share)!!.stopped)
+        assertTrue(b.db.liveLocationDao().ownActive().isEmpty())
+        assertEquals(false, b.db.groupDao().get(gid)?.iAmMember)
+        b.online()
+        eventually(what = "B's stop reaches A's mailbox although B left") { node.mailbox(a.me.userId).any { groupFrom(b, it) } }
+        val stop = node.mailbox(a.me.userId).single { groupFrom(b, it) }
+        assertFalse(a.share(share)!!.stopped)
+        a.deliverByHand(b, stop)
+        assertEquals("A has not applied the leave yet", 1, a.db.groupDao().isMember(gid, b.me.userId))
+        assertTrue("the stop itself ends the share", a.share(share)!!.stopped)
+        eventually(what = "C sees it stopped too") { c.share(share)?.stopped == true }
+    }
+
+    @Test fun removalEndsTheRemovedMembersSharesOnly() = runBlocking {
+        val (gid, bCid) = groupOfThree()
+        val open = checkNotNull(b.location.startLive(bCid, fix, LocationCodec.UNTIL_STOPPED))
+        val timed = checkNotNull(c.location.startLive(c.db.conversationDao().byGroup(gid)!!.id, fix, 900))
+        eventually(what = "A and C have B's share, A has C's") {
+            a.share(open) != null && c.share(open) != null && a.share(timed) != null && b.share(timed) != null
+        }
+        settle()
+        b.offline() // B does nothing: no stop ever comes from B
+        a.groups.removeMember(gid, b.me.userId)
+        assertTrue("the admin's own phone ends B's share", a.share(open)!!.stopped)
+        eventually(what = "C applies the removal") { c.db.groupDao().isMember(gid, b.me.userId) == 0 }
+        assertTrue("C ends B's share", c.share(open)!!.stopped)
+        assertEquals(Long.MAX_VALUE, c.share(open)!!.liveUntilMs)
+        assertFalse("C's timed share goes on", a.share(timed)!!.stopped)
+        assertFalse(c.share(timed)!!.stopped)
+        // B learns of its removal later: every share of the group ends on B's phone, its own included
+        b.online()
+        eventually(what = "B applies its removal") { b.db.groupDao().get(gid)?.iAmMember == false }
+        assertTrue(b.share(open)!!.stopped)
+        assertTrue(b.share(timed)!!.stopped)
+    }
+
+    @Test fun revokedAccountsSharesEnd() = runBlocking {
+        threeContacts()
+        val share = liveFromAtoB(LocationCodec.UNTIL_STOPPED)
+        val other = checkNotNull(c.location.startLive(c.chatWith(b), fix, LocationCodec.UNTIL_STOPPED))
+        eventually(what = "B has C's share") { b.share(other) != null }
+        val contact = b.db.contactDao().get(a.me.userId)!!
+        b.db.contactDao().upsert(contact.copy(revoked = true))
+        b.groupRevocations.handle()
+        assertTrue("a revoked account's share ends", b.share(share)!!.stopped)
+        assertFalse("others' shares go on", b.share(other)!!.stopped)
     }
 
     @Test fun unknownLivePeriodIsAPin() = runBlocking {

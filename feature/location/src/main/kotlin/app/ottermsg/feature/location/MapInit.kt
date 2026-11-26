@@ -3,6 +3,7 @@ package app.ottermsg.feature.location
 import android.content.Context
 import android.content.res.AssetManager
 import app.ottermsg.core.network.NodeApi
+import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import org.maplibre.android.MapLibre
@@ -51,8 +52,12 @@ object MapInit {
         try { assets.open("map/glyphs/$font/$range.pbf").use { it.readBytes() } } catch (e: IOException) { null }
     }
 
+    /** D141: a node serves at most 4 tile requests of a session at once: never ask more in parallel. */
+    const val MAX_PARALLEL = 4
+
     internal fun client(glyphs: (String, String) -> ByteArray? = { _, _ -> null }, api: () -> NodeApi?): OkHttpClient =
         OkHttpClient.Builder()
+            .dispatcher(Dispatcher().apply { maxRequests = MAX_PARALLEL; maxRequestsPerHost = MAX_PARALLEL })
             .addInterceptor(TileBridge(api, glyphs))
             .proxy(Proxy.NO_PROXY)
             .dns(Dns { host -> throw UnknownHostException("map: no network ($host)") })

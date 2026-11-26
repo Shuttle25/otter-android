@@ -201,6 +201,11 @@ class GroupApplier @Inject constructor(
             // Rotation: anyone removed (or left, or swapped for its re-keyed account, D112) ⇒ our next group message uses a
             // fresh sender key shared with the rest.
             val removedSomeone = old != null && old.membersList.any { it !in state.membersList }
+            // D140: a member who left or was removed (or swapped for its re-keyed account) can't send a stop to the group
+            // any more: their shares end here; once we are out ourselves, every share of the group ends.
+            if (!iAmMember) db.liveLocationDao().stopAllIn(cid)
+            else old?.membersList.orEmpty().filter { it !in state.membersList }
+                .forEach { db.liveLocationDao().stopFrom(cid, it.toByteArray()) }
             if (removedSomeone) {
                 groups.deleteMyDistribution(gid)
                 groups.clearShared(gid)

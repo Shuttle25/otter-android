@@ -38,5 +38,8 @@ import app.ottermsg.core.database.entity.OutboxEntity
     suspend fun unsentMessageIdsTo(user: ByteArray): List<Long>
     /** A re-key (D111): nothing unsent goes to the replaced account. */
     @Query("DELETE FROM outbox WHERE recipient_user_id = :user AND sent_ms IS NULL") suspend fun deleteUnsentTo(user: ByteArray)
+    /** Group items of [groupId] not encrypted yet (no record), oldest first. */
+    @Query("SELECT * FROM outbox WHERE group_id = :groupId AND length(recipient_user_id) = 0 AND record_bytes IS NULL AND sent_ms IS NULL ORDER BY id")
+    suspend fun unsealedGroupItems(groupId: ByteArray): List<OutboxEntity>
     @Query("SELECT * FROM outbox WHERE message_local_id = :localId") suspend fun forMessage(localId: Long): List<OutboxEntity>
 }
