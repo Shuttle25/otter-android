@@ -62,8 +62,14 @@ from `x` (plus one `curl` check before the run; the emulators and `y` never reac
 
 ## Not fixed (noted)
 
-* The names under the dots on the map («Вы», the contact's name) are not drawn (the marker symbol layer uses
-  «Noto Sans Bold», which is bundled and served by the bridge); the dots and the list under the map with names and
-  coordinates are fine. Not investigated further.
+* The names under the dots on the map («Вы», the contact's name) were not drawn on the emulators; the dots and the
+  list under the map were fine. Not an app bug: the headless emulators used the default GPU mode, which picked
+  «Android Emulator OpenGL ES Translator (Google SwiftShader)», and that renderer draws no MapLibre text. Checked on
+  `m8_api34` with a temporary debug build (MapLibre log on, the bridge logging glyph requests, `queryRenderedFeatures`
+  on the name layer): the label feature was laid out and placed, the glyph ranges came through the bridge with the
+  right bytes (`Noto%20Sans%20Bold/0-255.pbf` from MapLibre's cache equal to the bundled file,
+  `Noto%20Sans%20Bold/1024-1279.pbf` → 200), no style or shader error — and the text was invisible on SwiftShader.
+  The same APK on the same emulator started with `-gpu host` (Mesa) draws «You» and «Вы» under the dot. For map checks
+  on emulators start them with `-gpu host`; the phones' own GPUs are covered by rows 7–9.
 * Without FCM the receiver must be in the foreground to get updates (M8 findings); row 9 checks the behaviour on
   phones with push.
