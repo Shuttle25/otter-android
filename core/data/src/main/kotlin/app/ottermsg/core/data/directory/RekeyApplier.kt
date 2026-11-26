@@ -84,6 +84,7 @@ class RekeyApplier @Inject constructor(private val db: OtterDatabase, private va
                 conv.delete(into.id)
                 conv.movePeer(old, new)
                 conv.setUnread(from.id, from.unread + into.unread)
+                if (into.muted && !from.muted) conv.setMuted(from.id, true) // D146: a mute survives the merge
                 from.id
             }
             from != null -> { conv.movePeer(old, new); from.id }
