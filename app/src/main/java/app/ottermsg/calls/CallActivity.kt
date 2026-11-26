@@ -3,16 +3,21 @@ package app.ottermsg.calls
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Rational
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -20,11 +25,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import app.ottermsg.R
 import app.ottermsg.core.data.calls.CallManager
 import app.ottermsg.core.data.calls.CallState
 import app.ottermsg.core.data.calls.Peer
@@ -34,6 +42,7 @@ import app.ottermsg.feature.calls.CallViewModel
 import app.ottermsg.feature.calls.VideoSinks
 import app.ottermsg.feature.calls.R as CallsR
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -41,7 +50,8 @@ import javax.inject.Inject
  * The call screen (D80): shown over the lock screen, turns the screen on for an incoming call, holds the proximity
  * wake lock while the audio is at the ear, closes 2 s after the call ends. Video (D127): the camera starts only from
  * its button (permission on the first tap); no video while the screen is off, hidden or under the lock screen.
- * Not gated by the app lock (D121): an incoming call is answered without the PIN.
+ * Not gated by the app lock (D121): an incoming call is answered without the PIN. Picture-in-picture (D128) with the
+ * peer's video when the user leaves the screen while that video is shown.
  */
 @AndroidEntryPoint
 class CallActivity : ComponentActivity() {
@@ -65,6 +75,8 @@ class CallActivity : ComponentActivity() {
         afterCamera = null
         next?.invoke(granted)
     }
+    private val inPip = MutableStateFlow(false)
+    @Volatile private var pipWanted = false
     private val unlocked = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = reportScreen() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,11 +89,15 @@ class CallActivity : ComponentActivity() {
         vm.attach()
         setContent {
             OtterTheme {
-                CallRoute(vm, sinks, pip = false, onAccept = ::accept, onCamera = ::onCameraTapped,
+                val pip by inPip.collectAsStateWithLifecycle()
+                CallRoute(vm, sinks, pip, onAccept = ::accept, onCamera = ::onCameraTapped,
                     onOpenSettings = ::openAppSettings, onUnlock = ::unlock)
             }
         }
         ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        addOnPictureInPictureModeChangedListener { inPip.value = it.isInPictureInPictureMode }
+        addOnUserLeaveHintListener { if (pipWanted && Build.VERSION.SDK_INT < 31) enterPip() }
+        lifecycleScope.launch { vm.pipWanted.collect { pipWanted = it; updatePip() } }
         lifecycleScope.launch { vm.dialed.collect { startCallService() } }
         lifecycleScope.launch { vm.close.collect { if (it) finishAndRemoveTask() } }
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { vm.atEar.collect(::setProximity) } }
@@ -123,6 +139,21 @@ class CallActivity : ComponentActivity() {
     }
 
     private fun unlock() = keyguard.requestDismissKeyguard(this, null)
+
+    /** D128: 9:16 window with the peer's video and «Завершить звонок»; auto-enter on Android 12+ while video is shown. */
+    private fun pipParams(): PictureInPictureParams {
+        val label = getString(CallsR.string.call_hang_up)
+        val hang = PendingIntent.getBroadcast(this, PIP_HANG_UP_REQUEST, CallActionReceiver.hangUp(this),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16))
+            .setActions(listOf(RemoteAction(Icon.createWithResource(this, R.drawable.ic_pip_hang_up), label, label, hang)))
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(pipWanted)
+        return b.build()
+    }
+
+    private fun pipSupported() = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    private fun updatePip() { if (pipSupported()) runCatching { setPictureInPictureParams(pipParams()) } }
+    private fun enterPip() { if (pipSupported()) runCatching { enterPictureInPictureMode(pipParams()) } }
 
     private fun handle(intent: Intent?) {
         when (intent?.action) {
@@ -182,6 +213,8 @@ class CallActivity : ComponentActivity() {
         const val EXTRA_PEER_NAME = "peer_name"
         const val EXTRA_NOTIFICATION = "notification_id"
         private const val PROXIMITY_MAX_MS = 4 * 60 * 60 * 1000L
+        /** 4 and 5 are the notifier's. */
+        private const val PIP_HANG_UP_REQUEST = 6
 
         private fun intent(c: Context, action: String) = Intent(c, CallActivity::class.java).setAction(action)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

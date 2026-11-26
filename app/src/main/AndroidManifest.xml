@@ -42,7 +42,8 @@
         <receiver android:name=".notify.NotificationActionReceiver" android:exported="false" />
         <activity android:name=".calls.CallActivity" android:exported="false" android:showWhenLocked="true"
             android:turnScreenOn="true" android:launchMode="singleTask" android:excludeFromRecents="true"
-            android:taskAffinity="app.ottermsg.calls" tools:targetApi="27" />
+            android:taskAffinity="app.ottermsg.calls" android:supportsPictureInPicture="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" tools:targetApi="27" />
         <service android:name=".calls.CallService" android:exported="false"
             android:foregroundServiceType="phoneCall|microphone|camera" />
         <receiver android:name=".calls.CallActionReceiver" android:exported="false" />

@@ -30,11 +30,11 @@ class CallScreenScreenshotTest {
     @get:Rule val compose = createComposeRule()
     private val inCall = CallUi(name = "Мама", status = CallStatus.Timer(75), inCall = true)
 
-    private fun capture(ui: CallUi, name: String) {
+    private fun capture(ui: CallUi, name: String, pip: Boolean = false) {
         var mode by mutableStateOf(ThemeMode.LIGHT)
         compose.setContent {
             OtterTheme(mode) {
-                CallScreen(ui, onAccept = {}, onDecline = {}, onHangUp = {}, onMute = {}, onSpeaker = {},
+                CallScreen(ui, onAccept = {}, onDecline = {}, onHangUp = {}, onMute = {}, onSpeaker = {}, pip = pip,
                     remoteVideo = { m -> Box(m.background(Brush.verticalGradient(listOf(Color(0xFF1E3A5F), Color(0xFF2E6B4F))))) },
                     localVideo = { m -> Box(m.background(Brush.verticalGradient(listOf(Color(0xFFE0A060), Color(0xFF8A4B2A))))) })
             }
@@ -56,4 +56,14 @@ class CallScreenScreenshotTest {
 
     @Test fun peerOnOldApp() = capture(inCall.copy(video = VideoUi(cameraButton = CameraButton.DISABLED, notice = VideoNotice.OLD_PEER)),
         "peer_old_app")
+
+    /** Picture-in-picture (D128): a 9:16 window with only the peer's video. */
+    @Config(qualifiers = "+w160dp-h284dp")
+    @Test fun pipPeerVideo() = capture(inCall.copy(speaker = true, video = VideoUi(cameraButton = CameraButton.ON,
+        showRemote = true, showLocal = true)), "pip_peer_video", pip = true)
+
+    /** PiP while the peer's video is paused: the avatar on black, never the local camera. */
+    @Config(qualifiers = "+w160dp-h284dp")
+    @Test fun pipPeerPaused() = capture(inCall.copy(speaker = true, video = VideoUi(cameraButton = CameraButton.ON,
+        showLocal = true, notice = VideoNotice.WEAK_LINK)), "pip_peer_paused", pip = true)
 }
