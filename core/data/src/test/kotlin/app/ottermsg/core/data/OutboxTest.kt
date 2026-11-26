@@ -100,6 +100,16 @@ class OutboxTest {
         assertEquals(loc, data.location)
     }
 
+    @Test fun retryOfUnreadableLocationFailsQuietly() = runBlocking {
+        val (cid, _) = setup()
+        val local = b.db.messageDao().insert(MessageEntity(messageId = ByteArray(16) { 6 }, conversationId = cid, senderId = b.me.userId,
+            outgoing = true, sentMs = 7, receivedMs = 7, body = "📍", status = MessageStatus.FAILED, kind = MessageKind.LOCATION,
+            systemData = byteArrayOf(0x0a, 0x7f, 0x01))) // truncated length-delimited field: not a Location
+        assertTrue(!b.messages.retry(local))
+        assertEquals(MessageStatus.FAILED, b.db.messageDao().get(local)!!.status)
+        assertTrue(b.db.outboxDao().due(Long.MAX_VALUE).isEmpty())
+    }
+
     @Test fun backoffCapsAtFiveMinutes() = runBlocking {
         val (cid, s) = setup()
         b.messages.sendText(cid, "hi")

@@ -34,6 +34,7 @@ import app.ottermsg.proto.v1.DataMessage
 import app.ottermsg.proto.v1.GroupContext
 import app.ottermsg.proto.v1.Location
 import app.ottermsg.proto.v1.ReceiptMessage
+import com.google.protobuf.InvalidProtocolBufferException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -243,7 +244,11 @@ class MessageRepository @Inject constructor(
                 } else att = a
             }
             // a location message re-sends its original Location (D140)
-            val loc = if (m.kind == MessageKind.LOCATION) Location.parseFrom(m.systemData ?: return@withTransaction false) else null
+            // (unreadable bytes, e.g. a damaged restored row, fail quietly instead of crashing «Повторить»)
+            val loc = if (m.kind == MessageKind.LOCATION) {
+                try { Location.parseFrom(m.systemData ?: return@withTransaction false) }
+                catch (_: InvalidProtocolBufferException) { return@withTransaction false }
+            } else null
             val conv = conversations.get(m.conversationId) ?: return@withTransaction false
             val gid = conv.groupId
             if (gid != null) {
