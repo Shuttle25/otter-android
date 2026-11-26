@@ -7,6 +7,7 @@ import androidx.core.telecom.CallEndpointCompat.Companion.TYPE_WIRED_HEADSET
 import app.ottermsg.core.data.calls.CallId
 import app.ottermsg.core.data.calls.CallState
 import app.ottermsg.core.data.calls.Peer
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -39,5 +40,29 @@ class CallStatusTest {
         assertEquals(TYPE_WIRED_HEADSET, CallAudio.toggleTarget(TYPE_SPEAKER, listOf(TYPE_SPEAKER, TYPE_WIRED_HEADSET)))
         assertNull(CallAudio.toggleTarget(TYPE_EARPIECE, listOf(TYPE_EARPIECE)))
         assertEquals(TYPE_SPEAKER, CallAudio.toggleTarget(null, listOf(TYPE_SPEAKER)))
+    }
+
+    @Test fun videoMovesOnlyTheEarpieceToTheSpeaker() {
+        assertEquals(TYPE_SPEAKER, CallAudio.speakerForVideo(TYPE_EARPIECE, listOf(TYPE_EARPIECE, TYPE_SPEAKER)))
+        assertEquals(TYPE_SPEAKER, CallAudio.speakerForVideo(null, listOf(TYPE_SPEAKER)))
+        assertNull(CallAudio.speakerForVideo(TYPE_BLUETOOTH, listOf(TYPE_BLUETOOTH, TYPE_SPEAKER)))
+        assertNull(CallAudio.speakerForVideo(TYPE_WIRED_HEADSET, listOf(TYPE_WIRED_HEADSET, TYPE_SPEAKER)))
+        assertNull(CallAudio.speakerForVideo(TYPE_SPEAKER, listOf(TYPE_SPEAKER)))
+        assertNull(CallAudio.speakerForVideo(TYPE_EARPIECE, listOf(TYPE_EARPIECE)))
+    }
+
+    @Test fun videoPrefersTheSpeakerOncePerCall() = runBlocking {
+        val audio = CallAudio()
+        val switched = mutableListOf<Boolean>()
+        audio.fallback = { switched += it }
+        audio.preferSpeakerForVideo(); audio.preferSpeakerForVideo()
+        assertEquals(listOf(true), switched)
+        audio.toggleSpeaker() // the user's later choice wins
+        audio.preferSpeakerForVideo()
+        assertEquals(listOf(true, false), switched)
+        audio.reset()
+        audio.fallback = { switched += it }
+        audio.preferSpeakerForVideo()
+        assertEquals(listOf(true, false, true), switched)
     }
 }

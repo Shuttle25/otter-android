@@ -56,7 +56,8 @@ class CallActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (savedInstanceState == null) handle(intent)
         vm.attach()
-        setContent { OtterTheme { CallRoute(vm, onAccept = ::accept) } }
+        // Task 13 wires the renderers, the camera permission, settings, unlock and the screen visibility
+        setContent { OtterTheme { CallRoute(vm, sinks = null, pip = false, onAccept = ::accept, onCamera = {}, onOpenSettings = {}, onUnlock = {}) } }
         lifecycleScope.launch { vm.dialed.collect { startCallService() } }
         lifecycleScope.launch { vm.close.collect { if (it) finishAndRemoveTask() } }
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { vm.atEar.collect(::setProximity) } }
