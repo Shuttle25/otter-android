@@ -129,7 +129,7 @@ object SnapshotCodec {
                 g.prevState.toByteArray().takeIf { it.isNotEmpty() }, g.iAmMember, g.createdBy.toByteArray()))
             db.groupDao().replaceMembers(g.groupId.toByteArray(), g.membersList.map { GroupMemberEntity(g.groupId.toByteArray(), it.userId.toByteArray(), it.admin) })
         }
-        if (s.newsMuted) db.conversationDao().setMuted(db.conversationDao().getOrCreateNews(s.createdMs), true)
+        if (s.newsMuted) db.conversationDao().setMuted(db.conversationDao().getOrCreateNews(0), true) // 0: news sort by their own time
         settings.setPhotoAutoDownload(s.photoAutoDownload)
         settings.setPhotoSaveToGallery(s.photoSaveToGallery)
         settings.setEntryVersion(maxOf(settings.entryVersion(), s.entryVersion))

@@ -151,6 +151,7 @@ class SnapshotCodecTest {
         assertFalse(fresh.conversationDao().byPeer(borisId)!!.muted)
         assertTrue(fresh.conversationDao().byGroup(gid)!!.muted)
         assertTrue(fresh.conversationDao().news()!!.muted)
+        assertEquals(0L, fresh.conversationDao().news()!!.lastActivityMs) // sorts by real news time once news arrive
     }
 
     /** A words-only restore may already hold the chat: its mute is still applied. */
