@@ -100,9 +100,13 @@ class GroupReceiver @Inject constructor(
         return true
     }
 
-    /** Pending entries older than 7 days become one "undecryptable" system message each. */
+    /**
+     * Pending entries older than 7 days become one "undecryptable" system message each. An envelope whose own expiry has
+     * passed (live location updates and stops, D140) is deleted quietly: a live share would leave hundreds of them.
+     */
     suspend fun expirePending() {
         for (p in groups.pendingEnvelopesBefore(clock.now() - PENDING_SHOW_AFTER_MS)) {
+            if (expired(p)) { groups.deletePendingEnvelope(p.recordKey); continue }
             db.withTransaction {
                 val cid = p.groupId?.let { conversations.byGroup(it)?.id } ?: guessConversation(p.sender)
                 val event = GroupEvent.newBuilder().setType(GroupEvent.Type.UNDECRYPTABLE).setActor(bs(p.sender)).build()
@@ -113,6 +117,13 @@ class GroupReceiver @Inject constructor(
                 groups.deletePendingEnvelope(p.recordKey)
             }
         }
+    }
+
+    /** Undecrypted entries keep the signed record: its expires_ms (0 = never) is the sender's envelope expiry. */
+    private fun expired(p: PendingGroupEnvelopeEntity): Boolean {
+        if (p.decrypted) return false
+        val expires = runCatching { RecordBody.parseFrom(Record.parseFrom(p.record).body).expiresMs }.getOrNull() ?: return false
+        return expires in 1..clock.now()
     }
 
     /** Best guess for a message we never could decrypt: the only group (in our state) with that sender, else the direct chat. */
