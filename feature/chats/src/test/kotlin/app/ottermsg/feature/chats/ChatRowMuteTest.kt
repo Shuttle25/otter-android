@@ -9,9 +9,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
@@ -81,6 +83,20 @@ class ChatRowMuteTest {
         compose.onNodeWithText("Анна").performTouchInput { longClick() }
         compose.onNodeWithText("Без звука").performClick()
         assertEquals(listOf(6L to true), toggled)
+    }
+
+    @Test fun longClickIsAnnouncedWithItsAction() {
+        compose.setContent {
+            OtterTheme {
+                Column {
+                    ChatRowItem(row(8, "Анна", 0, muted = false), ByteArray(0), Names.Empty, onClick = {})
+                    ChatRowItem(row(9, "Борис", 0, muted = true), ByteArray(0), Names.Empty, onClick = {})
+                }
+            }
+        }
+        fun label(l: String) = SemanticsMatcher("long-click label $l") { it.config.getOrNull(SemanticsActions.OnLongClick)?.label == l }
+        compose.onNode(hasDescriptionSubstring("Анна")).assert(label("Без звука"))
+        compose.onNode(hasDescriptionSubstring("Борис")).assert(label("Включить уведомления"))
     }
 
     @Test fun newsRowHasLongPressMenu() {

@@ -124,7 +124,8 @@ internal fun ChatRowItem(row: ChatRow, me: ByteArray, names: Names, onToggleMute
     val badgeFg = if (row.muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary
     Box {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowWithCaptionMin).combinedClickable(onClick = onClick, onLongClick = { menu = true })
+        Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowWithCaptionMin).combinedClickable(onClick = onClick, onLongClick = { menu = true },
+            onLongClickLabel = stringResource(if (row.muted) R.string.chats_unmute else R.string.chats_mute))
             .padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8)
             .semantics(mergeDescendants = true) {
                 contentDescription = listOfNotNull(title, mutedLabel, preview.ifEmpty { null }, statusLabel, row.time, unreadLabel).joinToString(", ")
