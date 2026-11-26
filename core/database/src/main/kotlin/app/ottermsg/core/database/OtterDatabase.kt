@@ -47,11 +47,11 @@ import app.ottermsg.core.database.entity.SignalKvEntity
         GroupEntity::class, GroupMemberEntity::class, PendingGroupUpdateEntity::class, PendingGroupEnvelopeEntity::class,
         SenderKeySharedEntity::class, MyDistributionEntity::class, MessageRecipientEntity::class, AttachmentEntity::class,
         NetLogEntity::class, RekeyEntity::class, LiveLocationEntity::class],
-    version = 11,
+    version = 12,
     exportSchema = true,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9),
-        AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11)],
+        AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12)],
 )
 abstract class OtterDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao

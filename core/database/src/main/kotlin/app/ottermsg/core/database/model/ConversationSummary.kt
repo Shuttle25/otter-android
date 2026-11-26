@@ -16,6 +16,8 @@ data class ConversationSummary(
     /** Last message is a call line (kind CALL): its outcome and duration. */
     @ColumnInfo(name = "last_call_outcome") val lastCallOutcome: Int? = null,
     @ColumnInfo(name = "last_call_duration_s") val lastCallDurationS: Long? = null,
+    /** D146: grey unread badge and the mute mark in the chat list. */
+    val muted: Boolean = false,
 ) {
     /** Stable avatar seed: peer user id or group id. */
     val seed: ByteArray get() = peerUserId ?: groupId ?: ByteArray(0)

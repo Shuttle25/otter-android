@@ -129,4 +129,15 @@ class MigrationTest {
             db.query("SELECT COUNT(*) FROM live_locations WHERE conversation_id = 1").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
         }
     }
+
+    @Test fun migrate11To12AddsMutedOff() {
+        helper.createDatabase("m12.db", 11).use {
+            it.execSQL("INSERT INTO conversations(id, peer_user_id, title, last_activity_ms, unread, draft, type) VALUES (1, x'02', 'Anna', 1, 3, '', 0)")
+        }
+        helper.runMigrationsAndValidate("m12.db", 12, true).use { db ->
+            db.query("SELECT unread, muted FROM conversations WHERE id = 1").use { c ->
+                c.moveToFirst(); assertEquals(3, c.getInt(0)); assertEquals(0, c.getInt(1))
+            }
+        }
+    }
 }
