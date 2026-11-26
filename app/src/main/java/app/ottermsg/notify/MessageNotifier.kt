@@ -87,7 +87,8 @@ class MessageNotifier @Inject constructor(
     private fun permitted() = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    private fun post(cid: Long, c: NotificationContent) {
+    private suspend fun post(cid: Long, c: NotificationContent) {
+        if (db.conversationDao().get(cid)?.muted == true) return // muted while the content was being built
         if (appLock.enabled.value && !c.news) return postLocked(cid, c) // news are public within the network
         val me = Person.Builder().setName(context.getString(R.string.notif_me)).build()
         val style = NotificationCompat.MessagingStyle(me).setConversationTitle(if (c.group || c.news) c.title else null)

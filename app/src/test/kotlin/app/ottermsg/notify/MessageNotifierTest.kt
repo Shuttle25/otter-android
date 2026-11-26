@@ -175,4 +175,22 @@ class MessageNotifierTest {
         assertNull(shadowNm.getNotification(news.toInt()))
         assertNull(shadowNm.getNotification(MessageNotifier.SUMMARY_ID))
     }
+
+    @Test fun mutingOneChatClearsItsNotificationAndTheSummaryWhenLast() = runBlocking {
+        val b = db.conversationDao().getOrCreateDirect(ByteArray(16) { 2 }, "Папа", 1)
+        db.messageDao().insert(MessageEntity(messageId = ByteArray(16) { 60 }, conversationId = b, senderId = ByteArray(16) { 2 },
+            outgoing = false, sentMs = 300, receivedMs = 300, body = "Привет", status = MessageStatus.DELIVERED, kind = MessageKind.TEXT))
+        notifier.onIncoming(cid)
+        notifier.onIncoming(b)
+        assertNotNull(posted()); assertNotNull(shadowNm.getNotification(b.toInt()))
+        // exactly MessageRepository.setMuted (constructing it here needs the whole data graph)
+        suspend fun mute(id: Long) { db.conversationDao().setMuted(id, true); notifier.onRead(id) }
+        mute(cid)
+        assertNull(posted())
+        assertNotNull(shadowNm.getNotification(b.toInt()))
+        assertNotNull(shadowNm.getNotification(MessageNotifier.SUMMARY_ID))
+        mute(b)
+        assertNull(shadowNm.getNotification(b.toInt()))
+        assertNull(shadowNm.getNotification(MessageNotifier.SUMMARY_ID))
+    }
 }
