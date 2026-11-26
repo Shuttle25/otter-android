@@ -57,6 +57,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.time.ZoneId
 import javax.inject.Inject
@@ -209,13 +211,20 @@ class ConversationViewModel @Inject constructor(
     /** One-off messages for a snackbar. */
     val events: SharedFlow<PhotoEvent> = _events
 
-    private val _muteEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    private val _muteEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
     /** The new mute state after a tap on the bell (snackbar). */
     val muteEvents: SharedFlow<Boolean> = _muteEvents
 
+    private val muteLock = Mutex()
+
+    /** Taps are served one at a time, each from the stored flag after the previous write (a double tap flips twice). */
     fun toggleMute() {
-        val muted = !ui.value.muted
-        viewModelScope.launch { store.setMuted(conversationId, muted); _muteEvents.tryEmit(muted) }
+        viewModelScope.launch {
+            muteLock.withLock {
+                val muted = store.observeConversation(conversationId).first()?.muted != true
+                store.setMuted(conversationId, muted); _muteEvents.tryEmit(muted)
+            }
+        }
     }
 
     private val _text = MutableStateFlow("")

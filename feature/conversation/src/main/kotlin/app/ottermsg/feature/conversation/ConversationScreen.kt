@@ -296,9 +296,11 @@ fun ConversationScreen(
             }, onTitleClick = if (ui.isGroup) onOpenGroupInfo else null,
                 subtitle = if (ui.isGroup) pluralStringResource(R.plurals.conv_members, ui.memberCount, ui.memberCount) else null,
                 actions = {
-                    val bellLabel = stringResource(if (ui.muted) R.string.conv_unmute else R.string.conv_mute)
-                    IconButton(onClick = onToggleMute) {
-                        Icon(if (ui.muted) Icons.Outlined.NotificationsOff else Icons.Outlined.Notifications, bellLabel)
+                    if (ui.loaded) { // a tap before the chat is read would flip a guessed flag
+                        val bellLabel = stringResource(if (ui.muted) R.string.conv_unmute else R.string.conv_mute)
+                        IconButton(onClick = onToggleMute) {
+                            Icon(if (ui.muted) Icons.Outlined.NotificationsOff else Icons.Outlined.Notifications, bellLabel)
+                        }
                     }
                     if (ui.canCall) IconButton(onClick = onCall) { Icon(Icons.Outlined.Call, stringResource(R.string.conv_call)) }
                 })

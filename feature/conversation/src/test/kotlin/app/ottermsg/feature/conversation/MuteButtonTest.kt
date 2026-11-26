@@ -61,7 +61,10 @@ class MuteButtonTest {
         override suspend fun setDraft(conversationId: Long, draft: String) {}
         override suspend fun markConversationRead(conversationId: Long) {}
         override suspend fun sendPhoto(conversationId: Long, source: File, caption: String): Long? = null
-        override suspend fun setMuted(conversationId: Long, muted: Boolean) { this.muted += conversationId to muted }
+        override suspend fun setMuted(conversationId: Long, muted: Boolean) {
+            this.muted += conversationId to muted
+            conv.value = conv.value?.copy(muted = muted)
+        }
     }
 
     private class Photos : PhotoStore {
@@ -130,5 +133,16 @@ class MuteButtonTest {
         vm.toggleMute(); runCurrent()
         assertEquals(listOf(1L to true), store.muted)
         assertEquals(listOf(true), events)
+    }
+
+    @Test fun twoQuickTapsEndInTheOriginalState() = runTest(dispatcher) {
+        val store = Store(ConversationEntity(1, ByteArray(16) { 2 }, "Анна", 0, muted = false))
+        val vm = ConversationViewModel(store, Photos(), SavedStateHandle(mapOf("id" to 1L)))
+        val events = mutableListOf<Boolean>()
+        backgroundScope.launch { vm.muteEvents.toList(events) }
+        runCurrent()
+        vm.toggleMute(); vm.toggleMute(); runCurrent() // a double tap: no tap sees the state before the other's write
+        assertEquals(listOf(1L to true, 1L to false), store.muted)
+        assertEquals(listOf(true, false), events)
     }
 }
