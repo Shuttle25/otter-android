@@ -76,4 +76,14 @@ class CallNotifierTest {
         assertNotNull(nm.getNotificationChannel(Channels.CALLS).sound)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, nm.getNotificationChannel(Channels.MISSED_CALLS).importance)
     }
+
+    /** D127: no video (or any picture) in the incoming-call notification or on the lock screen. */
+    @Test fun callNotificationsCarryNoPicture() {
+        for (n in listOf(incoming()!!, notifier.ongoingNotification("Мама"), notifier.startingNotification())) {
+            assertNull(n.getLargeIcon())
+            assertNull(n.extras.get(Notification.EXTRA_PICTURE))
+            assertNull(n.extras.get(Notification.EXTRA_PICTURE_ICON))
+            assertNull(n.extras.get(Notification.EXTRA_LARGE_ICON_BIG))
+        }
+    }
 }
