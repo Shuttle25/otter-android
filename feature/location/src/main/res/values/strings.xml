@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="loc_title">Местоположение</string>
+    <string name="loc_send_current">Отправить моё местоположение</string>
+    <string name="loc_send_point">Отправить эту точку</string>
+    <string name="loc_live">Делиться в реальном времени</string>
+    <string name="loc_live_15m">15 минут</string>
+    <string name="loc_live_30m">30 минут</string>
+    <string name="loc_live_1h">1 час</string>
+    <string name="loc_live_8h">8 часов</string>
+    <string name="loc_live_until_stop">Пока не остановлю</string>
+    <string name="loc_stop">Остановить</string>
+    <string name="loc_open_maps">Открыть в картах</string>
+    <string name="loc_no_updates">Нет обновлений с %1$s</string>
+    <string name="loc_permission">Разрешите доступ к местоположению, чтобы отправить его</string>
+    <string name="loc_accuracy">±%1$d м</string>
+    <string name="loc_allow">Разрешить</string>
+    <string name="loc_locating">Определяем местоположение…</string>
+    <string name="loc_live_refused">Android не разрешил делиться местоположением. Попробуйте ещё раз.</string>
+    <string name="loc_you">Вы</string>
+    <string name="loc_pin">Точка на карте</string>
+    <string name="loc_no_maps_app">Нет приложения для карт</string>
+</resources>
