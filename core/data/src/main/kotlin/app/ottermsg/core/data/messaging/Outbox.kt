@@ -107,17 +107,24 @@ class Outbox @Inject constructor(
      */
     private suspend fun processGroup(api: NodeApi, item: OutboxEntity, me: LocalAccount) {
         if (item.expiresMs in 1..clock.now()) { outbox.delete(item.id); return } // a live location past its expiry (D140)
-        val record = item.recordBytes?.let { Record.parseFrom(it) } ?: run {
-            val (dist, skdms) = groupSender.ensureShared(checkNotNull(item.groupId), me.userId)
+        val groupId = checkNotNull(item.groupId)
+        val nobodyLeft: suspend () -> Unit = {
+            db.withTransaction {
+                item.messageLocalId?.let { messages.advanceStatusLocal(it, MessageStatus.SENT) }
+                outbox.delete(item.id)
+            }
+        }
+        val stored = item.recordBytes?.let { Record.parseFrom(it) }
+        val record = if (stored != null) {
+            // D104: a member revoked or removed after the record was built (e.g. sealed before we left) doesn't get it
+            val checked = groupSender.recheckRecord(stored, groupId, me) ?: run { nobodyLeft(); return }
+            if (checked !== stored) outbox.setRecord(item.id, checked.toByteArray())
+            checked
+        } else {
+            val (dist, skdms) = groupSender.ensureShared(groupId, me.userId)
             // A failing SKDM stays queued with its own backoff; that member parks the message until the key arrives.
             for (id in skdms) outbox.get(id)?.let { attempt(api, it, me) }
-            val rec = groupSender.buildRecord(item, me, dist) ?: run {
-                db.withTransaction { // nobody left to send to
-                    item.messageLocalId?.let { messages.advanceStatusLocal(it, MessageStatus.SENT) }
-                    outbox.delete(item.id)
-                }
-                return
-            }
+            val rec = groupSender.buildRecord(item, me, dist) ?: run { nobodyLeft(); return }
             rec.also { outbox.setRecord(item.id, it.toByteArray()) }
         }
         api.send(record)

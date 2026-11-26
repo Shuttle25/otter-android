@@ -368,6 +368,29 @@ class LiveLocationReceiveTest {
         eventually(what = "C sees it stopped too") { c.share(share)?.stopped == true }
     }
 
+    /** D104: a member revoked after B sealed its stop (before leaving) is dropped from the sealed record; the rest get it. */
+    @Test fun sealedStopSkipsAMemberRevokedAfterSealing() = runBlocking {
+        val (gid, bCid) = groupOfThree()
+        val share = checkNotNull(b.location.startLive(bCid, fix, LocationCodec.UNTIL_STOPPED))
+        eventually(what = "A and C have B's share") { a.share(share) != null && c.share(share) != null }
+        settle()
+        a.offline(); c.offline() // their mailboxes keep what arrives
+        b.offline()
+        b.groups.leave(gid) // seals the stop for A and C
+        assertTrue(b.db.outboxDao().all().any { it.groupId != null && it.recipientUserId.isEmpty() && it.recordBytes != null })
+        val contact = b.db.contactDao().get(c.me.userId)!!
+        b.db.contactDao().upsert(contact.copy(revoked = true)) // C is revoked after sealing
+        b.online()
+        eventually(what = "B's stop reaches A's mailbox") { node.mailbox(a.me.userId).any { groupFrom(b, it) } }
+        eventually(what = "B's group item sent") { b.db.outboxDao().all().none { it.groupId != null && it.recipientUserId.isEmpty() } }
+        assertTrue("nothing of the group from B for the revoked C", node.mailbox(c.me.userId).none { groupFrom(b, it) })
+        val stop = node.mailbox(a.me.userId).single { groupFrom(b, it) }
+        val env = Envelope.parseFrom(RecordBody.parseFrom(stop.body).payload)
+        assertEquals(listOf(a.me.userId.toList()), env.recipientsList.map { it.user.toByteArray().toList() })
+        a.deliverByHand(b, stop)
+        assertTrue("A still gets the stop", a.share(share)!!.stopped)
+    }
+
     @Test fun removalEndsTheRemovedMembersSharesOnly() = runBlocking {
         val (gid, bCid) = groupOfThree()
         val open = checkNotNull(b.location.startLive(bCid, fix, LocationCodec.UNTIL_STOPPED))
