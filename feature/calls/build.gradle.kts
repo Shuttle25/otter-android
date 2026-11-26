@@ -8,7 +8,7 @@ plugins {
 android {
     namespace = "app.ottermsg.feature.calls"
     compileSdk = 36
-    defaultConfig { minSdk = 26 }
+    defaultConfig { minSdk = 26; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
     testOptions { unitTests.isIncludeAndroidResources = true }
@@ -22,4 +22,6 @@ dependencies {
     implementation(libs.webrtc.android); implementation(libs.androidx.core.telecom)
     testImplementation(libs.junit); testImplementation(libs.robolectric); testImplementation(libs.coroutines.test)
     testImplementation(libs.compose.ui.test.junit4); testImplementation(libs.compose.ui.test.manifest)
+    androidTestImplementation(libs.junit); androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit); androidTestImplementation(libs.coroutines.test)
 }
