@@ -94,7 +94,7 @@ class CallActivity : ComponentActivity() {
                     onOpenSettings = ::openAppSettings, onUnlock = ::unlock)
             }
         }
-        ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        registerUserPresent(this, unlocked)
         addOnPictureInPictureModeChangedListener { inPip.value = it.isInPictureInPictureMode }
         addOnUserLeaveHintListener { if (pipWanted && Build.VERSION.SDK_INT < 31) enterPip() }
         lifecycleScope.launch { vm.pipWanted.collect { pipWanted = it; updatePip() } }
@@ -224,6 +224,15 @@ class CallActivity : ComponentActivity() {
         fun outgoing(c: Context) = intent(c, ACTION_OUTGOING)
         fun callBack(c: Context, peer: Peer) = intent(c, ACTION_CALL_BACK)
             .putExtra(EXTRA_PEER_ID, peer.id.joinToString("") { "%02x".format(it) }).putExtra(EXTRA_PEER_NAME, peer.name)
+
+        /**
+         * The unlock signal that resumes the camera (D127). EXPORTED on purpose: SystemUI sends ACTION_USER_PRESENT
+         * under its own uid, so a NOT_EXPORTED receiver never gets it on Android 13+; the action is protected (only
+         * the platform can send it), so exporting opens nothing.
+         */
+        internal fun registerUserPresent(c: Context, receiver: BroadcastReceiver) {
+            ContextCompat.registerReceiver(c, receiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED)
+        }
 
         private fun unhex(s: String): ByteArray? = runCatching {
             require(s.length % 2 == 0 && s.isNotEmpty())
