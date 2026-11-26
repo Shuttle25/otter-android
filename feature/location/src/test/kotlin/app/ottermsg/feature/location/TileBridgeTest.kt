@@ -48,6 +48,17 @@ class TileBridgeTest {
         assertEquals(listOf(Triple(14, 9904, 5122)), asked)
     }
 
+    /** The bubble's snapshot tells «the node has no map here» (only misses) from a picture by these counters. */
+    @Test fun countsServedAndMissedPieces() {
+        val served = TileBridge.stats.served.get(); val missed = TileBridge.stats.missed.get()
+        get(node { _, _, _ -> byteArrayOf(1) }, tile(1, 0, 0)).close()
+        get(node { _, _, _ -> null }, tile(1, 1, 0)).close()
+        get(node { _, _, _ -> throw java.io.IOException("offline") }, tile(1, 1, 1)).close()
+        get(node { _, _, _ -> byteArrayOf(1) }, "https://${TileBridge.HOST}/glyphs/Noto%20Sans%20Regular/0-255.pbf").close() // not a piece
+        assertEquals(served + 1, TileBridge.stats.served.get())
+        assertEquals(missed + 2, TileBridge.stats.missed.get())
+    }
+
     @Test fun missingPieceIs404() {
         get(node { _, _, _ -> null }, tile(3, 4, 2)).use { r -> assertEquals(404, r.code); assertEquals("no-store", r.header("Cache-Control")) }
     }
@@ -90,9 +101,13 @@ class TileBridgeTest {
         val bundle = { f: String, r: String -> seen += f to r; if (r == "0-255") byteArrayOf(7, 8) else null }
         glyph(api, "Noto%20Sans%20Regular/0-255.pbf", bundle).use { r ->
             assertEquals(200, r.code); assertArrayEquals(byteArrayOf(7, 8), r.body.bytes())
+            assertEquals("max-age=2592000", r.header("Cache-Control"))
         }
         // not bundled: an empty range (an error would leave the whole tile blank in MapLibre 11)
-        glyph(api, "Noto%20Sans%20Bold/19968-20223.pbf", bundle).use { r -> assertEquals(200, r.code); assertEquals(0, r.body.bytes().size) }
+        // and never cached: a later app version that bundles the range must not be shadowed by a 30-day empty answer
+        glyph(api, "Noto%20Sans%20Bold/19968-20223.pbf", bundle).use { r ->
+            assertEquals(200, r.code); assertEquals(0, r.body.bytes().size); assertEquals("no-store", r.header("Cache-Control"))
+        }
         assertEquals(listOf("Noto Sans Regular" to "0-255", "Noto Sans Bold" to "19968-20223"), seen)
         for (bad in listOf("Arial/0-255.pbf", "Noto%20Sans%20Regular,Arial/0-255.pbf", "Noto%20Sans%20Regular/0-256.pbf",
                 "Noto%20Sans%20Regular/1-256.pbf", "Noto%20Sans%20Regular/65536-65791.pbf", "Noto%20Sans%20Regular/0-255.png",

@@ -15,4 +15,6 @@ import kotlinx.coroutines.flow.Flow
     @Query("SELECT * FROM live_locations WHERE outgoing = 1 AND stopped = 0") suspend fun ownActive(): List<LiveLocationEntity>
     @Query("UPDATE live_locations SET stopped = 1 WHERE message_id = :id") suspend fun markStopped(id: ByteArray)
     @Query("SELECT * FROM live_locations WHERE message_id = :id") fun observe(id: ByteArray): Flow<LiveLocationEntity?>
+    /** Every share of a conversation, ended ones too (their bubbles say «Трансляция завершена»). */
+    @Query("SELECT * FROM live_locations WHERE conversation_id = :cid") fun observeAll(cid: Long): Flow<List<LiveLocationEntity>>
 }

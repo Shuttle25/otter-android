@@ -24,4 +24,13 @@
     <string name="loc_no_fix">Не удалось определить местоположение — включите геолокацию</string>
     <string name="loc_retry">Повторить</string>
     <string name="loc_member">Участник</string>
+    <string name="loc_live_title">Трансляция местоположения</string>
+    <string name="loc_live_updated">Обновлено %1$s назад</string>
+    <string name="loc_live_updated_now">Обновлено только что</string>
+    <string name="loc_live_left">ещё %1$s</string>
+    <string name="loc_live_ended">Трансляция завершена</string>
+    <string name="loc_minutes">%1$d мин</string>
+    <string name="loc_hours">%1$d ч</string>
+    <string name="loc_hours_minutes">%1$d ч %2$d мин</string>
+    <string name="loc_sharing">Вы делитесь местоположением</string>
 </resources>

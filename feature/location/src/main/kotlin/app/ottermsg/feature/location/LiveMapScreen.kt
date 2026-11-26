@@ -39,7 +39,8 @@ import java.util.Locale
 fun LiveMapRoute(onBack: () -> Unit, vm: LocationViewModel = hiltViewModel()) {
     val ctx = LocalContext.current
     val shares by vm.shares.collectAsStateWithLifecycle()
-    LiveMapScreen(shares, onBack = onBack, onStop = vm::stop, onOpenInMaps = { openInMaps(ctx, it) })
+    val focus by vm.focus.collectAsStateWithLifecycle()
+    LiveMapScreen(shares, onBack = onBack, onStop = vm::stop, onOpenInMaps = { openInMaps(ctx, it) }, focus = focus)
 }
 
 /** «Открыть в картах»: any map app via a geo: URI (the point as a labelled query, so the app drops a pin). */
@@ -55,25 +56,47 @@ private fun openInMaps(ctx: Context, p: GeoPoint) {
 
 private val COLORS = listOf("#E8590C", "#2B8A3E", "#7048E8", "#C2255C", "#1971C2", "#5C940D")
 private const val OWN_COLOR = "#2F80ED"
+private const val PIN_COLOR = "#D93025"
 
-/** Every active share in the conversation (D140): our own with «Остановить», each with «Открыть в картах». */
+internal fun ByteArray.hexId() = joinToString("") { "%02x".format(it) }
+
+/**
+ * Every active share in the conversation (D140): our own with «Остановить», each with «Открыть в картах». Opened from a
+ * bubble ([focus]): the camera starts on that share, or — a pin or an ended share — on its point, shown as its own row.
+ */
 @Composable
-fun LiveMapScreen(shares: List<ShareUi>, onBack: () -> Unit, onStop: (ByteArray) -> Unit, onOpenInMaps: (GeoPoint) -> Unit) {
+fun LiveMapScreen(shares: List<ShareUi>, onBack: () -> Unit, onStop: (ByteArray) -> Unit, onOpenInMaps: (GeoPoint) -> Unit,
+                  focus: FocusUi? = null) {
     val you = stringResource(R.string.loc_you)
     val member = stringResource(R.string.loc_member)
     // a sender we have no contact for (e.g. a group member not in our list) is «Участник», never a blank line
     fun label(s: ShareUi) = if (s.own) you else s.name.ifBlank { member }
-    val markers = shares.mapIndexed { i, s -> MapMarker(s.point, label(s), if (s.own) OWN_COLOR else COLORS[i % COLORS.size]) }
-    // others first: the map opens on whoever the user came to see
-    val focus = (shares.firstOrNull { !it.own } ?: shares.firstOrNull())?.point
+    val pinLabel = stringResource(R.string.loc_pin)
+    val focusShare = focus?.let { f -> shares.firstOrNull { it.id.hexId() == f.id } }
+    val pin = focus?.takeIf { focusShare == null } // a pin or a share that has ended: its point stays on the map
+    val markers = shares.mapIndexed { i, s -> MapMarker(s.point, label(s), if (s.own) OWN_COLOR else COLORS[i % COLORS.size]) } +
+        listOfNotNull(pin?.let { MapMarker(it.point, pinLabel, PIN_COLOR) })
+    // the tapped bubble first, else others: the map opens on whoever the user came to see
+    val camera = focusShare?.point ?: pin?.point ?: (shares.firstOrNull { !it.own } ?: shares.firstOrNull())?.point
     Scaffold(topBar = { OtterTopBar(title = stringResource(R.string.loc_title), onBack = onBack) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                OtterMap(camera = focus ?: GeoPoint(20.0, 0.0), zoom = if (focus != null) 14.0 else 1.0, markers = markers,
+                OtterMap(camera = camera ?: GeoPoint(20.0, 0.0), zoom = if (camera != null) 14.0 else 1.0, markers = markers,
                     modifier = Modifier.fillMaxSize())
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp).navigationBarsPadding()) {
-                items(shares, key = { it.id.joinToString("") { b -> "%02x".format(b) } }) { s ->
+                if (pin != null) item(key = "pin") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(pinLabel, style = MaterialTheme.typography.titleMedium)
+                        Text(coordinatesText(pin.point, pin.accuracyM), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { onOpenInMaps(pin.point) }, modifier = Modifier.padding(top = 4.dp)) {
+                            Text(stringResource(R.string.loc_open_maps))
+                        }
+                    }
+                    HorizontalDivider()
+                }
+                items(shares, key = { it.id.hexId() }) { s ->
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Text(label(s), style = MaterialTheme.typography.titleMedium)
                         Text(coordinatesText(s.point, s.accuracyM), style = MaterialTheme.typography.bodyMedium,

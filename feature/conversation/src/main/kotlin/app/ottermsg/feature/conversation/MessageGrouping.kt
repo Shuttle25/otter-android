@@ -1,5 +1,6 @@
 package app.ottermsg.feature.conversation
 
+import app.ottermsg.feature.location.LocationUi
 import app.ottermsg.proto.v1.GroupEvent
 import java.time.Instant
 import java.time.LocalDate
@@ -27,6 +28,8 @@ data class MessageUi(
     val memberNote: String? = null,
     /** SYSTEM_KEY_CHANGED (D111): this contact's account was re-keyed after a lost phone; a chip with their name. */
     val keyChangedName: String? = null,
+    /** kind = LOCATION (D140): pin or live share; [text] stays empty (the coordinate fallback body is never shown). */
+    val location: LocationUi? = null,
 ) {
     val isEvent: Boolean get() = event != null || resetName != null || call != null || memberNote != null || keyChangedName != null
 }

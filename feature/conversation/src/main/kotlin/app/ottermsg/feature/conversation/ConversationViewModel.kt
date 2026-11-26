@@ -33,7 +33,14 @@ import app.ottermsg.proto.v1.Announcement
 import app.ottermsg.core.database.entity.MessageEntity
 import app.ottermsg.core.ui.components.parseGroupEvent
 import app.ottermsg.core.database.model.MessageKind
+import app.ottermsg.core.database.entity.LiveLocationEntity
+import app.ottermsg.feature.location.LiveShareStopper
+import app.ottermsg.feature.location.LocationMapping
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,6 +84,8 @@ data class ConversationUi(
      * приостановлена» instead of the composer, no call button. Not a removal: no «Участник удалён».
      */
     val peerRekeying: Boolean = false,
+    /** Own live shares in this chat still running (D142): the «Вы делитесь местоположением · Остановить» strip. */
+    val ownShares: List<ByteArray> = emptyList(),
 ) {
     fun nameOf(id: ByteArray): String = names[id.hex()] ?: "?"
 }
@@ -96,7 +105,9 @@ internal fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 fun conversationUi(
     conv: ConversationEntity?, msgs: List<MessageEntity>, group: GroupView?, contacts: List<ContactEntity>, me: ByteArray, zone: ZoneId,
     attachments: Map<Long, AttachmentEntity> = emptyMap(), revoked: Set<String> = emptySet(), rekeying: Set<String> = emptySet(),
+    live: List<LiveLocationEntity> = emptyList(), now: Long = System.currentTimeMillis(),
 ): ConversationUi {
+    val liveById = live.associateBy { it.messageId.hex() }
     val title = conv?.title.orEmpty()
     val names = contacts.associate { it.userId.hex() to it.displayName }
     val isGroup = conv?.groupId != null
@@ -110,7 +121,8 @@ fun conversationUi(
             isGroup -> names[it.senderId.hex()] ?: "?"
             else -> title
         }
-        MessageUi(it.localId, it.outgoing, it.body, it.sentMs, it.status, it.kind == MessageKind.SYSTEM_UNDECRYPTABLE, author,
+        val location = it.kind == MessageKind.LOCATION
+        MessageUi(it.localId, it.outgoing, if (location) "" else it.body, it.sentMs, it.status, it.kind == MessageKind.SYSTEM_UNDECRYPTABLE, author,
             authorKey = if (it.outgoing) "me" else it.senderId.hex(),
             event = if (it.kind == MessageKind.SYSTEM_GROUP) parseGroupEvent(it.systemData) else null,
             inGroup = isGroup && !it.outgoing,
@@ -119,7 +131,8 @@ fun conversationUi(
             news = if (it.kind == MessageKind.NEWS) it.systemData?.let { d -> runCatching { Announcement.parseFrom(d) }.getOrNull() } else null,
             call = if (it.kind == MessageKind.CALL) CallLineUi(it.callOutcome, it.callDurationS) else null,
             memberNote = if (it.kind == MessageKind.SYSTEM_MEMBER) it.systemData?.decodeToString() ?: "" else null,
-            keyChangedName = if (it.kind == MessageKind.SYSTEM_KEY_CHANGED) (names[it.senderId.hex()] ?: title) else null)
+            keyChangedName = if (it.kind == MessageKind.SYSTEM_KEY_CHANGED) (names[it.senderId.hex()] ?: title) else null,
+            location = if (location) it.messageId.hex().let { id -> LocationMapping.ui(it.systemData, id, liveById[id], now, zone) } else null)
     }
     return ConversationUi(true, title, conv?.peerUserId ?: conv?.groupId ?: ByteArray(0), groupMessages(list, zone),
         msgs.lastOrNull { !it.outgoing && it.kind != MessageKind.SYSTEM_GROUP && it.kind != MessageKind.SYSTEM_RESET &&
@@ -129,7 +142,8 @@ fun conversationUi(
         canWrite = !isNews && !peerRevoked && (!isGroup || group?.group?.iAmMember == true),
         me = me, names = names, isNews = isNews,
         canCall = !isGroup && !isNews && !peerRevoked && conv?.peerUserId != null, peerId = conv?.peerUserId ?: ByteArray(0),
-        peerRemoved = peerRemoved, peerRekeying = peerRekeying)
+        peerRemoved = peerRemoved, peerRekeying = peerRekeying,
+        ownShares = live.filter { it.outgoing && LocationMapping.ticking(it, now) }.map { it.messageId })
 }
 
 @OptIn(FlowPreview::class)
@@ -144,9 +158,24 @@ class ConversationViewModel @Inject constructor(
     private val installer: UpdateInstaller = UpdateInstaller {},
     private val calls: CallStarter = CallStarter.NONE,
     private val people: PersonFinder = PersonFinder.NONE,
+    private val stopper: LiveShareStopper = LiveShareStopper.NONE,
 ) : ViewModel() {
     val conversationId: Long = checkNotNull(savedState.get<Long>(ARG_ID)) { "conversation id missing" }
     var zone: ZoneId = ZoneId.systemDefault()
+    var now: () -> Long = System::currentTimeMillis
+
+    /** Live shares with the time they were read at; re-read every 30 s while any can still change (live lines, strip). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val live: Flow<Pair<List<LiveLocationEntity>, Long>> = store.observeLiveLocations(conversationId).flatMapLatest { rows ->
+        flow {
+            while (true) {
+                val t = now()
+                emit(rows to t)
+                if (rows.none { LocationMapping.ticking(it, t) }) break
+                delay(LIVE_TICK_MS)
+            }
+        }
+    }
 
     private class Parts(val conv: ConversationEntity?, val msgs: List<MessageEntity>, val group: GroupView?,
                         val contacts: List<ContactEntity>, val me: ByteArray)
@@ -156,8 +185,8 @@ class ConversationViewModel @Inject constructor(
             store.observeConversation(conversationId), store.observeMessages(conversationId), store.observeGroup(conversationId),
             store.observeContacts(), flow { emit(store.myId()) },
         ) { conv, msgs, group, contacts, me -> Parts(conv, msgs, group, contacts, me) },
-        photos.observe(conversationId), store.observeRevokedIds(), store.observeRekeyingIds(),
-    ) { p, att, rev, rekeying -> conversationUi(p.conv, p.msgs, p.group, p.contacts, p.me, zone, att, rev, rekeying) }
+        photos.observe(conversationId), store.observeRevokedIds(), store.observeRekeyingIds(), live,
+    ) { p, att, rev, rekeying, (rows, t) -> conversationUi(p.conv, p.msgs, p.group, p.contacts, p.me, zone, att, rev, rekeying, rows, t) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConversationUi())
 
     /** Decoded images for the bubbles (no Room or crypto in composables). */
@@ -346,6 +375,9 @@ class ConversationViewModel @Inject constructor(
         viewModelScope.launch { people.chatWith(userId).takeIf { it != conversationId }?.let(onOpen) }
     }
 
+    /** «Остановить» on the sharing strip: every own share in this chat stops (D142). */
+    fun stopSharing() = viewModelScope.launch { ui.value.ownShares.forEach { stopper.stop(it) } }
+
     fun retry(localId: Long) = viewModelScope.launch { store.retry(localId) }
     fun delete(localId: Long) = viewModelScope.launch { store.deleteLocal(localId) }
     fun markRead() = viewModelScope.launch { store.markConversationRead(conversationId) }
@@ -358,5 +390,6 @@ class ConversationViewModel @Inject constructor(
         const val KEY_CAMERA = "camera_photo"
         const val ARG_ID = "id"
         const val DRAFT_DEBOUNCE_MS = 500L
+        const val LIVE_TICK_MS = 30_000L
     }
 }

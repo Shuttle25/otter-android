@@ -24,6 +24,8 @@ data class RecipientRow(val name: String, val state: RecipientState, val timeMs:
 data class MessageInfoUi(
     val loaded: Boolean = false, val text: String = "", val sentMs: Long = 0,
     val total: Int = 0, val delivered: Int = 0, val read: Int = 0, val rows: List<RecipientRow> = emptyList(),
+    /** A location (D140): «📍 Местоположение» instead of [text] (the coordinate fallback body is never shown). */
+    val location: Boolean = false,
 )
 
 /** Pure mapping (D23): counts over the frozen recipient set; members removed later stay listed, marked. */
@@ -34,8 +36,9 @@ fun messageInfoUi(m: MessageEntity?, recipients: List<RecipientStatus>, group: G
         val state = when { r.readMs != null -> RecipientState.READ; r.deliveredMs != null -> RecipientState.DELIVERED; else -> RecipientState.PENDING }
         RecipientRow(r.displayName ?: "?", state, r.readMs ?: r.deliveredMs, members == null || r.userId.toList() in members)
     }.sortedWith(compareBy<RecipientRow>({ it.state.ordinal }, { it.name.lowercase() }).reversed())
-    return MessageInfoUi(true, m.body, m.sentMs, rows.size, rows.count { it.state != RecipientState.PENDING },
-        rows.count { it.state == RecipientState.READ }, rows)
+    val location = m.kind == app.ottermsg.core.database.model.MessageKind.LOCATION
+    return MessageInfoUi(true, if (location) "" else m.body, m.sentMs, rows.size, rows.count { it.state != RecipientState.PENDING },
+        rows.count { it.state == RecipientState.READ }, rows, location)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

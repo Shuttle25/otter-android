@@ -152,6 +152,26 @@ class LocationPickerTest {
         assertEquals(GeoPoint.e7(square.latE7, square.lonE7), opened)
     }
 
+    /** A bubble tap opens the map on that message: an active share, or a pin / ended share as its own row. */
+    @Test fun liveMapFocusesTheTappedBubble() {
+        val now = at1405
+        val other = LiveShareMapping.ui(share(false, now, now + 900_000, 1), "Сосед", now, zone)
+        val own = LiveShareMapping.ui(share(true, now, now + 900_000, 2, lat = 557_540_000), "", now, zone)
+        var focus by mutableStateOf<FocusUi?>(FocusUi("02", GeoPoint.e7(557_000_000, square.lonE7), 5))
+        var opened: GeoPoint? = null
+        show { LiveMapScreen(listOf(other, own), onBack = {}, onStop = {}, onOpenInMaps = { opened = it }, focus = focus) }
+        // the share is live: the camera on its current position, no extra pin
+        compose.onNodeWithText("55.75400, 37.61730 · 2").assertExists()
+        compose.onNodeWithText("Точка на карте").assertDoesNotExist()
+        focus = FocusUi("0a", GeoPoint.e7(557_000_000, square.lonE7), 5) // a pin
+        compose.waitForIdle()
+        compose.onNodeWithText("55.70000, 37.61730 · 3").assertExists()
+        compose.onNodeWithText("Точка на карте").assertIsDisplayed()
+        compose.onNodeWithText("55.70000, 37.61730 · ±5 м").assertIsDisplayed()
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Открыть в картах"))[0].performClick()
+        assertEquals(GeoPoint.e7(557_000_000, square.lonE7), opened)
+    }
+
     @Test fun geoUriForOtherMapApps() {
         assertEquals(Uri.parse("geo:55.755800,37.617300?q=55.755800,37.617300"), geoUri(GeoPoint.e7(square.latE7, square.lonE7)))
     }

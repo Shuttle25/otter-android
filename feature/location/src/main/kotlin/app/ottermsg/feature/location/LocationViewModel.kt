@@ -10,6 +10,7 @@ import app.ottermsg.core.data.location.LocationSender
 import app.ottermsg.core.data.location.PositionSource
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.entity.LiveLocationEntity
+import app.ottermsg.core.database.model.MessageKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,6 +37,15 @@ import javax.inject.Inject
  * refused it (no permission, app not visible) and every own share was already stopped — tell the user. Bound in `:app`.
  */
 fun interface LiveLocationStarter { suspend fun start(): Boolean }
+
+/** «Остановить» on the chat's sharing strip: stops one own share and nudges the service (bound in `:app`). */
+fun interface LiveShareStopper {
+    suspend fun stop(shareId: ByteArray)
+    companion object { val NONE = LiveShareStopper {} }
+}
+
+/** The message the live map was opened from (a bubble tap): its point, focused on the map. */
+data class FocusUi(val id: String, val point: GeoPoint, val accuracyM: Int)
 
 /**
  * The picker's state. [position] is the device's fix; [point] is the place under the map's centre pin. [deniedForGood]:
@@ -86,6 +96,15 @@ class LocationViewModel @Inject constructor(
         .flatMapLatest { now -> db.liveLocationDao().observeActive(cid, now).map { list -> now to list } }
         .map { (now, list) -> list.map { LiveShareMapping.ui(it, name(it), now, ZoneId.systemDefault()) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The tapped bubble's message (hex id in the route), if it is a location in this conversation. */
+    val focus: StateFlow<FocusUi?> = flow {
+        val hex = state.get<String>(ARG_FOCUS)?.takeIf { it.length == 32 && it.all { c -> c in "0123456789abcdef" } }
+        val m = hex?.let { db.messageDao().byMessageId(it.chunked(2).map { b -> b.toInt(16).toByte() }.toByteArray()) }
+        val loc = m?.takeIf { it.conversationId == cid && it.kind == MessageKind.LOCATION }
+            ?.let { LocationMapping.ui(it.systemData, hex, null, 0, ZoneId.systemDefault()) }
+        emit(loc?.let { FocusUi(hex, it.point, it.accuracyM) })
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Own shares get «Вы» on screen; a member's share their contact name. */
     private suspend fun name(e: LiveLocationEntity): String =
@@ -141,5 +160,5 @@ class LocationViewModel @Inject constructor(
         }
     }
 
-    companion object { const val ARG_CID = "cid" }
+    companion object { const val ARG_CID = "cid"; const val ARG_FOCUS = "focus" }
 }

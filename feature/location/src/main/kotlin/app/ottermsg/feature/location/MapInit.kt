@@ -27,6 +27,9 @@ object MapInit {
     /** The app passes its online node (`OnlineApi.current()`); null = offline. */
     fun configure(api: () -> NodeApi?) { this.api = api }
 
+    /** False while offline: the bubble shows the coordinates card at once instead of waiting for a picture. */
+    fun online(): Boolean = api() != null
+
     @Synchronized fun ensure(ctx: Context) {
         if (done) return
         quietLogs()

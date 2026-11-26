@@ -37,4 +37,15 @@ class NotificationContentTest {
             emptyMap(), "Фото", newsSender = "Выдра")
         assertEquals(listOf("Выдра" to "Вышла версия 0.6.0"), c.lines.map { it.sender to it.text })
     }
+
+    /** M11 (D140): a pin or a live start shows a fixed line, never the coordinate fallback body (lock screen). */
+    @Test fun locationsShowNoCoordinates() {
+        val body = "📍 Местоположение: 55.75580, 37.61730\ngeo:55.75580,37.61730"
+        fun loc(period: Int, t: Long) = msg(1, body, MessageKind.LOCATION, t).copy(systemData =
+            app.ottermsg.proto.v1.Location.newBuilder().setLatE7(557_558_000).setLonE7(376_173_000).setLivePeriodS(period).build().toByteArray())
+        val c = NotificationContent.build("Мама", false, listOf(loc(0, 1), loc(900, 2), msg(1, body, MessageKind.LOCATION, 3)),
+            emptyMap(), "Фото", locationLabel = "📍 Местоположение", liveLabel = "📍 Трансляция местоположения")
+        assertEquals(listOf("📍 Местоположение", "📍 Трансляция местоположения", "📍 Местоположение"), c.lines.map { it.text })
+        for (l in c.lines) { assert(!l.text.contains("55.7")); assert(!l.text.contains("geo:")) }
+    }
 }

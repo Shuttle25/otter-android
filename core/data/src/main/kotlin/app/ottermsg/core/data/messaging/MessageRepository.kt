@@ -23,6 +23,7 @@ import app.ottermsg.core.database.entity.ContactEntity
 import app.ottermsg.core.database.entity.ConversationEntity
 import app.ottermsg.core.database.entity.GroupEntity
 import app.ottermsg.core.database.entity.GroupMemberEntity
+import app.ottermsg.core.database.entity.LiveLocationEntity
 import app.ottermsg.core.database.entity.MessageEntity
 import app.ottermsg.core.database.entity.MessageRecipientEntity
 import app.ottermsg.core.database.entity.OutboxEntity
@@ -74,6 +75,8 @@ interface ConversationStore {
     /** Message info (D23): the frozen recipients of an outgoing group message with their receipt times. */
     fun observeRecipients(localId: Long): Flow<List<RecipientStatus>> = flowOf(emptyList())
     fun observeMessage(localId: Long): Flow<MessageEntity?> = flowOf(null)
+    /** Live location shares of the conversation (D140), ended ones too: bubbles' live lines and the sharing strip. */
+    fun observeLiveLocations(conversationId: Long): Flow<List<LiveLocationEntity>> = flowOf(emptyList())
 }
 
 class GroupView(val group: GroupEntity, val members: List<GroupMemberEntity>)
@@ -109,6 +112,7 @@ class MessageRepository @Inject constructor(
     override suspend fun myId(): ByteArray = accounts.require().userId
     override fun observeRecipients(localId: Long): Flow<List<RecipientStatus>> = db.messageRecipientDao().observeRecipients(localId)
     override fun observeMessage(localId: Long): Flow<MessageEntity?> = messages.observeOne(localId)
+    override fun observeLiveLocations(conversationId: Long): Flow<List<LiveLocationEntity>> = db.liveLocationDao().observeAll(conversationId)
 
     /** True when a direct conversation with [userId] exists (the person card says «Открыть чат»). */
     suspend fun hasConversationWith(userId: ByteArray): Boolean = conversations.byPeer(userId) != null

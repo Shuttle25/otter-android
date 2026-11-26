@@ -5,6 +5,7 @@ import app.ottermsg.core.network.OldNodeException
 import app.ottermsg.core.network.TileBusyException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.atomic.AtomicLong
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
@@ -18,10 +19,10 @@ import okhttp3.ResponseBody.Companion.toResponseBody
  * - `https://tiles.otter.invalid/z/x/y.pbf` → `tiles.get`: 200 with the piece; 404 none, old node or a piece over 1 MiB;
  *   503 busy, offline, failed or the call already cancelled (then the node is not asked).
  * - `https://tiles.otter.invalid/glyphs/{font}/{range}.pbf` → the bundled glyph range ([glyphs]), never the node. A
- *   range we do not bundle is an empty 200: MapLibre 11 treats a failed range as an error and leaves the whole tile
- *   (markers included) blank, while an empty range just has no glyphs.
+ *   range we do not bundle is an empty 200 with `no-store` (a later app version may bundle it): MapLibre 11 treats a
+ *   failed range as an error and leaves the whole tile (markers included) blank, while an empty range just has no glyphs.
  * - any other host → 403; a bad path → 400.
- * A 200 carries `max-age` so MapLibre's own cache keeps it (OkHttp's cache sits behind application interceptors and never
+ * Any other 200 carries `max-age` so MapLibre's own cache keeps it (OkHttp's cache sits behind application interceptors and never
  * sees these answers). Tile coordinates are never logged (they say where the user looks).
  */
 class TileBridge(private val api: () -> NodeApi?, private val glyphs: (font: String, range: String) -> ByteArray?) : Interceptor {
@@ -36,7 +37,7 @@ class TileBridge(private val api: () -> NodeApi?, private val glyphs: (font: Str
             return reply(req, 400)
         if (chain.call().isCanceled()) return reply(req, 503) // the map no longer wants it: don't spend the node's quota
         val node = api() ?: return reply(req, 503)
-        return try {
+        val r = try {
             val bytes = runBlocking { node.tile(z, x, y) }
             when {
                 bytes == null || bytes.size > MapInit.MAX_TILE_BYTES -> reply(req, 404)
@@ -46,23 +47,30 @@ class TileBridge(private val api: () -> NodeApi?, private val glyphs: (font: Str
         } catch (e: TileBusyException) { reply(req, 503)
         } catch (e: CancellationException) { reply(req, 503) // never thrown into OkHttp's dispatcher thread
         } catch (e: Exception) { reply(req, 503) } // offline, RPC failure: MapLibre retries later
+        (if (r.code == 200) stats.served else stats.missed).incrementAndGet()
+        return r
     }
+
+    /** Pieces handed to MapLibre and pieces it did not get (the bubble's snapshot tells «no map here» from a picture). */
+    class Stats { val served = AtomicLong(); val missed = AtomicLong() }
 
     private fun glyph(req: Request, p: List<String>): Response {
         val font = p.getOrNull(1)
         val range = p.getOrNull(2)?.takeIf { it.endsWith(".pbf") }?.removeSuffix(".pbf")
         if (p.size != 3 || font !in GLYPH_FONTS || range == null || !validRange(range)) return reply(req, 400)
-        return reply(req, 200, glyphs(font!!, range) ?: ByteArray(0))
+        val bytes = glyphs(font!!, range) ?: return reply(req, 200, ByteArray(0), keep = false)
+        return reply(req, 200, bytes)
     }
 
-    private fun reply(req: Request, code: Int, body: ByteArray? = null) = Response.Builder().request(req)
+    private fun reply(req: Request, code: Int, body: ByteArray? = null, keep: Boolean = code == 200) = Response.Builder().request(req)
         .protocol(Protocol.HTTP_1_1).code(code).message("otter")
-        .header("Cache-Control", if (code == 200) "max-age=$KEEP_S" else "no-store")
+        .header("Cache-Control", if (keep) "max-age=$KEEP_S" else "no-store")
         .apply { if (code == 200) header("Content-Type", PBF.toString()) }
         .body((body ?: ByteArray(0)).toResponseBody(PBF)).build()
 
     companion object {
         const val HOST = "tiles.otter.invalid"
+        val stats = Stats()
         const val MAX_ZOOM = 14 // D141: tiles.get serves z ≤ 14 (the style's source maxzoom)
         /** The fonts the bundled style uses (and the map's marker names). */
         val GLYPH_FONTS = setOf("Noto Sans Regular", "Noto Sans Bold", "Noto Sans Italic")

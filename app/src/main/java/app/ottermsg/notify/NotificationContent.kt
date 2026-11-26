@@ -2,6 +2,7 @@ package app.ottermsg.notify
 
 import app.ottermsg.core.database.entity.MessageEntity
 import app.ottermsg.core.database.model.MessageKind
+import app.ottermsg.proto.v1.Location
 
 fun ByteArray.toHexKey(): String = joinToString("") { "%02x".format(it) }
 
@@ -15,16 +16,25 @@ data class NotificationContent(val title: String, val group: Boolean, val lines:
         /**
          * The last [MAX_LINES] incoming texts/photos/news (photo → «Фото», a caption appended); [names] by sender id hex.
          * News lines (D64) are from [newsSender] («Выдра» / "Otter"); their text is the stored body (phone's language).
+         * A location (D140) is [locationLabel] or, for a live start, [liveLabel]: never its coordinates (lock screen).
          */
         fun build(title: String, group: Boolean, messages: List<MessageEntity>, names: Map<String, String>, photoLabel: String,
-                  newsSender: String? = null) =
+                  newsSender: String? = null, locationLabel: String = "📍 Местоположение",
+                  liveLabel: String = "📍 Трансляция местоположения") =
             NotificationContent(title, group, messages.filter { !it.outgoing && it.kind in SHOWN }
                 .sortedBy { it.sentMs }.takeLast(MAX_LINES).map { m ->
-                    val text = if (m.kind == MessageKind.PHOTO) (if (m.body.isBlank()) photoLabel else "$photoLabel: ${m.body}") else m.body
+                    val text = when (m.kind) {
+                        MessageKind.PHOTO -> if (m.body.isBlank()) photoLabel else "$photoLabel: ${m.body}"
+                        MessageKind.LOCATION -> if (isLive(m.systemData)) liveLabel else locationLabel
+                        else -> m.body
+                    }
                     val sender = if (m.kind == MessageKind.NEWS && newsSender != null) newsSender else names[m.senderId.toHexKey()] ?: title
                     Line(sender, text, m.sentMs)
                 }, news = newsSender != null)
 
-        private val SHOWN = setOf(MessageKind.TEXT, MessageKind.PHOTO, MessageKind.NEWS)
+        private val SHOWN = setOf(MessageKind.TEXT, MessageKind.PHOTO, MessageKind.NEWS, MessageKind.LOCATION)
+
+        private fun isLive(systemData: ByteArray?): Boolean =
+            systemData?.let { runCatching { Location.parseFrom(it).livePeriodS != 0 }.getOrNull() } == true
     }
 }

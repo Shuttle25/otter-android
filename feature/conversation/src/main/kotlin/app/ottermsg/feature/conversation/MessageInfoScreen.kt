@@ -40,7 +40,8 @@ fun MessageInfoScreen(ui: MessageInfoUi, onBack: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(Dimens.screenGutter), verticalArrangement = Arrangement.spacedBy(Dimens.s4)) {
-                    Text(ui.text, style = MaterialTheme.typography.bodyLarge, maxLines = 3)
+                    Text(if (ui.location) stringResource(R.string.conv_info_location) else ui.text,
+                        style = MaterialTheme.typography.bodyLarge, maxLines = 3)
                     Spacer(Modifier.padding(top = Dimens.s4))
                     Text(stringResource(R.string.info_delivered, ui.delivered, ui.total), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.info_read, ui.read, ui.total), style = MaterialTheme.typography.titleMedium)

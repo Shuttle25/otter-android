@@ -95,4 +95,13 @@ class GroupConversationTest {
         compose.onNodeWithText("Ожидает").assertExists()
         compose.onNodeWithText("не в группе").assertExists()
     }
+
+    @Test fun messageInfoOfALocationShowsNoCoordinates() {
+        val m = msg(8, me, "📍 Местоположение: 55.75580, 37.61730\ngeo:55.75580,37.61730", MessageKind.LOCATION)
+        val ui = messageInfoUi(m, emptyList(), group())
+        assertEquals("", ui.text)
+        compose.setContent { OtterTheme { MessageInfoScreen(ui) {} } }
+        compose.onNodeWithText("📍 Местоположение").assertExists()
+        compose.onNodeWithText("geo:", substring = true).assertDoesNotExist()
+    }
 }
