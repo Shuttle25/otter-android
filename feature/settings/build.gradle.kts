@@ -11,7 +11,11 @@ android {
     defaultConfig { minSdk = 26 }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // Roborazzi screenshots (test-only): always recorded into build/, which git ignores
+        unitTests.all { it.systemProperty("roborazzi.test.record", "true") }
+    }
 }
 kotlin { jvmToolchain(21) }
 dependencies {
@@ -22,4 +26,5 @@ dependencies {
     implementation(libs.androidx.biometric); implementation(libs.androidx.fragment) // DeviceAuth (D121)
     testImplementation(libs.junit); testImplementation(libs.robolectric); testImplementation(libs.coroutines.test)
     testImplementation(libs.compose.ui.test.junit4); testImplementation(libs.compose.ui.test.manifest)
+    testImplementation(libs.roborazzi); testImplementation(libs.roborazzi.compose)
 }
