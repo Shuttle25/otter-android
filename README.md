@@ -79,6 +79,16 @@ Phones without push cannot ring (the caller is warned). Release APKs ship arm64-
 debug/staging for the emulator). Code: `core/data/.../calls`, `feature/calls`, `app/.../calls`. Decisions D76–D81;
 manual checks: [`docs/m8-manual-test.md`](docs/m8-manual-test.md).
 
+Video calls (M10, app 0.12.0): in any 1:1 call the camera button turns the camera on (asks `CAMERA` the first time);
+nothing else can start it, and answering never does (`VideoPrivacyTest`, `CameraEntryPointsTest`). The first offer is
+audio-only; when both apps are 0.12+ the caller adds video with one re-offer after the answer, over the same TURN
+allocation; an older peer gets «У собеседника старая версия». Up to 720p ≤ 1.5 Mbit/s, «Экономить трафик» 360p
+≤ 500 kbit/s (in-call button and Settings → «Экономить трафик в видеозвонках»); `VideoWatchdog` pauses video to audio
+on a weak link and resumes through short test bursts; sending stops while the call screen is hidden or the phone is
+locked (no video on the lock screen or in notifications); picture-in-picture with the peer's video; call service type
+`camera` only while the camera is on. Screenshots: Robolectric + Roborazzi (test-only, PNGs under `build/`).
+Decisions D125–D129; manual checks: [`docs/m10-manual-test.md`](docs/m10-manual-test.md).
+
 ## Private files (never commit)
 
 | File | Where it lives | Why it is private |
