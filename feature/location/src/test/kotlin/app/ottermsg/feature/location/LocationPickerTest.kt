@@ -51,9 +51,10 @@ class LocationPickerTest {
         }
     }
 
-    private fun picker(state: PickerUi, live: (Int) -> Unit = {}, current: () -> Unit = {}, point: () -> Unit = {}) =
-        @Composable { LocationPickerScreen(state, onBack = {}, onAllow = {}, onCenter = {}, onSendCurrent = current,
-            onSendPoint = point, onStartLive = live) }
+    private fun picker(state: PickerUi, live: (Int) -> Unit = {}, current: () -> Unit = {}, point: () -> Unit = {},
+                       settings: () -> Unit = {}, retry: () -> Unit = {}, allow: () -> Unit = {}) =
+        @Composable { LocationPickerScreen(state, onBack = {}, onAllow = allow, onOpenSettings = settings, onRetry = retry,
+            onCenter = {}, onSendCurrent = current, onSendPoint = point, onStartLive = live) }
 
     @Test fun pickerShowsFivePeriodsAndPassesUntilStopped() {
         val started = mutableListOf<Int>()
@@ -90,6 +91,39 @@ class LocationPickerTest {
         compose.onNodeWithText("Отправить моё местоположение").assertIsNotEnabled()
         compose.onNodeWithText("Пока не остановлю").assertIsNotEnabled()
         compose.onNodeWithText(MAP_ATTRIBUTION).assertIsDisplayed()
+    }
+
+    @Test fun deniedForGoodOffersAppSettings() {
+        var settings = 0; var allow = 0
+        show(content = picker(PickerUi(permission = false, deniedForGood = true), settings = { settings++ }, allow = { allow++ }))
+        compose.onNodeWithText("Разрешите доступ к местоположению, чтобы отправить его").assertIsDisplayed()
+        compose.onNodeWithText("Разрешить").assertDoesNotExist() // Android would not show its dialog again
+        compose.onNodeWithText("Открыть настройки").assertIsDisplayed().performClick()
+        assertEquals(1 to 0, settings to allow)
+    }
+
+    @Test fun firstRefusalStillAsksAgain() {
+        var allow = 0
+        show(content = picker(PickerUi(permission = false), allow = { allow++ }))
+        compose.onNodeWithText("Открыть настройки").assertDoesNotExist()
+        compose.onNodeWithText("Разрешить").performClick()
+        assertEquals(1, allow)
+    }
+
+    @Test fun noPositionSaysTurnLocationOnAndRetries() {
+        var retry = 0
+        show(content = picker(PickerUi(permission = true, noFix = true), retry = { retry++ }))
+        compose.onNodeWithText("Не удалось определить местоположение — включите геолокацию").assertIsDisplayed()
+        compose.onNodeWithText("Отправить моё местоположение").assertIsNotEnabled()
+        compose.onNodeWithText("Повторить").performClick()
+        assertEquals(1, retry)
+    }
+
+    @Test fun unknownSenderIsLabelledMember() {
+        val now = at1405
+        val s = LiveShareMapping.ui(share(false, now, now + 900_000, 3), "", now, zone)
+        show { LiveMapScreen(listOf(s), onBack = {}, onStop = {}, onOpenInMaps = {}) }
+        compose.onNodeWithText("Участник").assertIsDisplayed()
     }
 
     private fun share(own: Boolean, updatedMs: Long, until: Long, id: Byte, lat: Int = square.latE7) = LiveLocationEntity(
@@ -135,6 +169,10 @@ class LocationPickerTest {
     @Test fun screenshotPicker() = capture("picker", picker(PickerUi(permission = true, position = square)))
 
     @Test fun screenshotPickerNoPermission() = capture("picker_no_permission", picker(PickerUi(permission = false)))
+
+    @Test fun screenshotPickerDeniedForGood() = capture("picker_denied_for_good", picker(PickerUi(permission = false, deniedForGood = true)))
+
+    @Test fun screenshotPickerNoFix() = capture("picker_no_fix", picker(PickerUi(permission = true, noFix = true)))
 
     @Test fun screenshotLiveMap() {
         val now = at1405 + 16 * 60_000

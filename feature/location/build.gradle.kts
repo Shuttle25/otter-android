@@ -27,6 +27,7 @@ dependencies {
     // D144: MapLibre Native; every request it makes goes through TileBridge (tiles.get only, nothing leaves the phone)
     implementation(libs.maplibre.android); implementation(libs.okhttp)
     testImplementation(libs.junit); testImplementation(libs.robolectric); testImplementation(libs.coroutines.test)
+    testImplementation(libs.androidx.test.core)
     testImplementation(libs.compose.ui.test.junit4); testImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.roborazzi); testImplementation(libs.roborazzi.compose)
 }

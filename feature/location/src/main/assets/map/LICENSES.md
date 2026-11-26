@@ -1,14 +1,14 @@
 # Map assets: sources and licences
 
 Downloaded once (2026-11-26) from OpenFreeMap and bundled in the APK (D144). The app never fetches them again: the
-style points only at `asset://` glyphs and sprites and at the fake tile host `tiles.otter.invalid`, which the app
-answers from its own node (`tiles.get`, D141).
+style points only at `asset://` sprites and at the fake host `tiles.otter.invalid`: the app answers its map pieces from
+its own node (`tiles.get`, D141) and its glyph ranges from these bundled files (an unbundled range is answered empty).
 
 | File | Source | Licence |
 |---|---|---|
-| `style.json` | OpenFreeMap "liberty" style (`https://tiles.openfreemap.org/styles/liberty`), changed: one vector source (`tiles.otter.invalid`, maxzoom 14), the Natural Earth raster source and its layer removed, `asset://` glyphs and sprites | MIT (OpenFreeMap styles); code BSD 3-Clause, design CC BY 4.0 (OSM Liberty / OSM Bright / OpenMapTiles) |
+| `style.json` | OpenFreeMap "liberty" style (`https://tiles.openfreemap.org/styles/liberty`), changed: one vector source (`tiles.otter.invalid`, maxzoom 14), the Natural Earth raster source and its layer removed, glyphs from `tiles.otter.invalid/glyphs`, `asset://` sprites | MIT (OpenFreeMap styles); code BSD 3-Clause, design CC BY 4.0 (OSM Liberty / OSM Bright / OpenMapTiles) |
 | `sprites/liberty*.json`, `sprites/liberty*.png` | OpenFreeMap sprites `ofm_f384/ofm` (PNG metadata chunks removed) | Maki icons CC0 1.0; right arrow public domain |
-| `glyphs/Noto Sans {Regular,Bold,Italic}/{0-255,256-511,1024-1279}.pbf` | OpenFreeMap fonts (Latin, Latin Extended, Cyrillic) | Noto Sans: SIL Open Font License 1.1 |
+| `glyphs/Noto Sans {Regular,Bold,Italic}/{0-255,256-511,1024-1279,8192-8447,8448-8703}.pbf` | OpenFreeMap fonts (Latin, Latin Extended, Cyrillic, General Punctuation, Letterlike Symbols) | Noto Sans: SIL Open Font License 1.1 |
 
 Map data in the tiles: © OpenStreetMap contributors, Open Database License (ODbL) 1.0. Every map shows
 «© OpenMapTiles © OpenStreetMap».

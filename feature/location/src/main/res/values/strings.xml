@@ -20,4 +20,8 @@
     <string name="loc_you">Вы</string>
     <string name="loc_pin">Точка на карте</string>
     <string name="loc_no_maps_app">Нет приложения для карт</string>
+    <string name="loc_open_settings">Открыть настройки</string>
+    <string name="loc_no_fix">Не удалось определить местоположение — включите геолокацию</string>
+    <string name="loc_retry">Повторить</string>
+    <string name="loc_member">Участник</string>
 </resources>

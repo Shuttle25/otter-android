@@ -60,7 +60,9 @@ private const val OWN_COLOR = "#2F80ED"
 @Composable
 fun LiveMapScreen(shares: List<ShareUi>, onBack: () -> Unit, onStop: (ByteArray) -> Unit, onOpenInMaps: (GeoPoint) -> Unit) {
     val you = stringResource(R.string.loc_you)
-    fun label(s: ShareUi) = if (s.own) you else s.name
+    val member = stringResource(R.string.loc_member)
+    // a sender we have no contact for (e.g. a group member not in our list) is «Участник», never a blank line
+    fun label(s: ShareUi) = if (s.own) you else s.name.ifBlank { member }
     val markers = shares.mapIndexed { i, s -> MapMarker(s.point, label(s), if (s.own) OWN_COLOR else COLORS[i % COLORS.size]) }
     // others first: the map opens on whoever the user came to see
     val focus = (shares.firstOrNull { !it.own } ?: shares.firstOrNull())?.point

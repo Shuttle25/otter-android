@@ -37,10 +37,14 @@ import javax.inject.Inject
  */
 fun interface LiveLocationStarter { suspend fun start(): Boolean }
 
-/** The picker's state. [position] is the device's fix; [point] is the place under the map's centre pin. */
+/**
+ * The picker's state. [position] is the device's fix; [point] is the place under the map's centre pin. [deniedForGood]:
+ * Android no longer shows its dialog (only the app's settings page can grant it). [noFix]: permission granted but no
+ * position came (location turned off).
+ */
 data class PickerUi(
     val permission: Boolean = false, val locating: Boolean = false, val position: Fix? = null, val point: GeoPoint? = null,
-    val busy: Boolean = false,
+    val busy: Boolean = false, val deniedForGood: Boolean = false, val noFix: Boolean = false,
 )
 
 /** One share on the live map. [staleSince] = «HH:mm» of the last update of an open-ended share silent > 15 min. */
@@ -88,13 +92,18 @@ class LocationViewModel @Inject constructor(
         if (e.outgoing) "" else db.contactDao().get(e.senderId)?.displayName.orEmpty()
 
     /** Permission answered (precise or approximate is fine); granted → find the position. */
-    fun onPermission(granted: Boolean) {
-        _picker.update { it.copy(permission = granted) }
-        if (!granted || _picker.value.locating) return
-        _picker.update { it.copy(locating = true) }
+    fun onPermission(granted: Boolean, deniedForGood: Boolean = false) {
+        _picker.update { it.copy(permission = granted, deniedForGood = !granted && deniedForGood) }
+        if (granted && _picker.value.position == null) locate()
+    }
+
+    /** Finds the position (again: «Повторить» after turning location on). */
+    fun locate() {
+        if (_picker.value.locating || !_picker.value.permission) return
+        _picker.update { it.copy(locating = true, noFix = false) }
         viewModelScope.launch {
             val fix = try { positions.current() } catch (e: SecurityException) { null }
-            _picker.update { it.copy(locating = false, position = fix ?: it.position) }
+            _picker.update { it.copy(locating = false, position = fix ?: it.position, noFix = fix == null && it.position == null) }
         }
     }
 

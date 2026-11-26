@@ -20,4 +20,8 @@
     <string name="loc_you">You</string>
     <string name="loc_pin">Point on the map</string>
     <string name="loc_no_maps_app">No maps app</string>
+    <string name="loc_open_settings">Open settings</string>
+    <string name="loc_no_fix">Couldn’t find your location — turn on location</string>
+    <string name="loc_retry">Try again</string>
+    <string name="loc_member">Member</string>
 </resources>

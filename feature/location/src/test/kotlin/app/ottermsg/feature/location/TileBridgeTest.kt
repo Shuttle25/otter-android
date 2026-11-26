@@ -69,6 +69,40 @@ class TileBridgeTest {
         get(null, tile(3, 4, 2)).use { assertEquals(503, it.code) }
     }
 
+    @Test fun cancelledCallNeverAsksTheNode() {
+        val call = MapInit.client { node { _, _, _ -> byteArrayOf(1) } }.newCall(Request.Builder().url(tile(3, 4, 2)).build())
+        call.cancel()
+        // the bridge answers 503 without the node; OkHttp then reports the cancelled call as "Canceled"
+        assertEquals("Canceled", runCatching { call.execute().close() }.exceptionOrNull()?.message)
+        assertEquals(emptyList<Triple<Int, Int, Int>>(), asked)
+    }
+
+    @Test fun cancellationFromTheNodeIs503() {
+        get(node { _, _, _ -> throw kotlinx.coroutines.CancellationException("gone") }, tile(3, 4, 2)).use { assertEquals(503, it.code) }
+    }
+
+    private fun glyph(api: NodeApi?, path: String, bundled: (String, String) -> ByteArray?): Response =
+        MapInit.client(bundled) { api }.newCall(Request.Builder().url("https://${TileBridge.HOST}/glyphs/$path").build()).execute()
+
+    @Test fun glyphsComeFromTheBundleNeverTheNode() {
+        val api = node { _, _, _ -> byteArrayOf(1) }
+        val seen = mutableListOf<Pair<String, String>>()
+        val bundle = { f: String, r: String -> seen += f to r; if (r == "0-255") byteArrayOf(7, 8) else null }
+        glyph(api, "Noto%20Sans%20Regular/0-255.pbf", bundle).use { r ->
+            assertEquals(200, r.code); assertArrayEquals(byteArrayOf(7, 8), r.body.bytes())
+        }
+        // not bundled: an empty range (an error would leave the whole tile blank in MapLibre 11)
+        glyph(api, "Noto%20Sans%20Bold/19968-20223.pbf", bundle).use { r -> assertEquals(200, r.code); assertEquals(0, r.body.bytes().size) }
+        assertEquals(listOf("Noto Sans Regular" to "0-255", "Noto Sans Bold" to "19968-20223"), seen)
+        for (bad in listOf("Arial/0-255.pbf", "Noto%20Sans%20Regular,Arial/0-255.pbf", "Noto%20Sans%20Regular/0-256.pbf",
+                "Noto%20Sans%20Regular/1-256.pbf", "Noto%20Sans%20Regular/65536-65791.pbf", "Noto%20Sans%20Regular/0-255.png",
+                "Noto%20Sans%20Regular/..%2F..%2Fstyle.json", "Noto%20Sans%20Regular", "Noto%20Sans%20Regular/0-255.pbf/x")) {
+            glyph(api, bad, bundle).use { assertEquals(bad, 400, it.code) }
+        }
+        assertEquals(2, seen.size)
+        assertEquals(emptyList<Triple<Int, Int, Int>>(), asked)
+    }
+
     @Test fun anyOtherHostIs403AndNeverAsksTheNode() {
         val api = node { _, _, _ -> byteArrayOf(1) }
         for (url in listOf("https://tiles.openfreemap.org/planet/3/4/2.pbf", "http://${TileBridge.HOST}.example.org/3/4/2.pbf",
