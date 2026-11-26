@@ -49,4 +49,13 @@ class SmokeTest {
         assert(Manifest.permission.CAMERA in requested)
         f.delete()
     }
+
+    /** M10: the call service may hold the camera; FOREGROUND_SERVICE_CAMERA is declared (Android 14). */
+    @Test fun callServiceMayUseTheCamera() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val s = ctx.packageManager.getServiceInfo(android.content.ComponentName(ctx, "app.ottermsg.calls.CallService"), 0)
+        assert(s.foregroundServiceType and android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA != 0)
+        val requested = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
+        assert("android.permission.FOREGROUND_SERVICE_CAMERA" in requested)
+    }
 }

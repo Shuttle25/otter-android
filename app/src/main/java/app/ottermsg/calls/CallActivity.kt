@@ -2,12 +2,17 @@ package app.ottermsg.calls
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -26,6 +31,7 @@ import app.ottermsg.core.data.calls.Peer
 import app.ottermsg.core.ui.theme.OtterTheme
 import app.ottermsg.feature.calls.CallRoute
 import app.ottermsg.feature.calls.CallViewModel
+import app.ottermsg.feature.calls.VideoSinks
 import app.ottermsg.feature.calls.R as CallsR
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -33,11 +39,14 @@ import javax.inject.Inject
 
 /**
  * The call screen (D80): shown over the lock screen, turns the screen on for an incoming call, holds the proximity
- * wake lock while the audio is at the ear, closes 2 s after the call ends.
+ * wake lock while the audio is at the ear, closes 2 s after the call ends. Video (D127): the camera starts only from
+ * its button (permission on the first tap); no video while the screen is off, hidden or under the lock screen.
+ * Not gated by the app lock (D121): an incoming call is answered without the PIN.
  */
 @AndroidEntryPoint
 class CallActivity : ComponentActivity() {
     @Inject lateinit var manager: CallManager
+    @Inject lateinit var sinks: VideoSinks
     private val vm: CallViewModel by viewModels()
     private var proximity: PowerManager.WakeLock? = null
     /** What to do once the microphone permission is answered. */
@@ -47,6 +56,16 @@ class CallActivity : ComponentActivity() {
         afterMic = null
         next?.invoke(granted)
     }
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
+    private var started = false
+    /** What to do once the camera permission is answered. */
+    private var afterCamera: ((Boolean) -> Unit)? = null
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val next = afterCamera
+        afterCamera = null
+        next?.invoke(granted)
+    }
+    private val unlocked = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = reportScreen() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,8 +75,13 @@ class CallActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (savedInstanceState == null) handle(intent)
         vm.attach()
-        // Task 13 wires the renderers, the camera permission, settings, unlock and the screen visibility
-        setContent { OtterTheme { CallRoute(vm, sinks = null, pip = false, onAccept = ::accept, onCamera = {}, onOpenSettings = {}, onUnlock = {}) } }
+        setContent {
+            OtterTheme {
+                CallRoute(vm, sinks, pip = false, onAccept = ::accept, onCamera = ::onCameraTapped,
+                    onOpenSettings = ::openAppSettings, onUnlock = ::unlock)
+            }
+        }
+        ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
         lifecycleScope.launch { vm.dialed.collect { startCallService() } }
         lifecycleScope.launch { vm.close.collect { if (it) finishAndRemoveTask() } }
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { vm.atEar.collect(::setProximity) } }
@@ -68,10 +92,37 @@ class CallActivity : ComponentActivity() {
         handle(intent)
     }
 
+    override fun onStart() { super.onStart(); started = true; reportScreen() }
+    override fun onResume() { super.onResume(); reportScreen() }
+
     override fun onStop() {
+        started = false
+        reportScreen()
         setProximity(false)
         super.onStop()
     }
+
+    override fun onDestroy() { runCatching { unregisterReceiver(unlocked) }; super.onDestroy() }
+
+    /** Visible = started (PiP counts) and not under the lock screen: no video on the lock screen (D127). */
+    private fun reportScreen() {
+        val locked = keyguard.isKeyguardLocked
+        vm.setScreen(visible = started && !locked, locked = locked)
+    }
+
+    /** The camera button (D127): the only path to vm.cameraTapped (CameraEntryPointsTest); CAMERA on the first tap. */
+    private fun onCameraTapped() {
+        if (vm.cameraOn()) { vm.cameraTapped(false); return }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { vm.cameraTapped(true); return }
+        afterCamera = { granted -> if (granted) vm.cameraTapped(true) else vm.cameraDenied() }
+        cameraPermission.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun openAppSettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
+    }
+
+    private fun unlock() = keyguard.requestDismissKeyguard(this, null)
 
     private fun handle(intent: Intent?) {
         when (intent?.action) {

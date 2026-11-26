@@ -28,6 +28,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.logging.Level
@@ -36,7 +39,7 @@ import javax.inject.Inject
 
 /**
  * The call while it lasts (D80): a `phoneCall` foreground service (`|microphone` once the call is answered and the
- * microphone is granted) with a CallStyle notification, and the call registered with Telecom through core-telecom
+ * microphone is granted, `|camera` only while the camera is on, D128) with a CallStyle notification, and the call registered with Telecom through core-telecom
  * (audio focus, Bluetooth, routing, other calls). Stops itself when the call manager is Idle again.
  */
 @AndroidEntryPoint
@@ -64,6 +67,12 @@ class CallService : Service() {
         scope.launch {
             accounts.load() // every background entry point loads the account first (D61)
             manager.state.collect { onState(it) }
+        }
+        scope.launch {
+            // the camera type follows the camera (D128): added right after the tap (activity visible), dropped when off
+            manager.video.map { it.cameraOn }.distinctUntilChanged().drop(1).collect {
+                if (seenCall) ensureForeground(manager.state.value, force = true)
+            }
         }
     }
 
@@ -112,17 +121,16 @@ class CallService : Service() {
             }
         }
         val answered = s is CallState.Outgoing || s is CallState.Connecting || s is CallState.Active
-        val mic = answered && Build.VERSION.SDK_INT >= 30 && hasMic()
-        val phone = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0
-        val type = if (mic) phone or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else phone
-        try {
-            ServiceCompat.startForeground(this, id, n, type)
-        } catch (e: Exception) {
-            // microphone type refused (app not visible when the call was answered from elsewhere): phoneCall only
-            log.log(Level.WARNING, "startForeground type $type refused", e)
-            try { ServiceCompat.startForeground(this, id, n, phone) } catch (e2: Exception) { log.log(Level.WARNING, "startForeground refused", e2) }
+        val type = foregroundType(Build.VERSION.SDK_INT, answered, hasMic(), manager.video.value.cameraOn, hasCamera())
+        val phone = foregroundType(Build.VERSION.SDK_INT, false, false, false, false)
+        // camera/microphone refused (app not visible at that moment): drop the camera first, then keep phoneCall only
+        val tries = listOf(type, type and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA.inv(), phone).distinct()
+        var used = phone
+        for (t in tries) {
+            try { ServiceCompat.startForeground(this, id, n, t); used = t; break }
+            catch (e: Exception) { log.log(Level.WARNING, "startForeground type $t refused", e) }
         }
-        foregroundKey = id to type
+        foregroundKey = id to used
         shownState = s
         if (id != CallNotifier.INCOMING_ID) NotificationManagerCompat.from(this).cancel(CallNotifier.INCOMING_ID) // stops the ringing
     }
@@ -214,6 +222,8 @@ class CallService : Service() {
         am.mode = AudioManager.MODE_NORMAL
     }
 
+    private fun hasCamera() = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
     private fun hasMic() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun peerOf(s: CallState): Peer? = when (s) {
@@ -222,6 +232,14 @@ class CallService : Service() {
     }
 
     companion object {
+        /** Foreground types (D80, D128): microphone once answered, camera only while it is on and granted (Android 14). */
+        internal fun foregroundType(sdk: Int, answered: Boolean, mic: Boolean, cameraOn: Boolean, camera: Boolean): Int {
+            var t = if (sdk >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0
+            if (answered && sdk >= 30 && mic) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            if (cameraOn && sdk >= 30 && camera) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            return t
+        }
+
         private const val START_WAIT_MS = 20_000L
         private const val TELECOM_END_MS = 3_000L
         private val log = Logger.getLogger("CallService")
