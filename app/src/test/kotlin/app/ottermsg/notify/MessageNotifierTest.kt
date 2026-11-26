@@ -133,4 +133,46 @@ class MessageNotifierTest {
         notifier.onRead(news)
         assertNull(shadowNm.getNotification(news.toInt()))
     }
+
+    @Test fun mutedDirectChatPostsNothing() = runBlocking {
+        db.conversationDao().setMuted(cid, true)
+        notifier.onIncoming(cid)
+        assertNull(posted())
+        assertNull(shadowNm.getNotification(MessageNotifier.SUMMARY_ID))
+    }
+
+    @Test fun unmutedAgainPosts() = runBlocking {
+        db.conversationDao().setMuted(cid, true)
+        notifier.onIncoming(cid)
+        assertNull(posted())
+        db.conversationDao().setMuted(cid, false)
+        notifier.onIncoming(cid)
+        assertNotNull(posted())
+    }
+
+    @Test fun mutedGroupPostsNothing() = runBlocking {
+        val gid = db.conversationDao().getOrCreateGroupConversation(ByteArray(16) { 9 }, "Семья", 1)
+        db.messageDao().insert(MessageEntity(messageId = ByteArray(16) { 50 }, conversationId = gid, senderId = mama,
+            outgoing = false, sentMs = 200, receivedMs = 200, body = "Ужин в 7", status = MessageStatus.DELIVERED, kind = MessageKind.TEXT))
+        db.conversationDao().setMuted(gid, true)
+        notifier.onIncoming(gid)
+        assertNull(shadowNm.getNotification(gid.toInt()))
+        assertNull(shadowNm.getNotification(MessageNotifier.SUMMARY_ID))
+    }
+
+    @Test fun mutedNewsPostsNothing() = runBlocking {
+        val news = db.conversationDao().getOrCreateNews(1)
+        val now = System.currentTimeMillis()
+        db.messageDao().insert(MessageEntity(messageId = ByteArray(32) { 1 }, conversationId = news,
+            senderId = ByteArray(16) { 7 }, outgoing = false, sentMs = now, receivedMs = now, body = "Вышла версия 0.6.0",
+            status = MessageStatus.DELIVERED, kind = MessageKind.NEWS))
+        db.conversationDao().incrementUnread(news)
+        notifier.onIncoming(news)
+        assertNotNull(shadowNm.getNotification(news.toInt())) // the fixture posts unmuted
+        notifier.onRead(news)
+        db.conversationDao().setMuted(news, true)
+        notifier.onIncoming(news)
+        assertNull(shadowNm.getNotification(news.toInt()))
+        assertNull(shadowNm.getNotification(MessageNotifier.SUMMARY_ID))
+    }
 }

@@ -30,6 +30,7 @@ import javax.inject.Singleton
  * One MessagingStyle notification per conversation (id = conversation id) with its unread messages, grouped under one
  * summary; private on the lock screen; «Ответить» and «Прочитано» actions; tap opens the chat (D62).
  * While the app lock is on (D121): only «Otter / Новое сообщение», no names, no text, no actions.
+ * A muted chat (D146) posts nothing.
  */
 @Singleton
 class MessageNotifier @Inject constructor(
@@ -44,6 +45,7 @@ class MessageNotifier @Inject constructor(
         appLock.init() // a process started by a push has not read the lock state yet (idempotent)
         if (visibility.visible && active.id == conversationId) return
         val conv = db.conversationDao().get(conversationId) ?: return
+        if (conv.muted) return // D146: muted on this phone (news too); calls go through CallNotifier and still ring
         if (conv.type == ConversationType.NEWS) return postNews(conv)
         val unread = db.messageDao().unreadReceiptsPending(conversationId)
         if (unread.isEmpty()) return
