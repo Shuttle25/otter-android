@@ -8,6 +8,7 @@ import app.ottermsg.core.network.NetLog
 import app.ottermsg.core.network.NetLogEntry
 import app.ottermsg.proto.v1.CallAnswer
 import app.ottermsg.proto.v1.CallHangup
+import app.ottermsg.proto.v1.CallMedia
 import app.ottermsg.proto.v1.CallMessage
 import app.ottermsg.proto.v1.CallOffer
 import app.ottermsg.proto.v1.IceCandidate
@@ -60,6 +61,7 @@ class CallManager @Inject constructor(
     private sealed interface Op {
         data class Ev(val ev: CallEvent) : Op
         data class RemoteCandidates(val id: CallId, val c: List<Candidate>) : Op
+        data object Sample : Op
     }
 
     /** Thrown by [open]: the call cannot start here; ends it without the usual hangup/line (caller side). */
@@ -77,6 +79,9 @@ class CallManager @Inject constructor(
     override val notices: SharedFlow<CallNotice> = _notices.asSharedFlow()
     private val _muted = MutableStateFlow(false)
     val muted: StateFlow<Boolean> = _muted.asStateFlow()
+    private val _video = MutableStateFlow(VideoState())
+    /** Camera and video of the current call (D125–D127). */
+    val video: StateFlow<VideoState> = _video.asStateFlow()
 
     /** Set by the Android layer: another call (GSM or another VoIP app) is in progress. */
     @Volatile var systemBusy: () -> Boolean = { false }
@@ -103,6 +108,7 @@ class CallManager @Inject constructor(
                     when (op) {
                         is Op.Ev -> process(op.ev)
                         is Op.RemoteCandidates -> remoteCandidates(op.id, op.c)
+                        is Op.Sample -> sample()
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -121,6 +127,14 @@ class CallManager @Inject constructor(
     fun decline() = post(CallEvent.Decline(clock.now()))
     fun hangUp() = post(CallEvent.HangUp(clock.now()))
     fun setMuted(muted: Boolean) { _muted.value = muted; engine?.setMuted(muted) }
+    /** The camera button was tapped (D127). Its only caller is CallViewModel.cameraTapped (CameraEntryPointsTest). */
+    fun userCamera(on: Boolean) = post(CallEvent.UserCamera(on, clock.now()))
+    fun switchCamera() = post(CallEvent.UserSwitchCamera(clock.now()))
+    /** «Экономить трафик» for this call only; the Settings default is read at the start of every call. */
+    fun setSaver(on: Boolean) = post(CallEvent.SaverChanged(on, clock.now()))
+    fun cameraDenied() = post(CallEvent.CameraDenied(clock.now()))
+    /** The call screen is visible and unlocked (PiP counts), or not (screen off, background, lock screen). */
+    fun setScreenVisible(visible: Boolean) = post(CallEvent.ScreenVisible(visible, clock.now()))
     /** Media path of the current call (relay-udp / relay-tcp / relay-tls / direct); null before ICE connects. */
     suspend fun path(): PathInfo? = engine?.path()
     /** May [peer]'s phone be woken by push? True when unknown (offline, old node). */
@@ -138,14 +152,17 @@ class CallManager @Inject constructor(
             val now = clock.now()
             when (msg.kindCase) {
                 CallMessage.KindCase.OFFER -> {
-                    if (!msg.offer.restart) runCatching { transport.delivered(from, msg.callId.toByteArray()) }
-                    val busy = runCatching { systemBusy() }.getOrDefault(false)
-                    post(CallEvent.RemoteOffer(id, peer, msg.offer.sdp, msg.offer.restart, createdMs, busy, now))
+                    val o = msg.offer
+                    // a receipt only for a first offer: it switches the caller to «Звонит…»
+                    if (!o.restart && !o.addVideo) runCatching { transport.delivered(from, msg.callId.toByteArray()) }
+                    val busy = !o.addVideo && runCatching { systemBusy() }.getOrDefault(false)
+                    post(CallEvent.RemoteOffer(id, peer, o.sdp, o.restart, createdMs, busy, now, video = o.video, addVideo = o.addVideo))
                 }
-                CallMessage.KindCase.ANSWER -> post(CallEvent.RemoteAnswer(id, msg.answer.sdp, now))
+                CallMessage.KindCase.ANSWER -> post(CallEvent.RemoteAnswer(id, msg.answer.sdp, now, video = msg.answer.video))
                 CallMessage.KindCase.CANDIDATES -> ops.trySend(Op.RemoteCandidates(id,
                     msg.candidates.candidatesList.map { Candidate(it.sdpMid, it.sdpMlineIndex, it.candidate) }))
                 CallMessage.KindCase.HANGUP -> post(CallEvent.RemoteHangup(id, reasonOf(msg.hangup.reason), now))
+                CallMessage.KindCase.MEDIA -> post(CallEvent.RemoteCamera(id, msg.media.cameraOn, msg.media.paused, now))
                 else -> {}
             }
         } catch (e: Exception) {
@@ -166,8 +183,12 @@ class CallManager @Inject constructor(
 
     private suspend fun process(ev: CallEvent) {
         val before = machine.state
+        // every call starts with the Settings saver (D126); read before the effects open the engine
+        val saverDefault = if (before == CallState.Idle && (ev is CallEvent.Dial || ev is CallEvent.RemoteOffer)) settings.videoSaver() else null
         val fx = machine.on(ev)
+        if (saverDefault != null && machine.state != CallState.Idle) machine.on(CallEvent.SaverChanged(saverDefault, ev.nowMs))
         _state.value = machine.state
+        _video.value = machine.video
         if (before == CallState.Idle && machine.state != CallState.Idle) {
             @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) _notices.resetReplayCache() // a new call (either way)
             onBusy()
@@ -185,6 +206,7 @@ class CallManager @Inject constructor(
                 fail()
             }
         }
+        _video.value = machine.video
         val now = machine.state
         if (now is CallState.Incoming && before !is CallState.Incoming) alerts.incoming(now)
         if (now == CallState.Idle && (leased || engine != null)) release() // safety net: Release is always emitted today
@@ -198,18 +220,23 @@ class CallManager @Inject constructor(
                     sentOffers += e.id.hex
                     while (sentOffers.size > 16) sentOffers.remove(sentOffers.first())
                 }
+                if (e.addVideo) eng.addVideo()
                 val sdp = eng.offer(e.restart)
-                transport.send(e.peer.id, msg(e.id).setOffer(CallOffer.newBuilder().setSdp(sdp).setRestart(e.restart)).build())
+                // every offer says we can do video; only the add-video one carries a video section (amendment A)
+                transport.send(e.peer.id, msg(e.id).setOffer(CallOffer.newBuilder().setSdp(sdp).setRestart(e.restart)
+                    .setVideo(true).setAddVideo(e.addVideo)).build())
             }
             is CallEffect.SendAnswer -> {
                 val eng = engineFor(e.id, e.peer)
                 val sdp = eng.answer(e.offerSdp)
+                if (e.addVideo) post(CallEvent.PeerVideo(eng.peerVideo(), clock.now()))
                 remoteReady = true
                 applyPendingRemote(e.id)
-                transport.send(e.peer.id, msg(e.id).setAnswer(CallAnswer.newBuilder().setSdp(sdp)).build())
+                transport.send(e.peer.id, msg(e.id).setAnswer(CallAnswer.newBuilder().setSdp(sdp).setVideo(true)).build())
             }
             is CallEffect.ApplyAnswer -> engine?.let { eng ->
                 eng.applyAnswer(e.sdp)
+                if (e.addVideo) post(CallEvent.PeerVideo(eng.peerVideo(), clock.now()))
                 remoteReady = true
                 trickleTo?.first?.let { applyPendingRemote(it) }
             }
@@ -224,6 +251,13 @@ class CallManager @Inject constructor(
             is CallEffect.Missed -> alerts.missed(e.peer, lastLineChat)
             is CallEffect.Ended -> _ended.emit(e.outcome)
             CallEffect.Release -> release()
+            CallEffect.StartCamera -> engine?.setCamera(true)
+            CallEffect.StopCamera -> engine?.setCamera(false)
+            CallEffect.SwitchCamera -> engine?.switchCamera()?.let { post(CallEvent.CameraSwitched(it, clock.now())) }
+            is CallEffect.SetVideoPaused -> engine?.setPaused(e.paused)
+            is CallEffect.ApplySaver -> engine?.setSaver(e.saver)
+            is CallEffect.SendMedia -> transport.send(e.peer.id,
+                msg(e.id).setMedia(CallMedia.newBuilder().setCameraOn(e.cameraOn).setPaused(e.paused)).build())
         }
     }
 
@@ -270,8 +304,11 @@ class CallManager @Inject constructor(
                 }
             }
             override fun onCandidate(c: Candidate) { if (engine === eng) { synchronized(pending) { pending += c }; scheduleFlush() } }
+            override fun onRemoteVideo(active: Boolean) { if (engine === eng) post(CallEvent.RemoteVideo(active, clock.now())) }
+            override fun onCameraError() { if (engine === eng) post(CallEvent.CameraFailed(clock.now())) }
         })
         if (_muted.value) eng.setMuted(true)
+        eng.setSaver(machine.video.saver)
         return eng
     }
 
@@ -310,7 +347,17 @@ class CallManager @Inject constructor(
     /** The node connection must stay up during a call (signaling, trickle, hangup). */
     private fun onBusy() {
         if (!leased) { link.acquire(LEASE); leased = true }
-        if (ticker == null) ticker = scope.launch { while (isActive) { delay(1_000); post(CallEvent.Tick(clock.now())) } }
+        if (ticker == null) ticker = scope.launch {
+            while (isActive) { delay(1_000); post(CallEvent.Tick(clock.now())); ops.trySend(Op.Sample) }
+        }
+    }
+
+    /** Once a second in an answered call with a video-capable (0.12.0+) peer (D126): engine stats feed the watchdog and notice stopped frames. */
+    private suspend fun sample() {
+        if (machine.state !is CallState.Active || machine.video.peerVideo != true) return
+        val eng = engine ?: return
+        val st = try { eng.stats() } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+        if (machine.video.cameraOn) process(CallEvent.Bandwidth(st?.availableOutgoingKbps, clock.now()))
     }
 
     /** Ends a call that could not start: no hangup and no line for our own unsent offer, FAILED for an accepted one. */
@@ -319,6 +366,7 @@ class CallManager @Inject constructor(
         val wasOutgoing = machine.state is CallState.Outgoing
         val fx = machine.on(CallEvent.HangUp(clock.now()))
         _state.value = machine.state
+        _video.value = machine.video
         for (e in fx) runCatching {
             when {
                 e is CallEffect.Release -> release()

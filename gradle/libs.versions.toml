@@ -22,6 +22,7 @@ coroutines = "1.10.2"
 junit = "4.13.2"
 espresso = "3.6.1"
 robolectric = "4.16"
+roborazzi = "1.59.0" # test-only screenshots (owner 2026-11-26); library only, PNGs go under build/, never into git
 androidxTestCore = "1.7.0"
 libsignal = "0.106.2"
 desugarJdkLibs = "2.1.5"
@@ -74,6 +75,8 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", ve
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 libsignal-client = { module = "org.signal:libsignal-client", version.ref = "libsignal" }

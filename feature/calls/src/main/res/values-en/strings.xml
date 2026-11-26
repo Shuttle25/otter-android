@@ -17,4 +17,13 @@
     <string name="call_no_push">The contact may not hear the call — their phone has no push notifications</string>
     <string name="call_anyway">Call anyway</string>
     <string name="call_cancel">Cancel</string>
+    <string name="call_camera">Camera</string>
+    <string name="call_switch_camera">Switch camera</string>
+    <string name="call_saver">Save data</string>
+    <string name="call_old_peer">The other person has an old version</string>
+    <string name="call_video_paused">Video paused: weak connection</string>
+    <string name="call_no_camera">No access to the camera</string>
+    <string name="call_open_settings">Settings</string>
+    <string name="call_video_locked">Unlock the phone to see video</string>
+    <string name="call_unlock">Unlock</string>
 </resources>

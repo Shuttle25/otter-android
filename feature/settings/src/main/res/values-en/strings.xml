@@ -75,6 +75,8 @@
     <string name="notif_mode_saver_off_hint">Checking every 15 minutes: wake-up via Google is off</string>
     <string name="settings_calls_relay_only">Calls only through the server</string>
     <string name="settings_calls_relay_only_sub">The other person won\'t see your IP address</string>
+    <string name="settings_calls_video_saver">Save data in video calls</string>
+    <string name="settings_calls_video_saver_sub">Video up to 360p and at most 500 kbit/s</string>
     <string name="settings_calls_fsi">Allow calls on the lock screen</string>
     <string name="settings_app_lock">App lock</string>
     <string name="settings_app_lock_on">On</string>

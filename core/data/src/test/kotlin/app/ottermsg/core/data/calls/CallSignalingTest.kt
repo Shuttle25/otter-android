@@ -5,6 +5,7 @@ import app.ottermsg.core.data.TestClock
 import app.ottermsg.core.data.TestGraph
 import app.ottermsg.proto.v1.CallAnswer
 import app.ottermsg.proto.v1.CallHangup
+import app.ottermsg.proto.v1.CallMedia
 import app.ottermsg.proto.v1.CallMessage
 import app.ottermsg.proto.v1.CallOffer
 import app.ottermsg.proto.v1.IceCandidate
@@ -90,8 +91,12 @@ class CallSignalingTest {
         fun m() = CallMessage.newBuilder().setCallId(ByteString.copyFrom(callId.bytes()))
         val sent = listOf(
             m().setOffer(CallOffer.newBuilder().setSdp("v=0")).build() to true,
+            m().setOffer(CallOffer.newBuilder().setSdp("v=0").setVideo(true)).build() to true,
             m().setOffer(CallOffer.newBuilder().setSdp("v=0").setRestart(true)).build() to true,
+            // M10 amendment A: the add-video re-offer reaches a peer that is in the call: never urgent
+            m().setOffer(CallOffer.newBuilder().setSdp("v=0").setAddVideo(true).setVideo(true)).build() to false,
             m().setAnswer(CallAnswer.newBuilder().setSdp("v=0")).build() to false,
+            m().setAnswer(CallAnswer.newBuilder().setSdp("v=0").setVideo(true)).build() to false,
             m().setCandidates(IceCandidates.newBuilder().addCandidates(
                 IceCandidate.newBuilder().setSdpMid("0").setSdpMlineIndex(0).setCandidate("candidate:x"))).build() to false,
             m().setHangup(CallHangup.newBuilder().setReason(CallHangup.Reason.NORMAL)).build() to false,
@@ -106,6 +111,16 @@ class CallSignalingTest {
             assertTrue(msg.kindCase.name, item.expiresMs in before + CallSignaling.EXPIRY_MS..clock.now() + CallSignaling.EXPIRY_MS)
         }
         assertEquals(sent.size, b.db.outboxDao().due(Long.MAX_VALUE).size)
+    }
+
+    @Test fun cameraStateGoesOutNotUrgent() = runBlocking {
+        setup()
+        val m = CallMessage.newBuilder().setCallId(ByteString.copyFrom(callId.bytes()))
+            .setMedia(CallMedia.newBuilder().setCameraOn(true)).build()
+        CallSignaling(b.outbox, clock).send(a.me.userId, m)
+        val item = b.db.outboxDao().due(Long.MAX_VALUE).single()
+        assertFalse("camera state must not use the call-wake budget", item.urgent)
+        assertTrue(item.expiresMs > clock.now())
     }
 
     /** The caller cancels while the callee sleeps: the offer's push wakes it, the hangup (no push) comes in the same fetch. */
