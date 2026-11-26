@@ -36,7 +36,7 @@ android {
         minSdk = 26; targetSdk = 36
         versionCode = 17; versionName = "0.13.0"
         buildConfigField("String", "GIT_HASH", "\"${gitHash.get()}\"")
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // phones (D80); x86_64 only for emulator builds
+        ndk { abiFilters += "arm64-v8a" } // 64-bit phones only (D145); x86_64 only for emulator builds
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

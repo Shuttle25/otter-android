@@ -75,7 +75,7 @@ default) offers relay candidates only, so the other side never sees the phone's 
 notification; the call runs in a `phoneCall|microphone` foreground service registered with Telecom
 (`androidx.core:core-telecom` 1.0.1, plain `AudioManager` fallback). Call lines («Исходящий звонок · 2:55»,
 «Пропущенный звонок», …) are local rows in the chat (Room v8) and each call adds a line to «Журнал подключений».
-Phones without push cannot ring (the caller is warned). Release APKs ship arm64-v8a + armeabi-v7a only (x86_64 in
+Phones without push cannot ring (the caller is warned). Release APKs ship arm64-v8a only since 0.13.0 (D145; x86_64 in
 debug/staging for the emulator). Code: `core/data/.../calls`, `feature/calls`, `app/.../calls`. Decisions D76–D81;
 manual checks: [`docs/m8-manual-test.md`](docs/m8-manual-test.md).
 
