@@ -29,6 +29,8 @@ import app.ottermsg.proto.v1.RecordBatch
 import app.ottermsg.proto.v1.RecordRequest
 import app.ottermsg.proto.v1.RegisterRequest
 import app.ottermsg.proto.v1.Status
+import app.ottermsg.proto.v1.TileRequest
+import app.ottermsg.proto.v1.TileResponse
 import app.ottermsg.proto.v1.TurnCredentials
 import com.google.protobuf.ByteString
 import kotlinx.coroutines.awaitCancellation
@@ -52,6 +54,11 @@ interface NodeApi {
     suspend fun directoryGet(ids: List<ByteArray>): List<Record> = if (ids.isEmpty()) emptyList() else directory()
     /** M9.5 (D137): one exact username plus ancestry; null = not found. [LookupLimitException], [OldNodeException]. */
     suspend fun directoryLookup(username: String): List<Record>? = throw OldNodeException()
+    /**
+     * M11 (D141): one map piece from this node's tile cache; null = no such piece or the node serves no map.
+     * [TileBusyException] (quota or node busy), [OldNodeException].
+     */
+    suspend fun tile(z: Int, x: Int, y: Int): ByteArray? = throw OldNodeException()
     suspend fun uploadPrekeys(record: Record)
     suspend fun fetchPrekeys(userId: ByteArray, device: Int = 1): PreKeyBundle
     suspend fun send(envelope: Record)
@@ -97,6 +104,9 @@ class OldNodeException : Exception("node too old")
 
 /** directory.lookup refused: 30 an hour / 200 a day (D137). */
 class LookupLimitException : Exception("lookup limit")
+
+/** tiles.get refused for now: 600 a minute, or the node / this session's tile slots are busy (M11). */
+class TileBusyException : Exception("map pieces: try later")
 
 /** The answer of a node that does not know the method (gateway: STATUS_INVALID `unknown method "x"`). */
 internal fun RpcException.isUnknownMethod() = status == Status.STATUS_INVALID && message.orEmpty().contains("unknown method")
@@ -160,6 +170,16 @@ class RemoteNodeApi(
         when {
             e.status == Status.STATUS_NOT_FOUND -> null
             e.status == Status.STATUS_QUOTA -> throw LookupLimitException()
+            e.isUnknownMethod() -> throw OldNodeException()
+            else -> throw e
+        }
+    }
+    override suspend fun tile(z: Int, x: Int, y: Int): ByteArray? = try {
+        TileResponse.parseFrom(rpc.call("tiles.get", TileRequest.newBuilder().setZ(z).setX(x).setY(y).build())).data.toByteArray()
+    } catch (e: RpcException) {
+        when {
+            e.status == Status.STATUS_NOT_FOUND || e.status == Status.STATUS_UNAVAILABLE -> null
+            e.status == Status.STATUS_QUOTA || e.status == Status.STATUS_RETRY_LATER -> throw TileBusyException()
             e.isUnknownMethod() -> throw OldNodeException()
             else -> throw e
         }

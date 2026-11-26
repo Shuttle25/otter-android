@@ -106,6 +106,7 @@ class Outbox @Inject constructor(
      * here, ahead of the message), then encrypt once and persist the record, like 1:1.
      */
     private suspend fun processGroup(api: NodeApi, item: OutboxEntity, me: LocalAccount) {
+        if (item.expiresMs in 1..clock.now()) { outbox.delete(item.id); return } // a live location past its expiry (D140)
         val record = item.recordBytes?.let { Record.parseFrom(it) } ?: run {
             val (dist, skdms) = groupSender.ensureShared(checkNotNull(item.groupId), me.userId)
             // A failing SKDM stays queued with its own backoff; that member parks the message until the key arrives.
