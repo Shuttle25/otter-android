@@ -168,14 +168,15 @@ class GroupReceiver @Inject constructor(
     /**
      * Shows a decrypted group message, or parks it (decrypted) until our state makes the sender a member.
      * Dropped when it is not a group text, or when we are no longer a member. A live location update (D140) is applied
-     * only if its author is a current member (never parked, never shown).
+     * only if its author is a current member (never parked, never shown); the author's stop counts also after they left
+     * or were removed, else an open-ended share would stay live (the applier still checks author and group).
      */
     private suspend fun place(sender: ByteArray, recordKey: ByteArray, content: Content, envelopeSentMs: Long, receivedMs: Long) {
         if (content.bodyCase == Content.BodyCase.LOCATION_UPDATE) {
             val u = content.locationUpdate
             if (!u.hasGroup()) return
             val ugid = u.group.groupId.toByteArray()
-            if (groups.get(ugid)?.iAmMember == true && groups.isMember(ugid, sender) > 0) live?.apply(sender, ugid, u)
+            if (u.stopped || (groups.get(ugid)?.iAmMember == true && groups.isMember(ugid, sender) > 0)) live?.apply(sender, ugid, u)
             return
         }
         if (content.bodyCase != Content.BodyCase.DATA || !content.data.hasGroup()) return

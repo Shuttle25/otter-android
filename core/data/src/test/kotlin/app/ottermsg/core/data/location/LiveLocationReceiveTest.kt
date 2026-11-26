@@ -90,8 +90,9 @@ class LiveLocationReceiveTest {
         settle(from)
     }
 
-    private fun startContent(messageId: ByteArray, latE7: Int, lonE7: Int, periodS: Int, sentMs: Long) =
+    private fun startContent(messageId: ByteArray, latE7: Int, lonE7: Int, periodS: Int, sentMs: Long, gid: ByteArray? = null) =
         Content.newBuilder().setData(DataMessage.newBuilder().setMessageId(bs(messageId)).setText("📍")
+            .apply { if (gid != null) setGroup(GroupContext.newBuilder().setGroupId(bs(gid))) }
             .setLocation(Location.newBuilder().setLatE7(latE7).setLonE7(lonE7).setAccuracyM(10).setLivePeriodS(periodS)))
             .setSentMs(sentMs).build()
 
@@ -300,5 +301,93 @@ class LiveLocationReceiveTest {
         }
         deliverByHand(u2)
         assertEquals("a removed member's update is ignored", fix.latE7 + 1, c.share(share)!!.latE7)
+    }
+
+    private fun groupFrom(g: TestGraph, r: Record) = RecordBody.parseFrom(r.body).let { it.author.toByteArray().contentEquals(g.me.userId) &&
+        Envelope.parseFrom(it.payload).kind == Envelope.Kind.SENDER_KEY }
+
+    private suspend fun TestGraph.deliverByHand(from: TestGraph, r: Record) {
+        val body = RecordBody.parseFrom(r.body)
+        groupReceiver.onEnvelope(from.me.userId, body.author.toByteArray() + body.id.toByteArray(), r, body, Envelope.parseFrom(body.payload))
+    }
+
+    @Test fun removedAuthorsStopStillStopsTheShare() = runBlocking {
+        threeContacts()
+        val cid = a.groups.create("Семья", false, listOf(b.me.userId, c.me.userId))
+        val gid = checkNotNull(a.db.conversationDao().get(cid)!!.groupId)
+        for (g in listOf(b, c)) eventually(what = "group reaches a member") { g.db.groupDao().get(gid)?.version == 1L }
+        val share = checkNotNull(b.location.startLive(b.db.conversationDao().byGroup(gid)!!.id, fix, LocationCodec.UNTIL_STOPPED))
+        eventually(what = "C has B's open-ended share") { c.share(share) != null }
+        settle()
+        assertEquals(Long.MAX_VALUE, c.share(share)!!.liveUntilMs)
+        // B (still a member) stops while C is offline; the stop reaches C only after B was removed
+        c.offline()
+        assertTrue(b.location.stop(share))
+        eventually(what = "the stop waits for C") { node.mailbox(c.me.userId).count { groupFrom(b, it) } == 1 }
+        val stop = node.mailbox(c.me.userId).single { groupFrom(b, it) }
+        node.forgetMailbox(c.me.userId)
+        c.online()
+        a.groups.removeMember(gid, b.me.userId)
+        eventually(what = "C applies the removal") {
+            c.db.groupDao().get(gid)?.version == 2L && c.db.groupDao().isMember(gid, b.me.userId) == 0
+        }
+        assertFalse(c.share(share)!!.stopped)
+        c.deliverByHand(b, stop)
+        assertTrue("the author's stop counts after the removal", c.share(share)!!.stopped)
+    }
+
+    @Test fun unknownLivePeriodIsAPin() = runBlocking {
+        threeContacts()
+        val id = newId()
+        sendRawContent(a, b, startContent(id, fix.latE7, fix.lonE7, 1234, clock.now()), urgent = true)
+        val m = b.message(id)!!
+        assertEquals(MessageKind.LOCATION, m.kind)
+        assertEquals(0, Location.parseFrom(m.systemData).livePeriodS)
+        assertNull("no live share for an unknown period", b.share(id))
+    }
+
+    @Test fun redeliveredStartDoesNotResetTheShare() = runBlocking {
+        threeContacts()
+        val share = liveFromAtoB()
+        val start = b.share(share)!!
+        sendRawContent(a, b, update(share, fix.latE7 + 3, fix.lonE7, start.fixMs + 60_000))
+        assertEquals(fix.latE7 + 3, b.share(share)!!.latE7)
+        // the same start again (a re-sent copy under a new envelope): the moved share stays as it is
+        sendRawContent(a, b, startContent(share, fix.latE7, fix.lonE7, 900, clock.now()), urgent = true)
+        assertEquals(fix.latE7 + 3, b.share(share)!!.latE7)
+        assertEquals(start.fixMs + 60_000, b.share(share)!!.fixMs)
+        assertEquals(start.liveUntilMs, b.share(share)!!.liveUntilMs)
+        assertTrue(a.location.stop(share))
+        eventually(what = "B sees the stop") { b.share(share)!!.stopped }
+        settle()
+        sendRawContent(a, b, startContent(share, fix.latE7, fix.lonE7, 900, clock.now()), urgent = true)
+        assertTrue("a redelivered start does not revive a stopped share", b.share(share)!!.stopped)
+        assertEquals(1, b.db.messageDao().all().count { it.messageId.contentEquals(share) })
+    }
+
+    @Test fun parkedGroupStartEndsFromItsFirstReceiveTime() = runBlocking {
+        threeContacts()
+        c.offline() // C learns of the group only later
+        val cid = a.groups.create("Семья", false, listOf(b.me.userId, c.me.userId))
+        val gid = checkNotNull(a.db.conversationDao().get(cid)!!.groupId)
+        eventually(what = "group reaches B") { b.db.groupDao().get(gid)?.version == 1L }
+        // a start dated far in the future: only the receive time limits it
+        val id = newId()
+        val now = clock.now()
+        a.db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid,
+            contentBytes = startContent(id, fix.latE7, fix.lonE7, 900, now + 30L * 86_400_000, gid).toByteArray(),
+            messageLocalId = null, urgent = true, createdMs = now))
+        a.outbox.kick()
+        eventually(what = "the start waits for C") { node.mailbox(c.me.userId).any { groupFrom(a, it) } }
+        val rec = node.mailbox(c.me.userId).first { groupFrom(a, it) }
+        val before = clock.now()
+        c.deliverByHand(a, rec) // no sender key, no group yet: parked
+        val after = clock.now()
+        assertNull(c.share(id))
+        clock.advance(600_000)
+        c.online()
+        eventually(what = "C shows the parked start") { c.share(id) != null }
+        val row = c.share(id)!!
+        assertTrue("end from the first receive time, not from going online", row.liveUntilMs in (before + 900_000)..(after + 900_000))
     }
 }

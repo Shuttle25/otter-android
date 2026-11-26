@@ -50,7 +50,7 @@ class LiveLocationApplier @Inject constructor(private val db: OtterDatabase, pri
      * Call it only when the message row was inserted (a redelivered start must not reset a stopped or moved share).
      */
     suspend fun onStart(cid: Long, sender: ByteArray, messageId: ByteArray, loc: Location, sentMs: Long, receivedMs: Long) {
-        if (loc.livePeriodS == 0 || !validCoordinates(loc.latE7, loc.lonE7)) return
+        if (loc.livePeriodS !in LocationCodec.PERIODS_S || !validCoordinates(loc.latE7, loc.lonE7)) return
         val start = minOf(sentMs, receivedMs)
         shares.upsert(LiveLocationEntity(messageId = messageId, conversationId = cid, senderId = sender, outgoing = false,
             latE7 = loc.latE7, lonE7 = loc.lonE7, accuracyM = loc.accuracyM.coerceAtLeast(0), fixMs = start,
@@ -61,8 +61,15 @@ class LiveLocationApplier @Inject constructor(private val db: OtterDatabase, pri
         const val MAX_LAT_E7 = 900_000_000
         const val MAX_LON_E7 = 1_800_000_000
 
-        /** The location of an incoming DataMessage, or null (none, or coordinates out of range: then shown as plain text). */
-        fun locationOf(d: DataMessage): Location? = d.location.takeIf { d.hasLocation() && validCoordinates(it.latE7, it.lonE7) }
+        /**
+         * The location of an incoming DataMessage, or null (none, or coordinates out of range: then shown as plain text).
+         * A live period outside [LocationCodec.PERIODS_S] makes it a pin (period 0): no live share.
+         */
+        fun locationOf(d: DataMessage): Location? {
+            if (!d.hasLocation()) return null
+            val loc = d.location.takeIf { validCoordinates(it.latE7, it.lonE7) } ?: return null
+            return if (loc.livePeriodS == 0 || loc.livePeriodS in LocationCodec.PERIODS_S) loc else loc.toBuilder().setLivePeriodS(0).build()
+        }
 
         fun validCoordinates(latE7: Int, lonE7: Int): Boolean = latE7 in -MAX_LAT_E7..MAX_LAT_E7 && lonE7 in -MAX_LON_E7..MAX_LON_E7
     }
