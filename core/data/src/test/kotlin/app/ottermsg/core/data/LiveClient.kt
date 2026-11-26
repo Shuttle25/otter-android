@@ -69,9 +69,11 @@ class LiveClient {
     val guard = app.ottermsg.core.data.backup.InstallGuard(db, accounts, settings, signal, resets, clock, directory)
     val backups = app.ottermsg.core.data.backup.BackupManager(ApplicationProvider.getApplicationContext(), db, accounts, settings,
         SeedVault(XorWrapper), { engine as app.ottermsg.core.data.invite.OnlineApi }, clock)
-    val groups = GroupRepository(db, accounts, applier, outbox, clock)
-    val groupRevocations = app.ottermsg.core.data.group.GroupRevocations(db, accounts, groups, applier, settings, clock)
     val messages = MessageRepository(db, accounts, outbox, clock, files, PhotoPrep(), media)
+    val location = app.ottermsg.core.data.location.LocationSender(db, outbox, messages, accounts, clock,
+        app.ottermsg.core.data.location.SendTrigger {})
+    val groups = GroupRepository(db, accounts, applier, outbox, clock, location)
+    val groupRevocations = app.ottermsg.core.data.group.GroupRevocations(db, accounts, groups, applier, settings, clock)
     val prekeys = PrekeyRefill(accounts, settings, signal, clock, db.manifestDao())
     val stats = InMemoryEndpointStats()
     val selector = NodeSelector(transport, stats, clock::now)

@@ -26,6 +26,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * rekey`) waits for its REKEY, at most [REKEY_WAIT_MS], the member is not removed (keys still rotate at once). So the
  * removal and the swap never both act on one (member, group) pair: a member with a REKEY is only ever swapped.
  *
+ * Their incoming live shares (D140) end, in 1:1 chats and groups alike (idempotent, on every call).
+ *
  * Each (member, group) pair is handled once per phone (persisted; the rotation separately, as `<pair>:rotated`).
  * Called after every directory sync.
  */
@@ -47,6 +49,9 @@ class GroupRevocations @Inject constructor(
         val contacts = db.contactDao()
         val dao = db.groupDao()
         suspend fun live(u: ByteArray) = u.contentEquals(me) || contacts.get(u)?.revoked != true
+        // D140: a revoked or re-keyed account's live shares end everywhere (its key may be on a lost phone)
+        for (u in contacts.all().filter { it.revoked }.map { it.userId } + rekeys.values.map { it.oldUserId })
+            db.liveLocationDao().stopAllFrom(u)
         for (c in contacts.all().filter { it.revoked }) {
             val handled = mutableListOf<String>()
             val rekey = rekeys[c.userId.hex()]

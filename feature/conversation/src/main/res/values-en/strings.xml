@@ -33,7 +33,9 @@
     <string name="info_state_delivered">Delivered, %1$s</string>
     <string name="info_state_read">Read, %1$s</string>
     <string name="info_not_in_group">not in the group</string>
-    <string name="conv_pick_photo">Choose photo</string>
+    <string name="conv_attach">Attach</string>
+    <string name="conv_attach_photo">Photo</string>
+    <string name="conv_attach_location">Location</string>
     <string name="conv_take_photo">Take photo</string>
     <string name="conv_photo_caption">Caption</string>
     <string name="conv_photo_send">Send</string>
@@ -74,4 +76,5 @@
     <string name="conv_call_unavailable">Calls unavailable: the server is not updated</string>
     <string name="conv_call_mic">Microphone access needed</string>
     <string name="username_link_label">Open %1$s</string>
+    <string name="conv_info_location">📍 Location</string>
 </resources>

@@ -3,6 +3,7 @@ package app.ottermsg.core.data.group
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.bs
+import app.ottermsg.core.data.location.LocationSender
 import app.ottermsg.core.data.messaging.Outbox
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.entity.ContactEntity
@@ -44,7 +45,7 @@ interface GroupStore {
 @Singleton
 class GroupRepository @Inject constructor(
     private val db: OtterDatabase, private val accounts: AccountRepository, private val applier: GroupApplier,
-    private val outbox: Outbox, private val clock: Clock,
+    private val outbox: Outbox, private val clock: Clock, private val location: LocationSender,
 ) : GroupStore {
     private val groups = db.groupDao()
     private val rng = SecureRandom()
@@ -86,9 +87,23 @@ class GroupRepository @Inject constructor(
         s.toBuilder().clearAdmins().addAllAdmins(admins)
     }
 
-    /** Leaving as the last admin while others remain is refused by the rules: promote someone first (D33). */
+    /**
+     * Leaving as the last admin while others remain is refused by the rules: promote someone first (D33).
+     * Our live shares in the group stop first (D140): the stop is queued and encrypted while we are still a member, so it
+     * reaches the others after we left (afterwards nothing can be sent to the group). The live-location service notices
+     * on its next check that no own share is left.
+     */
     override suspend fun leave(groupId: ByteArray) {
         val me = bs(accounts.require().userId)
+        val cur = applier.current(groupId)?.state
+        // the last admin can't leave while others remain (refused below): then nothing is stopped either
+        val refused = cur != null && (cur.adminsList - me).isEmpty() && (cur.membersList - me).isNotEmpty()
+        if (cur != null && me in cur.membersList && !refused) {
+            conversationOf(groupId)?.let { cid ->
+                db.liveLocationDao().ownActive().filter { it.conversationId == cid }.forEach { location.stop(it.messageId) }
+            }
+            outbox.sealGroup(groupId)
+        }
         change(groupId) { s -> s.toBuilder().clearMembers().addAllMembers(s.membersList - me).clearAdmins().addAllAdmins(s.adminsList - me) }
     }
 

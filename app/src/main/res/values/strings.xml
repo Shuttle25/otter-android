@@ -19,6 +19,8 @@
     <string name="notif_public_title">Otter</string>
     <string name="notif_public_text">Новое сообщение</string>
     <string name="notif_photo">Фото</string>
+    <string name="notif_location">📍 Местоположение</string>
+    <string name="notif_live_location">📍 Трансляция местоположения</string>
     <string name="notif_reply">Ответить</string>
     <string name="notif_reply_hint">Сообщение</string>
     <string name="notif_mark_read">Прочитано</string>
@@ -41,4 +43,7 @@
     <string name="fsi_ask_text">Чтобы входящий звонок будил телефон и показывался на весь экран, разрешите Otter полноэкранные уведомления.</string>
     <string name="fsi_ask_allow">Разрешить</string>
     <string name="fsi_ask_later">Не сейчас</string>
+    <string name="notif_channel_location">Местоположение</string>
+    <string name="location_sharing_title">Вы делитесь местоположением</string>
+    <string name="location_stop">Остановить</string>
 </resources>

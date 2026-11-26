@@ -14,6 +14,7 @@ import app.ottermsg.proto.v1.Content
 import app.ottermsg.proto.v1.Envelope
 import app.ottermsg.proto.v1.Recipient
 import app.ottermsg.proto.v1.Record
+import app.ottermsg.proto.v1.RecordBody
 import app.ottermsg.proto.v1.RecordType
 import app.ottermsg.proto.v1.SenderKeyDistribution
 import java.nio.ByteBuffer
@@ -67,7 +68,25 @@ class GroupSender @Inject constructor(private val db: OtterDatabase, private val
         val env = Envelope.newBuilder().setSenderUser(bs(me.userId)).setSenderDevice(1).setKind(Envelope.Kind.SENDER_KEY)
             .setUrgent(item.urgent).setSharedContent(bs(ct))
             .addAllRecipients(to.map { Recipient.newBuilder().setUser(bs(it)).setDevice(1).build() }).build()
-        return me.sign(RecordCodec.body(RecordType.ENVELOPE, me.userId, env.toByteArray(), createdMs = clock.now()))
+        return me.sign(RecordCodec.body(RecordType.ENVELOPE, me.userId, env.toByteArray(), expiresMs = item.expiresMs,
+            createdMs = clock.now()))
+    }
+
+    /**
+     * D104 for a record built earlier (sealed before we left, or a retry): drops every listed recipient who is revoked or
+     * no longer in the group since. [record] itself when all still qualify; else the same body (same id, same shared
+     * ciphertext) with the rest only, re-signed; null when nobody is left. The ciphertext needs no re-encryption: the
+     * dropped member is simply not delivered to (after we left we could not encrypt for the group again anyway).
+     */
+    suspend fun recheckRecord(record: Record, groupId: ByteArray, me: LocalAccount): Record? {
+        val body = RecordBody.parseFrom(record.body)
+        val env = Envelope.parseFrom(body.payload)
+        val current = groups.members(groupId).map { it.userId.toList() }.toSet()
+        val keep = env.recipientsList.filter { r -> r.user.toByteArray().let { it.toList() in current && !revoked(it) } }
+        if (keep.size == env.recipientsCount) return record
+        if (keep.isEmpty()) return null
+        val payload = env.toBuilder().clearRecipients().addAllRecipients(keep).build().toByteString()
+        return me.sign(body.toBuilder().setPayload(payload).build())
     }
 
     /** D104: a revoked member never gets our sender key or a group message, even while the signed state lists it. */

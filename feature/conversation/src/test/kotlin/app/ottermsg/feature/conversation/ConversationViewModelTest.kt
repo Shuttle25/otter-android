@@ -248,4 +248,38 @@ class ConversationViewModelTest {
         assertEquals(listOf("@ivan", "@vera"), asked)
         job.cancel()
     }
+
+    /** M11 (D142): an own running share shows the strip; «Остановить» stops it; live lines re-read every 30 s. */
+    @Test fun liveShareStripStopAndTicker() = runTest(dispatcher) {
+        val t0 = 1_800_000_000_000L
+        var clock = t0
+        val id = ByteArray(16) { 4 }
+        val row = app.ottermsg.core.database.entity.LiveLocationEntity(messageId = id, conversationId = 7, senderId = ByteArray(16),
+            outgoing = true, latE7 = 557_558_000, lonE7 = 376_173_000, accuracyM = 10, fixMs = t0, liveUntilMs = t0 + 900_000, updatedMs = t0)
+        val rows = MutableStateFlow(listOf(row))
+        val loc = app.ottermsg.proto.v1.Location.newBuilder().setLatE7(row.latE7).setLonE7(row.lonE7).setLivePeriodS(900).build()
+        store.msgs.value = listOf(MessageEntity(localId = 1, messageId = id, conversationId = 7, senderId = ByteArray(16), outgoing = true,
+            sentMs = t0, receivedMs = t0, body = "📍 Местоположение: 55.75580, 37.61730", status = MessageStatus.SENT,
+            kind = app.ottermsg.core.database.model.MessageKind.LOCATION, systemData = loc.toByteArray()))
+        val withLive = object : ConversationStore by store { override fun observeLiveLocations(conversationId: Long) = rows }
+        val stopped = mutableListOf<List<Byte>>()
+        val v = ConversationViewModel(withLive, photos, SavedStateHandle(mapOf("id" to 7L)),
+            stopper = app.ottermsg.feature.location.LiveShareStopper { stopped += it.toList() })
+        v.now = { clock }
+        backgroundScope.launch { v.ui.collect {} }
+        runCurrent()
+        fun bubble() = v.ui.value.items.filterIsInstance<ConversationItem.Bubble>().single().message
+        assertEquals(listOf(id.toList()), v.ui.value.ownShares.map { it.toList() })
+        assertEquals("", bubble().text)
+        assertEquals(15, bubble().location?.live?.leftMin)
+        clock = t0 + 120_000
+        advanceTimeBy(ConversationViewModel.LIVE_TICK_MS + 1)
+        assertEquals(2, bubble().location?.live?.updatedAgoMin)
+        assertEquals(13, bubble().location?.live?.leftMin)
+        v.stopSharing(); runCurrent()
+        assertEquals(listOf(id.toList()), stopped)
+        rows.value = listOf(row.copy(stopped = true)); runCurrent()
+        assertEquals(true, bubble().location?.live?.ended)
+        assertEquals(0, v.ui.value.ownShares.size)
+    }
 }

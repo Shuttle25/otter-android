@@ -5,6 +5,8 @@ import app.ottermsg.core.data.Clock
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.bs
 import app.ottermsg.core.data.group.GroupApplier
+import app.ottermsg.core.data.location.LiveLocationApplier
+import app.ottermsg.core.data.location.LocationCodec
 import app.ottermsg.core.data.media.IncomingAttachments
 import app.ottermsg.core.data.media.IncomingPhotos
 import app.ottermsg.core.data.push.MessageAlerts
@@ -44,6 +46,7 @@ class GroupReceiver @Inject constructor(
     private val applier: GroupApplier, private val outbox: Outbox, private val clock: Clock,
     private val photos: IncomingPhotos, private val resets: SessionResets,
     private val alerts: MessageAlerts = MessageAlerts.NONE,
+    private val live: LiveLocationApplier? = null,
 ) {
     private val groups = db.groupDao()
     private val conversations = db.conversationDao()
@@ -97,9 +100,13 @@ class GroupReceiver @Inject constructor(
         return true
     }
 
-    /** Pending entries older than 7 days become one "undecryptable" system message each. */
+    /**
+     * Pending entries older than 7 days become one "undecryptable" system message each. An envelope whose own expiry has
+     * passed (live location updates and stops, D140) is deleted quietly: a live share would leave hundreds of them.
+     */
     suspend fun expirePending() {
         for (p in groups.pendingEnvelopesBefore(clock.now() - PENDING_SHOW_AFTER_MS)) {
+            if (expired(p)) { groups.deletePendingEnvelope(p.recordKey); continue }
             db.withTransaction {
                 val cid = p.groupId?.let { conversations.byGroup(it)?.id } ?: guessConversation(p.sender)
                 val event = GroupEvent.newBuilder().setType(GroupEvent.Type.UNDECRYPTABLE).setActor(bs(p.sender)).build()
@@ -110,6 +117,13 @@ class GroupReceiver @Inject constructor(
                 groups.deletePendingEnvelope(p.recordKey)
             }
         }
+    }
+
+    /** Undecrypted entries keep the signed record: its expires_ms (0 = never) is the sender's envelope expiry. */
+    private fun expired(p: PendingGroupEnvelopeEntity): Boolean {
+        if (p.decrypted) return false
+        val expires = runCatching { RecordBody.parseFrom(Record.parseFrom(p.record).body).expiresMs }.getOrNull() ?: return false
+        return expires in 1..clock.now()
     }
 
     /** Best guess for a message we never could decrypt: the only group (in our state) with that sender, else the direct chat. */
@@ -164,9 +178,18 @@ class GroupReceiver @Inject constructor(
 
     /**
      * Shows a decrypted group message, or parks it (decrypted) until our state makes the sender a member.
-     * Dropped when it is not a group text, or when we are no longer a member.
+     * Dropped when it is not a group text, or when we are no longer a member. A live location update (D140) is applied
+     * only if its author is a current member (never parked, never shown); the author's stop counts also after they left
+     * or were removed, else an open-ended share would stay live (the applier still checks author and group).
      */
     private suspend fun place(sender: ByteArray, recordKey: ByteArray, content: Content, envelopeSentMs: Long, receivedMs: Long) {
+        if (content.bodyCase == Content.BodyCase.LOCATION_UPDATE) {
+            val u = content.locationUpdate
+            if (!u.hasGroup()) return
+            val ugid = u.group.groupId.toByteArray()
+            if (u.stopped || (groups.get(ugid)?.iAmMember == true && groups.isMember(ugid, sender) > 0)) live?.apply(sender, ugid, u)
+            return
+        }
         if (content.bodyCase != Content.BodyCase.DATA || !content.data.hasGroup()) return
         val d = content.data
         val gid = d.group.groupId.toByteArray()
@@ -185,11 +208,16 @@ class GroupReceiver @Inject constructor(
             cidOut = cid
             val sent = if (content.sentMs > 0) content.sentMs else clock.now()
             val photo = IncomingAttachments.photoOrNull(d)
+            val loc = if (photo == null) LiveLocationApplier.locationOf(d) else null
             val id = messages.insert(MessageEntity(messageId = d.messageId.toByteArray(), conversationId = cid, senderId = sender,
-                outgoing = false, sentMs = sent, receivedMs = clock.now(), body = d.text, status = MessageStatus.DELIVERED,
-                kind = if (photo != null) MessageKind.PHOTO else MessageKind.TEXT))
+                outgoing = false, sentMs = sent, receivedMs = clock.now(),
+                body = loc?.let { LocationCodec.fallbackText(it.latE7, it.lonE7) } ?: d.text, status = MessageStatus.DELIVERED,
+                kind = when { photo != null -> MessageKind.PHOTO; loc != null -> MessageKind.LOCATION; else -> MessageKind.TEXT },
+                systemData = loc?.toByteArray()))
             if (id != -1L) {
                 if (photo != null) photos.store(id, photo)
+                // a parked start keeps its first receive time: the share cannot outlive what the sender asked for
+                if (loc != null) live?.onStart(cid, sender, d.messageId.toByteArray(), loc, sent, receivedMs)
                 conversations.incrementUnread(cid); conversations.touch(cid, sent)
             }
             id != -1L

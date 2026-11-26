@@ -99,4 +99,24 @@ class ChatListViewModelTest {
         assertNull(rows[0].status) // a call line shows no delivery ticks
         assertNull(rows[1].callOutcome)
     }
+
+    /** M11 (D140): never the coordinate fallback body; pin vs live from the stored Location. */
+    @Test fun locationRowsShowNoCoordinates() {
+        val now = System.currentTimeMillis()
+        val body = "📍 Местоположение: 55.75580, 37.61730\ngeo:55.75580,37.61730"
+        fun loc(period: Int) = app.ottermsg.proto.v1.Location.newBuilder().setLatE7(557_558_000).setLonE7(376_173_000)
+            .setLivePeriodS(period).build().toByteArray()
+        val rows = chatRows(listOf(
+            ConversationSummary(1, "Мама", ByteArray(16), 0, now, body, MessageStatus.DELIVERED, false, MessageKind.LOCATION,
+                lastSystemData = loc(0)),
+            ConversationSummary(2, "Семья", ByteArray(16), 0, now, body, MessageStatus.DELIVERED, false, MessageKind.LOCATION,
+                groupId = ByteArray(16), lastSenderId = ByteArray(16) { 2 }, lastSystemData = loc(900)),
+            ConversationSummary(3, "Папа", ByteArray(16), 0, now, body, MessageStatus.SENT, true, MessageKind.LOCATION,
+                lastSystemData = byteArrayOf(-1, -1)), // unreadable: still a pin, still no coordinates
+        ), now, ZoneId.of("UTC"), Locale.ROOT, Names(mapOf("02".repeat(16) to "Папа")))
+        assertEquals(listOf(LocationPreview.PIN, LocationPreview.LIVE, LocationPreview.PIN), rows.map { it.location })
+        for (r in rows) assertNull(r.preview)
+        assertEquals("Папа", rows[1].authorName)
+        assertEquals(MessageStatus.SENT, rows[2].status)
+    }
 }

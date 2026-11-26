@@ -51,7 +51,17 @@ data class ChatRow(
     val news: Boolean = false,
     /** Last item is a call line (D80): CallOutcome.code and duration; the preview is its text. */
     val callOutcome: Int? = null, val callDurationS: Long = 0,
+    /** Last message is a location (D140): «📍 Местоположение» / «📍 Трансляция местоположения», never its coordinates. */
+    val location: LocationPreview? = null,
 )
+
+enum class LocationPreview { PIN, LIVE }
+
+/** Pin or live start from the stored Location; unreadable bytes count as a pin. */
+internal fun locationPreview(systemData: ByteArray?): LocationPreview {
+    val live = systemData?.let { runCatching { app.ottermsg.proto.v1.Location.parseFrom(it).livePeriodS != 0 }.getOrNull() } == true
+    return if (live) LocationPreview.LIVE else LocationPreview.PIN
+}
 
 /** Display names by user id (hex), for group previews and events. */
 class Names(private val byId: Map<String, String>) {
@@ -70,10 +80,12 @@ fun chatRows(list: List<ConversationSummary>, nowMs: Long, zone: ZoneId, locale:
     return list.map { s ->
         val t = Instant.ofEpochMilli(s.lastActivityMs).atZone(zone)
         val call = s.lastKind == MessageKind.CALL
+        val location = s.lastKind == MessageKind.LOCATION
         ChatRow(
             id = s.id, title = s.title, seed = s.seed,
             preview = if (s.lastKind == MessageKind.SYSTEM_UNDECRYPTABLE || s.lastKind == MessageKind.SYSTEM_GROUP ||
-                s.lastKind == MessageKind.SYSTEM_RESET || s.lastKind == MessageKind.SYSTEM_KEY_CHANGED) "" else if (s.lastKind == MessageKind.NEWS)
+                s.lastKind == MessageKind.SYSTEM_RESET || s.lastKind == MessageKind.SYSTEM_KEY_CHANGED) "" else if (location) null
+                else if (s.lastKind == MessageKind.NEWS)
                 NewsText.of(s.lastSystemData, locale.language) ?: s.lastBody else s.lastBody,
             previewIsSystem = s.lastKind == MessageKind.SYSTEM_UNDECRYPTABLE,
             outgoing = s.lastOutgoing == true,
@@ -81,7 +93,8 @@ fun chatRows(list: List<ConversationSummary>, nowMs: Long, zone: ZoneId, locale:
             time = if (t.toLocalDate() == today) hm.format(t) else dm.format(t),
             unread = s.unread,
             isGroup = s.groupId != null, family = s.family,
-            authorName = if (s.groupId != null && s.lastOutgoing == false && (s.lastKind == MessageKind.TEXT || s.lastKind == MessageKind.PHOTO))
+            authorName = if (s.groupId != null && s.lastOutgoing == false && (s.lastKind == MessageKind.TEXT || s.lastKind == MessageKind.PHOTO ||
+                    location))
                 s.lastSenderId?.let(names::of) else null,
             event = if (s.lastKind == MessageKind.SYSTEM_GROUP) parseGroupEvent(s.lastSystemData) else null,
             photo = s.lastKind == MessageKind.PHOTO,
@@ -91,6 +104,7 @@ fun chatRows(list: List<ConversationSummary>, nowMs: Long, zone: ZoneId, locale:
                 else if (s.groupId != null) s.lastSenderId?.let(names::of) ?: s.title else s.title,
             news = s.type == ConversationType.NEWS,
             callOutcome = if (call) s.lastCallOutcome ?: 0 else null, callDurationS = if (call) s.lastCallDurationS ?: 0 else 0,
+            location = if (location) locationPreview(s.lastSystemData) else null,
         )
     }
 }

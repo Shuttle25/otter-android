@@ -88,6 +88,8 @@ fun ChatListRoute(myName: String, mySeed: ByteArray, onOpen: (Long) -> Unit, onN
 internal fun ChatRowItem(row: ChatRow, me: ByteArray, names: Names, onClick: () -> Unit) {
     val title = if (row.news) stringResource(R.string.news_title) else row.title
     val body = when {
+        row.location == LocationPreview.LIVE -> stringResource(R.string.chats_preview_live_location)
+        row.location == LocationPreview.PIN -> stringResource(R.string.chats_preview_location)
         !row.photo -> row.preview
         row.preview.isNullOrBlank() -> stringResource(R.string.chats_preview_photo)
         else -> stringResource(R.string.chats_preview_photo_caption, row.preview)

@@ -1,7 +1,11 @@
 package app.ottermsg.core.data
 
 import app.ottermsg.core.data.messaging.Outbox
+import app.ottermsg.core.database.entity.MessageEntity
+import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.model.MessageStatus
+import app.ottermsg.proto.v1.Content
+import app.ottermsg.proto.v1.Location
 import app.ottermsg.proto.v1.Status
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -76,6 +80,34 @@ class OutboxTest {
         b.outbox.drainOnce(s)
         assertEquals(MessageStatus.SENT, b.db.messageDao().get(local)!!.status)
         assertTrue(!b.messages.retry(local)) // only FAILED messages can be retried
+    }
+
+    /** M11 (D140): a failed location message is re-sent with its original Location. */
+    @Test fun retryResendsLocation() = runBlocking {
+        val (cid, _) = setup()
+        // a public landmark (a city square)
+        val loc = Location.newBuilder().setLatE7(557_539_000).setLonE7(376_208_000).setAccuracyM(15).setLivePeriodS(900).build()
+        val mid = ByteArray(16) { 5 }
+        val local = b.db.messageDao().insert(MessageEntity(messageId = mid, conversationId = cid, senderId = b.me.userId, outgoing = true,
+            sentMs = 7, receivedMs = 7, body = "📍 fallback", status = MessageStatus.FAILED, kind = MessageKind.LOCATION, systemData = loc.toByteArray()))
+        assertTrue(b.messages.retry(local))
+        assertEquals(MessageStatus.PENDING, b.db.messageDao().get(local)!!.status)
+        val item = b.db.outboxDao().due(Long.MAX_VALUE).single()
+        assertTrue(item.urgent)
+        val data = Content.parseFrom(item.contentBytes).data
+        assertTrue(data.messageId.toByteArray().contentEquals(mid))
+        assertEquals("📍 fallback", data.text)
+        assertEquals(loc, data.location)
+    }
+
+    @Test fun retryOfUnreadableLocationFailsQuietly() = runBlocking {
+        val (cid, _) = setup()
+        val local = b.db.messageDao().insert(MessageEntity(messageId = ByteArray(16) { 6 }, conversationId = cid, senderId = b.me.userId,
+            outgoing = true, sentMs = 7, receivedMs = 7, body = "📍", status = MessageStatus.FAILED, kind = MessageKind.LOCATION,
+            systemData = byteArrayOf(0x0a, 0x7f, 0x01))) // truncated length-delimited field: not a Location
+        assertTrue(!b.messages.retry(local))
+        assertEquals(MessageStatus.FAILED, b.db.messageDao().get(local)!!.status)
+        assertTrue(b.db.outboxDao().due(Long.MAX_VALUE).isEmpty())
     }
 
     @Test fun backoffCapsAtFiveMinutes() = runBlocking {

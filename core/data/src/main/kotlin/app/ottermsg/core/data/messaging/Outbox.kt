@@ -106,17 +106,25 @@ class Outbox @Inject constructor(
      * here, ahead of the message), then encrypt once and persist the record, like 1:1.
      */
     private suspend fun processGroup(api: NodeApi, item: OutboxEntity, me: LocalAccount) {
-        val record = item.recordBytes?.let { Record.parseFrom(it) } ?: run {
-            val (dist, skdms) = groupSender.ensureShared(checkNotNull(item.groupId), me.userId)
+        if (item.expiresMs in 1..clock.now()) { outbox.delete(item.id); return } // a live location past its expiry (D140)
+        val groupId = checkNotNull(item.groupId)
+        val nobodyLeft: suspend () -> Unit = {
+            db.withTransaction {
+                item.messageLocalId?.let { messages.advanceStatusLocal(it, MessageStatus.SENT) }
+                outbox.delete(item.id)
+            }
+        }
+        val stored = item.recordBytes?.let { Record.parseFrom(it) }
+        val record = if (stored != null) {
+            // D104: a member revoked or removed after the record was built (e.g. sealed before we left) doesn't get it
+            val checked = groupSender.recheckRecord(stored, groupId, me) ?: run { nobodyLeft(); return }
+            if (checked !== stored) outbox.setRecord(item.id, checked.toByteArray())
+            checked
+        } else {
+            val (dist, skdms) = groupSender.ensureShared(groupId, me.userId)
             // A failing SKDM stays queued with its own backoff; that member parks the message until the key arrives.
             for (id in skdms) outbox.get(id)?.let { attempt(api, it, me) }
-            val rec = groupSender.buildRecord(item, me, dist) ?: run {
-                db.withTransaction { // nobody left to send to
-                    item.messageLocalId?.let { messages.advanceStatusLocal(it, MessageStatus.SENT) }
-                    outbox.delete(item.id)
-                }
-                return
-            }
+            val rec = groupSender.buildRecord(item, me, dist) ?: run { nobodyLeft(); return }
             rec.also { outbox.setRecord(item.id, it.toByteArray()) }
         }
         api.send(record)
@@ -156,6 +164,29 @@ class Outbox @Inject constructor(
         }
         api.send(record) // the same record every time: nodes deduplicate by author‖id
         afterSend(item)
+    }
+
+    /**
+     * Encrypts every not yet encrypted group item of [groupId] now, while we are still a member: called right before we
+     * leave, so what we queued before (the stop of our live shares, D140) still goes out afterwards. No network needed:
+     * SKDMs for members lacking our key are queued 1:1 as usual. False if the group can't be sent to (not a member).
+     */
+    suspend fun sealGroup(groupId: ByteArray): Boolean = mutex.withLock {
+        val me = accounts.require()
+        val items = outbox.unsealedGroupItems(groupId)
+        if (items.isEmpty()) return@withLock true
+        try {
+            val (dist, _) = groupSender.ensureShared(groupId, me.userId)
+            for (item in items) {
+                if (item.expiresMs in 1..clock.now()) continue
+                groupSender.buildRecord(item, me, dist)?.let { outbox.setRecord(item.id, it.toByteArray()) }
+            }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /** The account was disabled (verified): nothing will be sent again; unsent messages show as failed. */

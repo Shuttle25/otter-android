@@ -244,6 +244,8 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
     // ---- M9.5 visible set (D135/D137): the Go service's rules over [directoryRecords] ----
     /** directory.lookup answers come from here when set (hostile node tests). */
     @Volatile var lookupAnswer: ((String) -> List<Record>?)? = null
+    /** M11 (D141): tiles.get answers (z, x, y) → bytes; null = no such piece. Unset: no piece anywhere. */
+    @Volatile var tileAnswer: ((Int, Int, Int) -> ByteArray?)? = null
     /** Directory method names the sessions served, in order (see [recordCalls]). */
     val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
     /** Clears and returns the live list of directory calls. */
@@ -431,6 +433,8 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
             lookupAnswer?.let { return it(username) }
             return lookup(username)
         }
+
+        override suspend fun tile(z: Int, x: Int, y: Int): ByteArray? { check(); me(); return tileAnswer?.invoke(z, x, y) }
 
         override suspend fun uploadPrekeys(record: Record) { check(); synchronized(lock) {
             val b = verifyUser(record)

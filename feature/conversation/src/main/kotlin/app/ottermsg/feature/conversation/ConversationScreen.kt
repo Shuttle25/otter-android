@@ -80,6 +80,7 @@ import app.ottermsg.core.ui.R as UiR
 import androidx.compose.ui.unit.dp
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.theme.Dimens
+import app.ottermsg.feature.location.SharingStrip
 import kotlinx.coroutines.launch
 
 /** The «Обновить» state of news bubbles (D68): shown only for a versionCode above [installedCode]. */
@@ -94,6 +95,11 @@ class PhotoActions(
     val onDownload: (Long) -> Unit = {}, val onSave: (Long) -> Unit = {},
 )
 
+/** Location callbacks of the conversation screen (M11). */
+class LocationActions(
+    val onPick: () -> Unit = {}, val onOpen: (String) -> Unit = {}, val onStopSharing: () -> Unit = {},
+)
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ConversationRoute(
@@ -103,6 +109,10 @@ fun ConversationRoute(
     onCallStarted: () -> Unit = {},
     /** «Написать» on the card of a mentioned `@username`: open that direct conversation. */
     onOpenConversation: (Long) -> Unit = {},
+    /** 📎 → «Местоположение»: the picker of this chat (D143). */
+    onPickLocation: () -> Unit = {},
+    /** A tap on a location bubble: the live map focused on that message (hex message id). */
+    onOpenLocation: (String) -> Unit = {},
     vm: ConversationViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -192,7 +202,8 @@ fun ConversationRoute(
             onOpenGroupInfo = { if (ui.isGroup) onOpenGroupInfo(ui.groupIdHex) }, onMessageInfo = onMessageInfo,
             photoActions = actions, snackbar = snackbar,
             update = NewsUpdate(vm.installedCode, updateState, vm::startUpdate),
-            onCall = startCall, onCallBack = { if (ui.canCall) startCall() }, onUsername = vm::openUsername)
+            onCall = startCall, onCallBack = { if (ui.canCall) startCall() }, onUsername = vm::openUsername,
+            location = LocationActions(onPick = onPickLocation, onOpen = onOpenLocation, onStopSharing = { vm.stopSharing() }))
     }
     person?.let { p ->
         ModalBottomSheet(onDismissRequest = vm::dismissPerson) {
@@ -239,6 +250,7 @@ fun ConversationScreen(
     onCall: () -> Unit = {},
     /** A tap on an `@username` mention in a message. */
     onUsername: (String) -> Unit = {},
+    location: LocationActions = LocationActions(),
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -282,13 +294,16 @@ fun ConversationScreen(
         },
         bottomBar = {
             if (ui.canWrite) MessageComposer(text, sending, onText, onSend, Modifier.navigationBarsPadding().imePadding(),
-                onPickPhoto = photoActions.onPick, onTakePhoto = photoActions.onCamera)
+                onPickPhoto = photoActions.onPick, onTakePhoto = photoActions.onCamera, onPickLocation = location.onPick)
             else if (ui.peerRemoved) PeerRemovedNotice(Modifier.navigationBarsPadding())
             else if (ui.peerRekeying) ComposerNotice(R.string.conv_peer_rekeying, Modifier.navigationBarsPadding())
             else if (!ui.isNews) NotMemberNotice(Modifier.navigationBarsPadding())
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
+        // D142: while an own live share runs in this chat
+        if (ui.ownShares.isNotEmpty()) SharingStrip(onStop = location.onStopSharing, modifier = Modifier.fillMaxWidth())
+        Box(Modifier.fillMaxWidth().weight(1f)) {
             if (ui.loaded && ui.items.isEmpty()) {
                 OtterEmptyState(
                     title = stringResource(R.string.conv_empty_title), text = stringResource(R.string.conv_empty_text),
@@ -338,6 +353,7 @@ fun ConversationScreen(
                                 onTap = {
                                     when {
                                         failed -> menuFor = m
+                                        m.location?.known == true -> location.onOpen(m.location.id)
                                         photoReady -> photoActions.onOpen(m.localId)
                                         m.photo?.state == PhotoState.Remote || m.photo?.state == PhotoState.Failed -> photoActions.onDownload(m.localId)
                                     }
@@ -380,6 +396,7 @@ fun ConversationScreen(
                     }
                 }
             }
+        }
         }
     }
 

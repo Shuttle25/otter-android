@@ -114,4 +114,19 @@ class MigrationTest {
             }
         }
     }
+
+    @Test fun migrate10To11AddsLiveLocations() {
+        helper.createDatabase("m11.db", 10).use {
+            it.execSQL("INSERT INTO conversations(id, peer_user_id, title, last_activity_ms, unread, draft, type) VALUES (1, x'02', 'Anna', 1, 0, '', 0)")
+            it.execSQL("""INSERT INTO messages(local_id, message_id, conversation_id, sender_id, outgoing, sent_ms, received_ms, body, status, kind, read_receipt_sent, call_outcome, call_duration_s)
+                          VALUES (1, x'01', 1, x'02', 0, 5, 6, 'hi', 2, 0, 0, 0, 0)""")
+        }
+        helper.runMigrationsAndValidate("m11.db", 11, true).use { db ->
+            db.query("SELECT body FROM messages").use { c -> c.moveToFirst(); assertEquals("hi", c.getString(0)) }
+            db.query("SELECT message_id, live_until_ms, stopped FROM live_locations").use { c -> assertEquals(0, c.count) }
+            db.execSQL("""INSERT INTO live_locations(message_id, conversation_id, sender_id, outgoing, lat_e7, lon_e7, accuracy_m, heading_deg, speed_cms, fix_ms, live_until_ms, stopped, updated_ms)
+                          VALUES (x'01', 1, x'02', 0, 1, 2, 3, 0, 0, 4, 5, 0, 6)""")
+            db.query("SELECT COUNT(*) FROM live_locations WHERE conversation_id = 1").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+        }
+    }
 }

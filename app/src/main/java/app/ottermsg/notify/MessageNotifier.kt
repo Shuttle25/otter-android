@@ -50,7 +50,8 @@ class MessageNotifier @Inject constructor(
         val names = unread.map { it.senderId }.distinctBy { it.toHexKey() }
             .associate { id -> id.toHexKey() to (db.contactDao().get(id)?.displayName ?: conv.title) }
         val group = conv.type == ConversationType.GROUP
-        val content = NotificationContent.build(conv.title, group, unread, names, context.getString(R.string.notif_photo))
+        val content = NotificationContent.build(conv.title, group, unread, names, context.getString(R.string.notif_photo),
+            locationLabel = context.getString(R.string.notif_location), liveLabel = context.getString(R.string.notif_live_location))
         if (content.lines.isEmpty()) return
         post(conversationId, content)
     }

@@ -19,6 +19,14 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- M11 live location (D142): foreground positions only while a share is on; never background location. The
+         service's shortService type only satisfies a start Android refused for location, then it stops at once -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- MapLibre (D144) declares Wi-Fi state but never reads it; its map pieces come only from our node (TileBridge) -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
+    <uses-feature android:name="android.hardware.wifi" tools:node="remove" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- «Не ограничивать Otter» (D123): opens Android's own dialog; nothing keeps the phone awake (Firebase wakes it) -->
@@ -48,6 +56,9 @@
         <service android:name=".calls.CallService" android:exported="false"
             android:foregroundServiceType="phoneCall|microphone|camera" />
         <receiver android:name=".calls.CallActionReceiver" android:exported="false" />
+        <service android:name=".location.LiveLocationService" android:exported="false"
+            android:foregroundServiceType="location|shortService" />
+        <receiver android:name=".location.StopShareReceiver" android:exported="false" />
         <provider android:name=".update.ApkFileProvider" android:authorities="${applicationId}.files"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />

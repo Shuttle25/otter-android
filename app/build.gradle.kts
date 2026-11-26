@@ -34,9 +34,9 @@ android {
     defaultConfig {
         applicationId = "app.ottermsg"
         minSdk = 26; targetSdk = 36
-        versionCode = 16; versionName = "0.12.0"
+        versionCode = 17; versionName = "0.13.0"
         buildConfigField("String", "GIT_HASH", "\"${gitHash.get()}\"")
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // phones (D80); x86_64 only for emulator builds
+        ndk { abiFilters += "arm64-v8a" } // 64-bit phones only (D145); x86_64 only for emulator builds
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -106,7 +106,7 @@ val coreDataReleaseTestJar = coreDataTestJar("Release")
 dependencies {
     implementation(project(":core:ui")); implementation(project(":core:database")); implementation(project(":core:crypto"))
     implementation(project(":core:data"))
-    implementation(project(":feature:onboarding")); implementation(project(":feature:chats")); implementation(project(":feature:conversation")); implementation(project(":feature:groups")); implementation(project(":feature:settings")); implementation(project(":feature:calls"))
+    implementation(project(":feature:onboarding")); implementation(project(":feature:chats")); implementation(project(":feature:conversation")); implementation(project(":feature:groups")); implementation(project(":feature:settings")); implementation(project(":feature:calls")); implementation(project(":feature:location"))
     implementation(libs.libsignal.android)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.core.ktx); implementation(libs.androidx.activity.compose)
@@ -118,6 +118,7 @@ dependencies {
     implementation(libs.room.runtime) // MessageNotifier reads OtterDatabase (a RoomDatabase)
     implementation(libs.hilt.android); ksp(libs.hilt.compiler)
     implementation(platform(libs.firebase.bom)); implementation(libs.firebase.messaging); implementation(libs.play.services.base)
+    implementation(libs.play.services.location)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.hilt.work); ksp(libs.androidx.hilt.compiler)
     testImplementation(libs.junit); testImplementation(libs.robolectric); testImplementation(libs.androidx.test.core)

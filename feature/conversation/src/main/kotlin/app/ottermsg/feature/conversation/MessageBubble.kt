@@ -41,6 +41,8 @@ import app.ottermsg.core.ui.components.deliveryStatusLabel
 import app.ottermsg.core.ui.theme.Dimens
 import app.ottermsg.core.ui.theme.PHOTO_SCRIM_ALPHA
 import app.ottermsg.core.ui.theme.OtterTheme
+import app.ottermsg.feature.location.LocationBubble
+import app.ottermsg.feature.location.locationDescription
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -90,7 +92,9 @@ fun MessageBubble(
         PhotoState.Downloading -> stringResource(R.string.conv_photo_loading)
         else -> stringResource(R.string.conv_photo_label)
     }
-    val description = listOfNotNull(author.ifEmpty { null }, photoLabel, text.ifEmpty { null }, time, statusLabel, failedHint).joinToString(", ")
+    val locationLabel = m.location?.let { locationDescription(it) }
+    val description = listOfNotNull(author.ifEmpty { null }, photoLabel, locationLabel, text.ifEmpty { null }, time, statusLabel, failedHint)
+        .joinToString(", ")
     val large = LocalDensity.current.fontScale >= 1.3f
     val showAuthor = m.inGroup && firstInGroup && !m.system
     // `@username` mentions are links (M9.5); system lines stay plain text
@@ -116,10 +120,18 @@ fun MessageBubble(
                         },
                 ) {
                     val photo = m.photo
-                    if (photo != null) Column {
+                    val location = m.location
+                    val metaColor = if (m.outgoing) onContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    // D140: a location is its map picture, coordinates and live line — never the fallback text
+                    if (location != null) LocationBubble(m.localId, location, maxW, onContainer, metaColor,
+                        meta = { mod -> MessageMeta(time, status, color = metaColor, modifier = mod) },
+                        header = {
+                            if (showAuthor) Text(m.authorName, style = AuthorStyle, color = onContainer,
+                                modifier = Modifier.padding(start = Dimens.s12, end = Dimens.s12, top = Dimens.s8))
+                        })
+                    else if (photo != null) Column {
                         if (showAuthor) Text(m.authorName, style = AuthorStyle, color = onContainer,
                             modifier = Modifier.padding(start = Dimens.s12, end = Dimens.s12, top = Dimens.s8))
-                        val metaColor = if (m.outgoing) onContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         PhotoContent(m.localId, photo, maxW - PHOTO_INSET * 2, onDownload = onPhotoDownload,
                             modifierInset = PHOTO_INSET, overlay = {
                                 if (text.isEmpty()) Box(Modifier.fillMaxSize().padding(Dimens.s8), contentAlignment = Alignment.BottomEnd) {

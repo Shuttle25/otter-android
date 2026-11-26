@@ -84,15 +84,20 @@ class TestGraph(
     val photos = MediaRepository(db, photoLoader, gallery, media, files)
     val applier = GroupApplier(db, accounts, directory, clock)
     val resets = app.ottermsg.core.data.messaging.SessionResets(db, signal, outbox, clock)
-    val groupReceiver = GroupReceiver(db, accounts, signal, applier, outbox, clock, incomingPhotos, resets, alerts)
-    val receiver = MailboxReceiver(db, accounts, signal, directory, outbox, clock, groupReceiver, incomingPhotos, resets, alerts, calls)
+    val live = app.ottermsg.core.data.location.LiveLocationApplier(db, clock)
+    val groupReceiver = GroupReceiver(db, accounts, signal, applier, outbox, clock, incomingPhotos, resets, alerts, live)
+    val receiver = MailboxReceiver(db, accounts, signal, directory, outbox, clock, groupReceiver, incomingPhotos, resets, alerts, calls, live)
     val guard = app.ottermsg.core.data.backup.InstallGuard(db, accounts, settings, signal, resets, clock, directory)
     val backups = app.ottermsg.core.data.backup.BackupManager(ApplicationProvider.getApplicationContext(), db, accounts, settings,
         SeedVault(XorWrapper), { app.ottermsg.core.data.invite.OnlineApi { session } }, clock)
         .apply { derive = { pw, salt, _ -> app.ottermsg.core.crypto.BackupKeys.derive(pw, salt, mKib = 1024, t = 1, p = 1) } }
-    val groups = GroupRepository(db, accounts, applier, outbox, clock)
-    val groupRevocations = app.ottermsg.core.data.group.GroupRevocations(db, accounts, groups, applier, settings, clock)
     val messages = MessageRepository(db, accounts, outbox, clock, files, PhotoPrep(), media, alerts)
+    /** Counts SendTrigger.now() calls (the app wakes WakeScheduler there). */
+    val sendTriggers = java.util.concurrent.atomic.AtomicInteger()
+    val location = app.ottermsg.core.data.location.LocationSender(db, outbox, messages, accounts, clock,
+        app.ottermsg.core.data.location.SendTrigger { sendTriggers.incrementAndGet() })
+    val groups = GroupRepository(db, accounts, applier, outbox, clock, location)
+    val groupRevocations = app.ottermsg.core.data.group.GroupRevocations(db, accounts, groups, applier, settings, clock)
     val prekeys = PrekeyRefill(accounts, settings, signal, clock, db.manifestDao())
     @Volatile var session: FakeNode.Session? = null
     private var sessionScope: CoroutineScope? = null

@@ -23,6 +23,7 @@ import app.ottermsg.core.database.entity.ContactEntity
 import app.ottermsg.core.database.entity.ConversationEntity
 import app.ottermsg.core.database.entity.GroupEntity
 import app.ottermsg.core.database.entity.GroupMemberEntity
+import app.ottermsg.core.database.entity.LiveLocationEntity
 import app.ottermsg.core.database.entity.MessageEntity
 import app.ottermsg.core.database.entity.MessageRecipientEntity
 import app.ottermsg.core.database.entity.OutboxEntity
@@ -32,7 +33,9 @@ import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.proto.v1.Content
 import app.ottermsg.proto.v1.DataMessage
 import app.ottermsg.proto.v1.GroupContext
+import app.ottermsg.proto.v1.Location
 import app.ottermsg.proto.v1.ReceiptMessage
+import com.google.protobuf.InvalidProtocolBufferException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -72,6 +75,8 @@ interface ConversationStore {
     /** Message info (D23): the frozen recipients of an outgoing group message with their receipt times. */
     fun observeRecipients(localId: Long): Flow<List<RecipientStatus>> = flowOf(emptyList())
     fun observeMessage(localId: Long): Flow<MessageEntity?> = flowOf(null)
+    /** Live location shares of the conversation (D140), ended ones too: bubbles' live lines and the sharing strip. */
+    fun observeLiveLocations(conversationId: Long): Flow<List<LiveLocationEntity>> = flowOf(emptyList())
 }
 
 class GroupView(val group: GroupEntity, val members: List<GroupMemberEntity>)
@@ -107,6 +112,7 @@ class MessageRepository @Inject constructor(
     override suspend fun myId(): ByteArray = accounts.require().userId
     override fun observeRecipients(localId: Long): Flow<List<RecipientStatus>> = db.messageRecipientDao().observeRecipients(localId)
     override fun observeMessage(localId: Long): Flow<MessageEntity?> = messages.observeOne(localId)
+    override fun observeLiveLocations(conversationId: Long): Flow<List<LiveLocationEntity>> = db.liveLocationDao().observeAll(conversationId)
 
     /** True when a direct conversation with [userId] exists (the person card says «Открыть чат»). */
     suspend fun hasConversationWith(userId: ByteArray): Boolean = conversations.byPeer(userId) != null
@@ -121,6 +127,17 @@ class MessageRepository @Inject constructor(
     override suspend fun sendText(conversationId: Long, text: String): Long? {
         val body = text.trim()
         if (body.isEmpty()) return null
+        return queueData(conversationId, body)?.first
+    }
+
+    /**
+     * The one path for an outgoing DataMessage without a blob (text, location pin or live start, D140): stores the message
+     * ([kind], [systemData]) and its urgent outbox item atomically, with [inTx] run in the same transaction; [clearDraft] only for a sent text. Groups freeze
+     * the recipient set (D23). Returns (local id, message_id), or null for a group we are no longer a member of.
+     */
+    internal suspend fun queueData(conversationId: Long, body: String, kind: Int = MessageKind.TEXT, location: Location? = null,
+                                   systemData: ByteArray? = null, clearDraft: Boolean = true,
+                                   inTx: suspend (messageId: ByteArray, now: Long) -> Unit = { _, _ -> }): Pair<Long, ByteArray>? {
         val me = accounts.require()
         val now = clock.now()
         val messageId = ByteArray(16).also(rng::nextBytes)
@@ -133,22 +150,25 @@ class MessageRepository @Inject constructor(
                 db.groupDao().members(gid).map { it.userId }.filterNot { it.contentEquals(me.userId) }
             } else null
             val localId = messages.insert(MessageEntity(messageId = messageId, conversationId = conversationId, senderId = me.userId,
-                outgoing = true, sentMs = now, receivedMs = now, body = body, status = MessageStatus.PENDING))
+                outgoing = true, sentMs = now, receivedMs = now, body = body, status = MessageStatus.PENDING, kind = kind,
+                systemData = systemData))
+            val content = dataContent(messageId, body, now, gid, location = location).toByteArray()
             if (gid != null) {
                 // D23: the recipient set is frozen now (current members except me); one outbox item, one envelope.
                 db.messageRecipientDao().insertAll(recipients.orEmpty().map { MessageRecipientEntity(localId, it) })
                 db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid,
-                    contentBytes = dataContent(messageId, body, now, gid).toByteArray(), messageLocalId = localId, urgent = true, createdMs = now))
+                    contentBytes = content, messageLocalId = localId, urgent = true, createdMs = now))
             } else {
                 db.outboxDao().insert(OutboxEntity(recipientUserId = checkNotNull(conv.peerUserId),
-                    contentBytes = dataContent(messageId, body, now).toByteArray(), messageLocalId = localId, urgent = true, createdMs = now))
+                    contentBytes = content, messageLocalId = localId, urgent = true, createdMs = now))
             }
-            conversations.setDraft(conversationId, "")
+            inTx(messageId, now)
+            if (clearDraft) conversations.setDraft(conversationId, "") // a location send keeps the typed draft
             conversations.touch(conversationId, now)
             localId
         } ?: return null
         outbox.kick()
-        return localId
+        return localId to messageId
     }
 
     override suspend fun sendPhoto(conversationId: Long, source: File, caption: String): Long? {
@@ -227,7 +247,7 @@ class MessageRepository @Inject constructor(
         var upload = false
         val ok = db.withTransaction {
             val m = messages.get(localId) ?: return@withTransaction false
-            if (!m.outgoing || m.status != MessageStatus.FAILED || (m.kind != MessageKind.TEXT && m.kind != MessageKind.PHOTO)) return@withTransaction false
+            if (!m.outgoing || m.status != MessageStatus.FAILED || m.kind !in RETRYABLE) return@withTransaction false
             var att: AttachmentEntity? = null
             var held = false
             if (m.kind == MessageKind.PHOTO) {
@@ -241,16 +261,22 @@ class MessageRepository @Inject constructor(
                     upload = true
                 } else att = a
             }
+            // a location message re-sends its original Location (D140)
+            // (unreadable bytes, e.g. a damaged restored row, fail quietly instead of crashing «Повторить»)
+            val loc = if (m.kind == MessageKind.LOCATION) {
+                try { Location.parseFrom(m.systemData ?: return@withTransaction false) }
+                catch (_: InvalidProtocolBufferException) { return@withTransaction false }
+            } else null
             val conv = conversations.get(m.conversationId) ?: return@withTransaction false
             val gid = conv.groupId
             if (gid != null) {
                 if (db.groupDao().get(gid)?.iAmMember != true) return@withTransaction false
                 db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid,
-                    contentBytes = dataContent(m.messageId, m.body, m.sentMs, gid, att).toByteArray(), messageLocalId = localId,
+                    contentBytes = dataContent(m.messageId, m.body, m.sentMs, gid, att, loc).toByteArray(), messageLocalId = localId,
                     urgent = true, createdMs = now, held = held))
             } else {
                 db.outboxDao().insert(OutboxEntity(recipientUserId = checkNotNull(conv.peerUserId),
-                    contentBytes = dataContent(m.messageId, m.body, m.sentMs, null, att).toByteArray(), messageLocalId = localId,
+                    contentBytes = dataContent(m.messageId, m.body, m.sentMs, null, att, loc).toByteArray(), messageLocalId = localId,
                     urgent = true, createdMs = now, held = held))
             }
             messages.resetFailed(localId)
@@ -295,8 +321,12 @@ class MessageRepository @Inject constructor(
     }
 
     private fun dataContent(messageId: ByteArray, text: String, sentMs: Long, groupId: ByteArray? = null,
-                            attachment: AttachmentEntity? = null): Content =
+                            attachment: AttachmentEntity? = null, location: Location? = null): Content =
         Content.newBuilder().setData(DataMessage.newBuilder().setMessageId(bs(messageId)).setText(text)
             .apply { if (groupId != null) setGroup(GroupContext.newBuilder().setGroupId(bs(groupId))) }
-            .apply { if (attachment != null) addAttachments(BlobMetaBuilder.attachment(attachment)) }).setSentMs(sentMs).build()
+            .apply { if (attachment != null) addAttachments(BlobMetaBuilder.attachment(attachment)) }
+            .apply { if (location != null) setLocation(location) }).setSentMs(sentMs).build()
 }
+
+/** Kinds «Повторить» can re-send: what the user sent (D140 adds LOCATION). */
+private val RETRYABLE = setOf(MessageKind.TEXT, MessageKind.PHOTO, MessageKind.LOCATION)

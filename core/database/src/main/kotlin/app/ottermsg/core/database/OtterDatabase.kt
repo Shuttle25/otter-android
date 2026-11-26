@@ -8,6 +8,7 @@ import app.ottermsg.core.database.dao.AttachmentDao
 import app.ottermsg.core.database.dao.ContactDao
 import app.ottermsg.core.database.dao.EndpointStatDao
 import app.ottermsg.core.database.dao.GroupDao
+import app.ottermsg.core.database.dao.LiveLocationDao
 import app.ottermsg.core.database.dao.MessageRecipientDao
 import app.ottermsg.core.database.dao.ConversationDao
 import app.ottermsg.core.database.dao.ManifestDao
@@ -24,6 +25,7 @@ import app.ottermsg.core.database.entity.ConversationEntity
 import app.ottermsg.core.database.entity.EndpointStatEntity
 import app.ottermsg.core.database.entity.GroupEntity
 import app.ottermsg.core.database.entity.GroupMemberEntity
+import app.ottermsg.core.database.entity.LiveLocationEntity
 import app.ottermsg.core.database.entity.MessageRecipientEntity
 import app.ottermsg.core.database.entity.MyDistributionEntity
 import app.ottermsg.core.database.entity.PendingGroupEnvelopeEntity
@@ -44,12 +46,12 @@ import app.ottermsg.core.database.entity.SignalKvEntity
         MessageEntity::class, OutboxEntity::class, SeenEnvelopeEntity::class, SignalKvEntity::class, SettingEntity::class, EndpointStatEntity::class,
         GroupEntity::class, GroupMemberEntity::class, PendingGroupUpdateEntity::class, PendingGroupEnvelopeEntity::class,
         SenderKeySharedEntity::class, MyDistributionEntity::class, MessageRecipientEntity::class, AttachmentEntity::class,
-        NetLogEntity::class, RekeyEntity::class],
-    version = 10,
+        NetLogEntity::class, RekeyEntity::class, LiveLocationEntity::class],
+    version = 11,
     exportSchema = true,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9),
-        AutoMigration(from = 9, to = 10)],
+        AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11)],
 )
 abstract class OtterDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
@@ -67,4 +69,5 @@ abstract class OtterDatabase : RoomDatabase() {
     abstract fun attachmentDao(): AttachmentDao
     abstract fun netLogDao(): NetLogDao
     abstract fun rekeyDao(): RekeyDao
+    abstract fun liveLocationDao(): LiveLocationDao
 }

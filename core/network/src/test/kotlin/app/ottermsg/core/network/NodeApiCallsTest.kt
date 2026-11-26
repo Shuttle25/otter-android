@@ -5,11 +5,15 @@ import app.ottermsg.proto.v1.BlobChunk
 import app.ottermsg.proto.v1.PushStatus
 import app.ottermsg.proto.v1.PushStatusRequest
 import app.ottermsg.proto.v1.Status
+import app.ottermsg.proto.v1.TileRequest
+import app.ottermsg.proto.v1.TileResponse
 import app.ottermsg.proto.v1.TurnCredentials
 import com.google.protobuf.ByteString
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,6 +38,28 @@ class NodeApiCallsTest {
             bodies["push.status"])
     }
 
+    private suspend fun tileApi(scope: kotlinx.coroutines.CoroutineScope, answer: (TileRequest) -> app.ottermsg.proto.v1.Response) =
+        RemoteNodeApi(RpcClient(FakeTransport { r ->
+            if (r.method == "tiles.get") answer(TileRequest.parseFrom(r.body)) else err(Status.STATUS_INVALID, "unknown method \"${r.method}\"")
+        }.connect(cand("x")), scope))
+
+    @Test fun tileReturnsTheBytes() = runTest {
+        var asked: TileRequest? = null
+        val api = tileApi(backgroundScope) { asked = it; ok(TileResponse.newBuilder().setData(ByteString.copyFrom(byteArrayOf(1, 2, 3))).build().toByteString()) }
+        assertArrayEquals(byteArrayOf(1, 2, 3), api.tile(14, 9372, 5136))
+        assertEquals(TileRequest.newBuilder().setZ(14).setX(9372).setY(5136).build(), asked)
+    }
+
+    @Test fun tileStatusMapping() = runTest {
+        for (s in listOf(Status.STATUS_NOT_FOUND, Status.STATUS_UNAVAILABLE))
+            assertNull(tileApi(backgroundScope) { err(s, "no") }.tile(1, 0, 0))
+        for (s in listOf(Status.STATUS_QUOTA, Status.STATUS_RETRY_LATER))
+            assertTrue(runCatching { tileApi(backgroundScope) { err(s, "busy") }.tile(1, 0, 0) }.exceptionOrNull() is TileBusyException)
+        assertTrue(runCatching { tileApi(backgroundScope) { err(Status.STATUS_INVALID, "unknown method \"tiles.get\"") }.tile(1, 0, 0) }
+            .exceptionOrNull() is OldNodeException)
+        val other = runCatching { tileApi(backgroundScope) { err(Status.STATUS_INVALID, "bad tile") }.tile(1, 0, 0) }.exceptionOrNull()
+        assertTrue(other is RpcException && other.status == Status.STATUS_INVALID)
+    }
 
     private suspend fun apiAnswering(method: String, body: ByteString, scope: kotlinx.coroutines.CoroutineScope):
         Pair<RemoteNodeApi, FakeTransport.FakeConnection> {

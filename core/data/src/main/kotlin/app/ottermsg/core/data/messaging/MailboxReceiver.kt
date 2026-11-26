@@ -7,6 +7,8 @@ import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.bs
 import app.ottermsg.core.data.calls.CallInbox
 import app.ottermsg.core.data.directory.DirectorySync
+import app.ottermsg.core.data.location.LiveLocationApplier
+import app.ottermsg.core.data.location.LocationCodec
 import app.ottermsg.core.data.media.IncomingAttachments
 import app.ottermsg.core.data.media.IncomingPhotos
 import app.ottermsg.core.data.push.MessageAlerts
@@ -42,6 +44,7 @@ class MailboxReceiver @Inject constructor(
     private val groups: GroupReceiver, private val photos: IncomingPhotos, private val resets: SessionResets,
     private val alerts: MessageAlerts = MessageAlerts.NONE,
     private val calls: CallInbox = CallInbox.NONE,
+    private val live: LiveLocationApplier? = null,
 ) {
     private val seen = db.seenEnvelopeDao()
     private val contacts = db.contactDao()
@@ -107,6 +110,11 @@ class MailboxReceiver @Inject constructor(
                     calls.onCallMessage(sender.userId, sender.displayName, content.call, body.createdMs)
                     markSeen(key); acks += key; continue
                 }
+                // D140: a live update moves at most an existing share; never a chat, a message, a notification or a receipt
+                Content.BodyCase.LOCATION_UPDATE -> {
+                    if (!content.locationUpdate.hasGroup()) live?.apply(sender.userId, null, content.locationUpdate)
+                    markSeen(key); acks += key; continue
+                }
                 Content.BodyCase.RECEIPT -> if (calls.isCallReceipt(content.receipt)) {
                     calls.onCallReceipt(sender.userId, content.receipt); markSeen(key); acks += key; continue
                 }
@@ -154,11 +162,16 @@ class MailboxReceiver @Inject constructor(
                 val d = content.data
                 val sent = if (content.sentMs > 0) content.sentMs else clock.now()
                 val photo = IncomingAttachments.photoOrNull(d)
+                val loc = if (photo == null) LiveLocationApplier.locationOf(d) else null
+                val received = clock.now()
                 val id = messages.insert(MessageEntity(messageId = d.messageId.toByteArray(), conversationId = cid, senderId = sender.userId,
-                    outgoing = false, sentMs = sent, receivedMs = clock.now(), body = d.text, status = MessageStatus.DELIVERED,
-                    kind = if (photo != null) MessageKind.PHOTO else MessageKind.TEXT))
+                    outgoing = false, sentMs = sent, receivedMs = received,
+                    body = loc?.let { LocationCodec.fallbackText(it.latE7, it.lonE7) } ?: d.text, status = MessageStatus.DELIVERED,
+                    kind = when { photo != null -> MessageKind.PHOTO; loc != null -> MessageKind.LOCATION; else -> MessageKind.TEXT },
+                    systemData = loc?.toByteArray()))
                 if (id != -1L) {
                     if (photo != null) photos.store(id, photo)
+                    if (loc != null) live?.onStart(cid, sender.userId, d.messageId.toByteArray(), loc, sent, received)
                     conversations.incrementUnread(cid)
                     conversations.touch(cid, sent)
                     val receipt = Content.newBuilder().setReceipt(ReceiptMessage.newBuilder()

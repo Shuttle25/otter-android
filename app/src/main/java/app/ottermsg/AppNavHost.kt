@@ -24,6 +24,9 @@ import app.ottermsg.feature.groups.GroupInfoRoute
 import app.ottermsg.feature.groups.GroupInfoViewModel
 import app.ottermsg.feature.groups.NewGroupRoute
 import app.ottermsg.feature.onboarding.OnboardingRoute
+import app.ottermsg.feature.location.LiveMapRoute
+import app.ottermsg.feature.location.LocationPickerRoute
+import app.ottermsg.feature.location.LocationViewModel
 import app.ottermsg.feature.conversation.PhotoViewerRoute
 import app.ottermsg.feature.conversation.PhotoViewerViewModel
 import app.ottermsg.feature.settings.AppLockRoute
@@ -68,6 +71,11 @@ object Routes {
     const val MESSAGE_INFO = "messageInfo/{${MessageInfoViewModel.ARG_LOCAL_ID}}"
     fun messageInfo(localId: Long) = "messageInfo/$localId"
     fun addMembers(groupIdHex: String) = "addMembers/$groupIdHex"
+    const val LOCATION_PICK = "location/pick/{${LocationViewModel.ARG_CID}}"
+    const val LOCATION_MAP = "location/map/{${LocationViewModel.ARG_CID}}?${LocationViewModel.ARG_FOCUS}={${LocationViewModel.ARG_FOCUS}}"
+    fun locationPick(cid: Long) = "location/pick/$cid"
+    /** [focus] = hex message id of the tapped bubble (the map starts on it). */
+    fun locationMap(cid: Long, focus: String? = null) = "location/map/$cid" + (focus?.let { "?${LocationViewModel.ARG_FOCUS}=$it" } ?: "")
 }
 
 @Composable
@@ -113,9 +121,12 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
         composable(Routes.ADD_MEMBERS, arguments = listOf(navArgument(GroupInfoViewModel.ARG_GROUP) { type = NavType.StringType })) {
             AddMembersRoute(onBack = { nav.popBackStack() })
         }
-        composable(Routes.CONVERSATION, arguments = listOf(navArgument(ConversationViewModel.ARG_ID) { type = NavType.LongType })) {
+        composable(Routes.CONVERSATION, arguments = listOf(navArgument(ConversationViewModel.ARG_ID) { type = NavType.LongType })) { entry ->
             val context = LocalContext.current
+            val cid = entry.arguments?.getLong(ConversationViewModel.ARG_ID) ?: 0L
             ConversationRoute(onBack = { nav.popBackStack() }, onOpenGroupInfo = { nav.navigate(Routes.groupInfo(it)) },
+                onPickLocation = { nav.navigate(Routes.locationPick(cid)) },
+                onOpenLocation = { focus -> nav.navigate(Routes.locationMap(cid, focus)) },
                 onMessageInfo = { nav.navigate(Routes.messageInfo(it)) }, onOpenPhoto = { nav.navigate(Routes.photo(it)) },
                 onCallStarted = { context.startActivity(CallActivity.outgoing(context)) },
                 onOpenConversation = { id -> nav.navigate(Routes.conversation(id)) { popUpTo(Routes.CHATS) } })
@@ -144,6 +155,13 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
         composable(Routes.PHRASE) { RecoveryPhraseRoute(onBack = { nav.popBackStack() }) }
         composable(Routes.NETWORK) { NetworkStatusRoute(onBack = { nav.popBackStack() }, onNetLog = { nav.navigate(Routes.NETLOG) }) }
         composable(Routes.NETLOG) { NetLogRoute(onBack = { nav.popBackStack() }, versionText = AppVersion.current) }
+        composable(Routes.LOCATION_PICK, arguments = listOf(navArgument(LocationViewModel.ARG_CID) { type = NavType.LongType })) {
+            LocationPickerRoute(onBack = { nav.popBackStack() })
+        }
+        composable(Routes.LOCATION_MAP, arguments = listOf(navArgument(LocationViewModel.ARG_CID) { type = NavType.LongType },
+            navArgument(LocationViewModel.ARG_FOCUS) { type = NavType.StringType; nullable = true; defaultValue = null })) {
+            LiveMapRoute(onBack = { nav.popBackStack() })
+        }
         composable(Routes.PHOTO, arguments = listOf(navArgument(PhotoViewerViewModel.ARG_LOCAL_ID) { type = NavType.LongType })) {
             PhotoViewerRoute(onBack = { nav.popBackStack() })
         }

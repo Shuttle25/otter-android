@@ -35,7 +35,9 @@
     <string name="info_state_delivered">Доставлено, %1$s</string>
     <string name="info_state_read">Прочитано, %1$s</string>
     <string name="info_not_in_group">не в группе</string>
-    <string name="conv_pick_photo">Выбрать фото</string>
+    <string name="conv_attach">Прикрепить</string>
+    <string name="conv_attach_photo">Фото</string>
+    <string name="conv_attach_location">Местоположение</string>
     <string name="conv_take_photo">Сделать снимок</string>
     <string name="conv_photo_caption">Подпись</string>
     <string name="conv_photo_send">Отправить</string>
@@ -76,4 +78,5 @@
     <string name="conv_call_unavailable">Звонки недоступны: сервер не обновлён</string>
     <string name="conv_call_mic">Нужен доступ к микрофону</string>
     <string name="username_link_label">Открыть %1$s</string>
+    <string name="conv_info_location">📍 Местоположение</string>
 </resources>

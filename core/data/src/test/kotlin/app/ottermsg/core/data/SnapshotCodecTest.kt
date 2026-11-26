@@ -11,16 +11,19 @@ import app.ottermsg.core.database.entity.ConversationEntity
 import app.ottermsg.core.database.entity.ConversationType
 import app.ottermsg.core.database.entity.GroupEntity
 import app.ottermsg.core.database.entity.GroupMemberEntity
+import app.ottermsg.core.database.entity.LiveLocationEntity
 import app.ottermsg.core.database.entity.MessageEntity
 import app.ottermsg.core.database.entity.MessageRecipientEntity
 import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.model.MessageStatus
+import app.ottermsg.proto.v1.Location
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -95,5 +98,37 @@ class SnapshotCodecTest {
         assertEquals(convs.single { it.groupId != null }.id, msgs[4].conversationId)
         assertEquals(Settings.AUTO_MANUAL, settings.photoAutoDownload()); assertEquals(true, settings.photoSaveToGallery())
         assertEquals(4, settings.entryVersion())
+    }
+
+    /** M11 (D140): pins are backed up; a live start comes back as a plain pin and live_locations is never exported. */
+    @Test fun locationBackedUpAsPlainPin() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val db = a.db
+        val boris = id(2)
+        val direct = db.conversationDao().insert(ConversationEntity(peerUserId = boris, title = "Борис", lastActivityMs = 100))
+        // a public landmark (a city square)
+        val live = Location.newBuilder().setLatE7(557_539_000).setLonE7(376_208_000).setAccuracyM(15).setLivePeriodS(900).build()
+        val pin = live.toBuilder().setLivePeriodS(0).setAccuracyM(30).build()
+        db.messageDao().insert(MessageEntity(messageId = id(70), conversationId = direct, senderId = boris, outgoing = false, sentMs = 1, receivedMs = 2,
+            body = "📍 live", status = MessageStatus.DELIVERED, kind = MessageKind.LOCATION, systemData = live.toByteArray()))
+        db.messageDao().insert(MessageEntity(messageId = id(71), conversationId = direct, senderId = boris, outgoing = false, sentMs = 3, receivedMs = 4,
+            body = "📍 pin", status = MessageStatus.DELIVERED, kind = MessageKind.LOCATION, systemData = pin.toByteArray()))
+        db.liveLocationDao().upsert(LiveLocationEntity(messageId = id(70), conversationId = direct, senderId = boris, outgoing = false,
+            latE7 = 557_539_000, lonE7 = 376_208_000, accuracyM = 15, fixMs = 1, liveUntilMs = 900_001, updatedMs = 2))
+
+        val snap = SnapshotCodec.gunzip(SnapshotCodec.gzip(SnapshotCodec.export(db, a.me, a.settings, 999)).inputStream())
+        val exported = snap.messagesList.filter { it.kind == MessageKind.LOCATION }
+        assertEquals(2, exported.size)
+        exported.forEach { assertEquals(0, Location.parseFrom(it.systemData).livePeriodS) }
+
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()))
+        val msgs = fresh.messageDao().all()
+        assertEquals(listOf("📍 live", "📍 pin"), msgs.map { it.body })
+        assertTrue(msgs.all { it.kind == MessageKind.LOCATION })
+        val restored = Location.parseFrom(msgs[0].systemData)
+        assertEquals(0, restored.livePeriodS); assertEquals(557_539_000, restored.latE7); assertEquals(376_208_000, restored.lonE7)
+        assertEquals(pin, Location.parseFrom(msgs[1].systemData))
+        assertNull(fresh.liveLocationDao().get(id(70)))
+        assertTrue(fresh.liveLocationDao().ownActive().isEmpty())
     }
 }

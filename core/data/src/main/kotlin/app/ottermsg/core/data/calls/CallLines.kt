@@ -12,7 +12,7 @@ import javax.inject.Singleton
 
 /**
  * Local call lines in the 1:1 chat (D80). Never sent; never read-receipted (readReceiptSent = true, and
- * unreadReceiptsPending selects TEXT/PHOTO only); not notified (not in NotificationContent.SHOWN); not backed up.
+ * unreadReceiptsPending selects TEXT/PHOTO/LOCATION only); not notified (not in NotificationContent.SHOWN); not backed up.
  */
 @Singleton
 class CallLines @Inject constructor(private val db: OtterDatabase, private val clock: Clock) {

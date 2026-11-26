@@ -11,6 +11,9 @@ import app.ottermsg.core.data.calls.CallManager
 import app.ottermsg.core.data.calls.CallState
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.di.ApplicationScope
+import app.ottermsg.core.data.invite.OnlineApi
+import app.ottermsg.core.data.location.LiveShares
+import app.ottermsg.feature.location.MapInit
 import app.ottermsg.core.data.push.PushMonitor
 import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.settings.Settings
@@ -41,6 +44,8 @@ class OtterApp : Application(), Configuration.Provider {
     @Inject lateinit var calls: dagger.Lazy<CallManager>
     @Inject lateinit var appLock: AppLock
     @Inject lateinit var notifier: dagger.Lazy<MessageNotifier>
+    @Inject lateinit var liveShares: dagger.Lazy<LiveShares>
+    @Inject lateinit var online: dagger.Lazy<OnlineApi>
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -48,6 +53,8 @@ class OtterApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         Channels.create(this)
+        // Map pieces only from our node (D141, D144); MapLibre itself starts with the first map, not here.
+        MapInit.configure { online.get().current() }
         // App lock (D121): read its state at once (MainActivity shows nothing until then), lock on leaving the screen.
         appScope.launch {
             appLock.init()
@@ -63,6 +70,11 @@ class OtterApp : Application(), Configuration.Provider {
         appScope.launch(Dispatchers.Main) {
             accounts.account.filterNotNull().first()
             ProcessLifecycleOwner.get().lifecycle.addObserver(foregroundSync)
+        }
+        // A fresh process has no live-location service: own shares left on are stopped, never resumed (D142).
+        appScope.launch {
+            accounts.account.filterNotNull().first() // loaded below (or right after registration)
+            liveShares.get().stopOrphans()
         }
         appScope.launch {
             val available = PushAvailability.check(this@OtterApp)

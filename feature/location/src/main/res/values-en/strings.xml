@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="loc_title">Location</string>
+    <string name="loc_send_current">Send my current location</string>
+    <string name="loc_send_point">Send this place</string>
+    <string name="loc_live">Share live location</string>
+    <string name="loc_live_15m">15 minutes</string>
+    <string name="loc_live_30m">30 minutes</string>
+    <string name="loc_live_1h">1 hour</string>
+    <string name="loc_live_8h">8 hours</string>
+    <string name="loc_live_until_stop">Until I stop</string>
+    <string name="loc_stop">Stop</string>
+    <string name="loc_open_maps">Open in maps</string>
+    <string name="loc_no_updates">No updates since %1$s</string>
+    <string name="loc_permission">Allow location access to send it</string>
+    <string name="loc_accuracy">±%1$d m</string>
+    <string name="loc_allow">Allow</string>
+    <string name="loc_locating">Finding your location…</string>
+    <string name="loc_live_refused">Android did not allow sharing your location. Try again.</string>
+    <string name="loc_you">You</string>
+    <string name="loc_pin">Point on the map</string>
+    <string name="loc_no_maps_app">No maps app</string>
+    <string name="loc_open_settings">Open settings</string>
+    <string name="loc_no_fix">Couldn’t find your location — turn on location</string>
+    <string name="loc_retry">Try again</string>
+    <string name="loc_member">Member</string>
+    <string name="loc_live_title">Live location</string>
+    <string name="loc_live_updated">Updated %1$s ago</string>
+    <string name="loc_live_updated_now">Updated just now</string>
+    <string name="loc_live_left">%1$s left</string>
+    <string name="loc_live_ended">Live location ended</string>
+    <string name="loc_minutes">%1$d min</string>
+    <string name="loc_hours">%1$d h</string>
+    <string name="loc_hours_minutes">%1$d h %2$d min</string>
+    <string name="loc_sharing">You are sharing your location</string>
+</resources>
