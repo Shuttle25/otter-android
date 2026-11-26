@@ -7,6 +7,9 @@
     <string name="chats_connecting">Connecting…</string>
     <string name="chats_you">You: %1$s</string>
     <string name="chats_undecryptable">Could not read the message</string>
+    <string name="chats_mute">Mute</string>
+    <string name="chats_unmute">Unmute</string>
+    <string name="chats_muted_label">muted</string>
     <string name="chats_unread">%1$d unread</string>
     <string name="newchat_title">New conversation</string>
     <string name="newchat_empty">No one in the family yet. Invite your relatives and they will appear here.</string>

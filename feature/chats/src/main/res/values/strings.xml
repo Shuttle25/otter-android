@@ -7,6 +7,9 @@
     <string name="chats_connecting">Подключаемся…</string>
     <string name="chats_you">Вы: %1$s</string>
     <string name="chats_undecryptable">Не удалось прочитать сообщение</string>
+    <string name="chats_mute">Без звука</string>
+    <string name="chats_unmute">Включить уведомления</string>
+    <string name="chats_muted_label">без звука</string>
     <string name="chats_unread">%1$d непрочитанных</string>
     <string name="newchat_title">Новая переписка</string>
     <string name="newchat_empty">В семье пока никого нет. Пригласите родных — они появятся здесь.</string>
