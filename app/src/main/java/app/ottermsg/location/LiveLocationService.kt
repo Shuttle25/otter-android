@@ -44,22 +44,31 @@ class LiveLocationService : Service() {
     private val loop by lazy { LiveShareLoop(shares, positions) }
     private var job: Job? = null
     private var lastStartId = 0
+    /** The last start got the location type; under the shortService fallback the loop never runs (3-min limit). */
+    private var locationForeground = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        if (!enterForeground()) {
+        locationForeground = enterForeground()
+        if (!locationForeground) {
             stopEverything() // foreground (if any) only with the permission-free shortService type, removed when done
             return START_NOT_STICKY
         }
         when {
             intent?.action == ACTION_STOP -> stopEverything()
-            job == null -> job = scope.launch { share() }
+            job == null -> job = scope.launch { share() } // only reached with the location type
             else -> loop.nudge() // a share started or stopped: re-check at once
         }
         return START_NOT_STICKY
     }
+
+    /** The shortService fallback ran out (Android 14): stop at once, never an ANR. */
+    @Deprecated("Android 15 calls the two-argument form")
+    override fun onTimeout(startId: Int) = stopEverything()
+
+    override fun onTimeout(startId: Int, fgsType: Int) = stopEverything()
 
     override fun onDestroy() {
         scope.cancel()
@@ -94,6 +103,7 @@ class LiveLocationService : Service() {
     }
 
     private fun stopEverything() {
+        loop.takeNudge() // earlier starts are answered by this stop; only a start after it may relaunch
         job?.cancel()
         job = scope.launch { shares.stopAll(); finish() }
     }
@@ -101,7 +111,8 @@ class LiveLocationService : Service() {
     /** Runs on the main thread with no suspension after the loop's last check, so no start can slip in between. */
     private fun finish() {
         job = null
-        if (loop.takeNudge()) { job = scope.launch { share() }; return } // a share started meanwhile: go on
+        // a share started meanwhile: go on, but only in the location foreground type
+        if (loop.takeNudge() && locationForeground) { job = scope.launch { share() }; return }
         // a start still on its way keeps the service: its onStartCommand enters the foreground again and relaunches
         if (stopSelfResult(lastStartId)) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     }
