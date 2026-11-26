@@ -36,6 +36,7 @@ import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.entity.LiveLocationEntity
 import app.ottermsg.feature.location.LiveShareStopper
 import app.ottermsg.feature.location.LocationMapping
+import app.ottermsg.feature.location.LocationUi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -132,7 +133,8 @@ fun conversationUi(
             call = if (it.kind == MessageKind.CALL) CallLineUi(it.callOutcome, it.callDurationS) else null,
             memberNote = if (it.kind == MessageKind.SYSTEM_MEMBER) it.systemData?.decodeToString() ?: "" else null,
             keyChangedName = if (it.kind == MessageKind.SYSTEM_KEY_CHANGED) (names[it.senderId.hex()] ?: title) else null,
-            location = if (location) it.messageId.hex().let { id -> LocationMapping.ui(it.systemData, id, liveById[id], now, zone) } else null)
+            location = if (location) it.messageId.hex().let { id ->
+                LocationMapping.ui(it.systemData, id, liveById[id], now, zone) ?: LocationUi.unreadable(id) } else null)
     }
     return ConversationUi(true, title, conv?.peerUserId ?: conv?.groupId ?: ByteArray(0), groupMessages(list, zone),
         msgs.lastOrNull { !it.outgoing && it.kind != MessageKind.SYSTEM_GROUP && it.kind != MessageKind.SYSTEM_RESET &&

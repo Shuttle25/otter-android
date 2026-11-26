@@ -353,7 +353,7 @@ fun ConversationScreen(
                                 onTap = {
                                     when {
                                         failed -> menuFor = m
-                                        m.location != null -> location.onOpen(m.location.id)
+                                        m.location?.known == true -> location.onOpen(m.location.id)
                                         photoReady -> photoActions.onOpen(m.localId)
                                         m.photo?.state == PhotoState.Remote || m.photo?.state == PhotoState.Failed -> photoActions.onDownload(m.localId)
                                     }

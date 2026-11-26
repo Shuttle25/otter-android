@@ -172,6 +172,22 @@ class LocationPickerTest {
         assertEquals(GeoPoint.e7(557_000_000, square.lonE7), opened)
     }
 
+    /** An ended (or running) share is focused on its last position, as the bubble shows it; a pin on its point. */
+    @Test fun focusUsesTheShareLastPosition() {
+        val id = ByteArray(16) { 7 }
+        val start = app.ottermsg.proto.v1.Location.newBuilder().setLatE7(square.latE7).setLonE7(square.lonE7).setAccuracyM(12)
+            .setLivePeriodS(900).build().toByteArray()
+        val m = app.ottermsg.core.database.entity.MessageEntity(localId = 1, messageId = id, conversationId = 1,
+            senderId = byteArrayOf(9), outgoing = false, sentMs = at1405, receivedMs = at1405, body = "", status = 0,
+            kind = app.ottermsg.core.database.model.MessageKind.LOCATION, systemData = start)
+        val row = share(false, at1405 + 600_000, at1405 + 900_000, 7, lat = 557_540_000).copy(messageId = id, stopped = true)
+        val hex = "07".repeat(16)
+        assertEquals(FocusUi(hex, GeoPoint.e7(557_540_000, square.lonE7), 20), LocationMapping.focus(m, row, 1))
+        assertEquals(FocusUi(hex, GeoPoint.e7(square.latE7, square.lonE7), 12), LocationMapping.focus(m, null, 1))
+        assertNull(LocationMapping.focus(m, row, 2)) // another conversation
+        assertNull(LocationMapping.focus(m.copy(kind = app.ottermsg.core.database.model.MessageKind.TEXT), row, 1))
+    }
+
     @Test fun geoUriForOtherMapApps() {
         assertEquals(Uri.parse("geo:55.755800,37.617300?q=55.755800,37.617300"), geoUri(GeoPoint.e7(square.latE7, square.lonE7)))
     }

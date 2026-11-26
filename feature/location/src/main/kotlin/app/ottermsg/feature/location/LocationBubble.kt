@@ -44,8 +44,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import app.ottermsg.core.database.entity.LiveLocationEntity
+import app.ottermsg.core.database.entity.MessageEntity
+import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.proto.v1.Location
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -70,8 +73,12 @@ data class LiveUi(val updatedAgoMin: Int = 0, val leftMin: Int? = null, val ende
  * What a location bubble shows: the point (for a live share its latest position), its accuracy and, for a live share,
  * its [live] line. [id] = the message id (hex): the live map focuses on it. Never the coordinate fallback body.
  */
-data class LocationUi(val latE7: Int, val lonE7: Int, val accuracyM: Int = 0, val live: LiveUi? = null, val id: String = "") {
+data class LocationUi(val latE7: Int, val lonE7: Int, val accuracyM: Int = 0, val live: LiveUi? = null, val id: String = "",
+                      /** False: the stored Location is unreadable — a small «📍 Местоположение» card, no coordinates, no map. */
+                      val known: Boolean = true) {
     val point: GeoPoint get() = GeoPoint.e7(latE7, lonE7)
+
+    companion object { fun unreadable(id: String) = LocationUi(0, 0, id = id, known = false) }
 }
 
 /** Pure mapping of a LOCATION message (Location in systemData) and its live row, if any. */
@@ -91,6 +98,16 @@ object LocationMapping {
             ended = ended,
             staleSince = if (stale) hhmm.format(Instant.ofEpochMilli(row.updatedMs).atZone(zone)) else null)
         return LocationUi(row.latE7, row.lonE7, row.accuracyM, live, idHex)
+    }
+
+    /**
+     * Where the live map starts for a tapped bubble: a LOCATION [m] of conversation [cid]; with a live row ([row]) its last
+     * position (ended or not), else the message's point. Null for anything else or unreadable bytes.
+     */
+    fun focus(m: MessageEntity, row: LiveLocationEntity?, cid: Long): FocusUi? {
+        if (m.conversationId != cid || m.kind != MessageKind.LOCATION) return null
+        val loc = ui(m.systemData, "", row, 0, ZoneId.systemDefault()) ?: return null
+        return FocusUi(m.messageId.joinToString("") { "%02x".format(it) }, loc.point, loc.accuracyM)
     }
 
     /** A share whose line can still change: the screen re-reads it every 30 s. */
@@ -118,7 +135,7 @@ fun liveLineText(l: LiveUi): String = when {
 
 /** «Местоположение» / «Трансляция местоположения, …» + coordinates (+ live line): what TalkBack reads for the bubble. */
 @Composable
-fun locationDescription(loc: LocationUi): String = listOfNotNull(
+fun locationDescription(loc: LocationUi): String = if (!loc.known) stringResource(R.string.loc_title) else listOfNotNull(
     stringResource(if (loc.live != null) R.string.loc_live_title else R.string.loc_title),
     coordinatesText(loc.point, loc.accuracyM), loc.live?.let { liveLineText(it) }).joinToString(", ")
 
@@ -126,6 +143,9 @@ fun locationDescription(loc: LocationUi): String = listOfNotNull(
 fun interface MapSnapshots {
     /** A [widthDp]×[heightDp] picture centred on [p] at [density] pixels per dp; null = offline, no pieces or failed. */
     suspend fun snapshot(ctx: Context, p: GeoPoint, widthDp: Int, heightDp: Int, density: Float): Bitmap?
+
+    /** False while offline: the bubble waits (no card) and asks for the picture once this turns true. */
+    fun online(): Boolean = true
 }
 
 val LocalMapSnapshots = staticCompositionLocalOf<MapSnapshots> { MapLibreSnapshots }
@@ -137,10 +157,11 @@ internal object SnapshotCache : LruCache<String, Bitmap>(16 shl 20) {
 
 /**
  * MapLibre's snapshotter (D144) on the same HTTP client as the map, so its pieces too come only through [TileBridge].
- * One picture at a time. Offline, a failure, or a picture for which the node had no piece at all → null (the card).
+ * One picture at a time. A failure, or a picture for which the node had no piece at all → null (the card).
  */
 object MapLibreSnapshots : MapSnapshots {
     private val one = Mutex()
+    override fun online(): Boolean = MapInit.online()
     private const val TIMEOUT_MS = 20_000L
 
     override suspend fun snapshot(ctx: Context, p: GeoPoint, widthDp: Int, heightDp: Int, density: Float): Bitmap? = one.withLock {
@@ -186,14 +207,20 @@ private sealed interface Picture {
 fun LocationBubble(key: Long, loc: LocationUi, maxWidth: Dp, contentColor: Color, secondaryColor: Color,
                    meta: @Composable (Modifier) -> Unit, header: @Composable () -> Unit = {}) {
     val width = min(PICTURE_W, maxWidth - PICTURE_INSET * 2)
+    if (!loc.known) return UnknownLocation(width + PICTURE_INSET * 2, contentColor, meta, header)
     val ctx = LocalContext.current
     val density = LocalDensity.current.density
     val snaps = LocalMapSnapshots.current
     val wDp = width.value.toInt(); val hDp = PICTURE_H.value.toInt()
     val cacheKey = "$key:${loc.latE7}:${loc.lonE7}:${wDp}x$hDp@$density"
-    var picture by remember(cacheKey) { mutableStateOf(SnapshotCache.get(cacheKey)?.let { Picture.Ready(it) } ?: Picture.Loading) }
+    // kept across positions: a live share's previous picture stays on screen while the new one is drawn
+    var picture by remember(key, wDp, density) {
+        mutableStateOf(SnapshotCache.get(cacheKey)?.let { Picture.Ready(it) } ?: Picture.Loading)
+    }
     LaunchedEffect(cacheKey) {
-        if (picture !is Picture.Loading) return@LaunchedEffect
+        SnapshotCache.get(cacheKey)?.let { picture = Picture.Ready(it); return@LaunchedEffect }
+        // offline (e.g. a cold start from a notification, before the node answers): wait, then draw — no card for that
+        while (!snaps.online()) delay(ONLINE_POLL_MS)
         val b = try { snaps.snapshot(ctx, loc.point, wDp, hDp, density) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { null }
         picture = if (b != null) { SnapshotCache.put(cacheKey, b); Picture.Ready(b) } else Picture.Card
@@ -230,6 +257,23 @@ fun LocationBubble(key: Long, loc: LocationUi, maxWidth: Dp, contentColor: Color
             // the card already says where: no second coordinates line under it
             if (picture !is Picture.Card) Text(coords, style = MaterialTheme.typography.bodySmall, color = secondaryColor)
             loc.live?.let { Text(liveLineText(it), style = MaterialTheme.typography.bodySmall, color = secondaryColor) }
+            meta(Modifier.align(Alignment.End))
+        }
+    }
+}
+
+private const val ONLINE_POLL_MS = 2_000L
+
+/** A LOCATION whose stored data cannot be read: «📍 Местоположение» and the time, nothing else. */
+@Composable
+private fun UnknownLocation(width: Dp, contentColor: Color, meta: @Composable (Modifier) -> Unit, header: @Composable () -> Unit) {
+    Column(Modifier.width(min(200.dp, width))) {
+        header()
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("location_unknown")) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Filled.LocationOn, contentDescription = null, tint = contentColor, modifier = Modifier.size(20.dp))
+                Text(stringResource(R.string.loc_title), style = MaterialTheme.typography.titleSmall, color = contentColor)
+            }
             meta(Modifier.align(Alignment.End))
         }
     }

@@ -10,7 +10,6 @@ import app.ottermsg.core.data.location.LocationSender
 import app.ottermsg.core.data.location.PositionSource
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.entity.LiveLocationEntity
-import app.ottermsg.core.database.model.MessageKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -97,13 +97,17 @@ class LocationViewModel @Inject constructor(
         .map { (now, list) -> list.map { LiveShareMapping.ui(it, name(it), now, ZoneId.systemDefault()) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** The tapped bubble's message (hex id in the route), if it is a location in this conversation. */
+    /**
+     * The tapped bubble's message (hex id in the route), if it is a location in this conversation. A live share (also
+     * one that ended, or ends while the map is open) is focused on its last position, as its bubble shows it.
+     */
     val focus: StateFlow<FocusUi?> = flow {
         val hex = state.get<String>(ARG_FOCUS)?.takeIf { it.length == 32 && it.all { c -> c in "0123456789abcdef" } }
-        val m = hex?.let { db.messageDao().byMessageId(it.chunked(2).map { b -> b.toInt(16).toByte() }.toByteArray()) }
-        val loc = m?.takeIf { it.conversationId == cid && it.kind == MessageKind.LOCATION }
-            ?.let { LocationMapping.ui(it.systemData, hex, null, 0, ZoneId.systemDefault()) }
-        emit(loc?.let { FocusUi(hex, it.point, it.accuracyM) })
+        val id = hex?.chunked(2)?.map { b -> b.toInt(16).toByte() }?.toByteArray()
+        emit(id?.let { db.messageDao().byMessageId(it) })
+    }.flatMapLatest { m ->
+        if (m == null) flowOf(null)
+        else db.liveLocationDao().observe(m.messageId).map { row -> LocationMapping.focus(m, row, cid) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Own shares get «Вы» on screen; a member's share their contact name. */

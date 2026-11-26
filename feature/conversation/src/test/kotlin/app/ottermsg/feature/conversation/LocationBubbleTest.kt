@@ -174,6 +174,67 @@ class LocationBubbleTest {
         assertEquals(1, calls)
     }
 
+    /** Offline (cold start from a notification): no card, the picture comes once online. */
+    @Test fun offlineWaitsAndDrawsOnceOnline() {
+        var online = false
+        val waiting = object : MapSnapshots {
+            override suspend fun snapshot(ctx: android.content.Context, p: app.ottermsg.feature.location.GeoPoint, widthDp: Int,
+                                          heightDp: Int, density: Float) = picture.snapshot(ctx, p, widthDp, heightDp, density)
+            override fun online() = online
+        }
+        compose.mainClock.autoAdvance = false
+        show(waiting) { LocationBubble(400, loc(), 300.dp, Color.Black, Color.DarkGray, meta = {}) }
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.onNodeWithTag("location_card").assertDoesNotExist()
+        compose.onNodeWithTag("location_picture").assertDoesNotExist()
+        compose.onNodeWithText("55.75580, 37.61730 · ±12 м").assertExists() // the coordinates are there meanwhile
+        online = true
+        compose.mainClock.advanceTimeBy(3_000)
+        compose.onNodeWithTag("location_picture").assertExists()
+        compose.onNodeWithTag("location_card").assertDoesNotExist()
+    }
+
+    /** A live share moved: the previous picture stays while the new one is drawn (no flash back to the placeholder). */
+    @Test fun previousPictureStaysWhileTheNewPositionLoads() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var calls = 0
+        val slow = MapSnapshots { c, p, w, h, d -> if (++calls > 1) gate.await(); picture.snapshot(c, p, w, h, d) }
+        var where by mutableStateOf(loc(LiveUi(updatedAgoMin = 1)))
+        show(slow) { LocationBubble(500, where, 300.dp, Color.Black, Color.DarkGray, meta = {}) }
+        compose.onNodeWithTag("location_picture").assertExists()
+        where = where.copy(latE7 = 557_600_000)
+        compose.waitForIdle()
+        assertEquals(2, calls)
+        compose.onNodeWithTag("location_picture").assertExists() // still the old one
+        compose.onNodeWithText("55.76000, 37.61730 · ±12 м").assertExists()
+        gate.complete(Unit)
+        compose.waitForIdle()
+        compose.onNodeWithTag("location_picture").assertExists()
+    }
+
+    /** Unreadable stored data: a small «📍 Местоположение» card, no coordinates, never the body. */
+    @Test fun unreadableLocationIsASmallCard() {
+        val msg = MessageEntity(localId = 6, messageId = ByteArray(16) { 3 }, conversationId = 7, senderId = ByteArray(16) { 2 },
+            outgoing = false, sentMs = now, receivedMs = now, body = fallback, status = MessageStatus.DELIVERED,
+            kind = MessageKind.LOCATION, systemData = byteArrayOf(-1, -1, -1))
+        val ui = conversationUi(ConversationEntity(7, ByteArray(16), "Мама", 0), listOf(msg), null, emptyList(), ByteArray(16), zone, now = now)
+        val m = (ui.items.last() as ConversationItem.Bubble).message
+        assertEquals("", m.text)
+        assertEquals(false, m.location?.known)
+        var tapped = 0
+        show { Column {
+            LocationBubble(600, m.location!!, 300.dp, Color.Black, Color.DarkGray, meta = {})
+            ConversationScreen(ConversationUi(loaded = true, title = "Мама", items = listOf(ConversationItem.Bubble(m, true, true))),
+                "", false, {}, {}, {}, {}, {}, location = LocationActions(onOpen = { tapped++ }))
+        } }
+        compose.onNodeWithTag("location_unknown").assertExists()
+        compose.onNodeWithText("Местоположение").assertExists()
+        compose.onNodeWithText("0.00000", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("geo:", substring = true).assertDoesNotExist()
+        compose.onNode(description("Местоположение, ")).performClick() // the bubble: «Местоположение, 15:30»
+        assertEquals(0, tapped) // nothing to show on a map
+    }
+
     @Test fun tapOpensTheMapOnThatMessage() {
         val opened = mutableListOf<String>()
         val m = sampleMessage(location = loc())
@@ -236,7 +297,8 @@ class LocationBubbleTest {
                     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
                         app.ottermsg.feature.location.SharingStrip(onStop = {}, modifier = Modifier.fillMaxWidth())
                         // the picture cache is per message: other ids for the card variants
-                        val shown = if (variant < 2) items.take(3) else listOf(items[0], items[3], items[4])
+                        val shown = if (variant < 2) items.take(3) else listOf(items[0], items[3], items[4],
+                            sampleMessage(6, location = LocationUi.unreadable("cc")))
                         shown.forEach { MessageBubble(it.copy(localId = 1000L + variant / 2 * 100 + it.localId), firstInGroup = true) }
                     }
                 }
