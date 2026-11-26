@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -53,6 +54,8 @@ data class ChatRow(
     val callOutcome: Int? = null, val callDurationS: Long = 0,
     /** Last message is a location (D140): «📍 Местоположение» / «📍 Трансляция местоположения», never its coordinates. */
     val location: LocationPreview? = null,
+    /** D146: muted on this phone: 🔕 after the title, grey unread badge. */
+    val muted: Boolean = false,
 )
 
 enum class LocationPreview { PIN, LIVE }
@@ -105,6 +108,7 @@ fun chatRows(list: List<ConversationSummary>, nowMs: Long, zone: ZoneId, locale:
             news = s.type == ConversationType.NEWS,
             callOutcome = if (call) s.lastCallOutcome ?: 0 else null, callDurationS = if (call) s.lastCallDurationS ?: 0 else 0,
             location = if (location) locationPreview(s.lastSystemData) else null,
+            muted = s.muted,
         )
     }
 }
@@ -128,7 +132,7 @@ fun chatListState(rows: List<ChatRow>?, directorySynced: Boolean, connection: Co
 
 @HiltViewModel
 class ChatListViewModel @Inject constructor(
-    messages: MessageRepository, sync: SyncEngine, directory: DirectorySync, contacts: ContactRepository,
+    private val messages: MessageRepository, sync: SyncEngine, directory: DirectorySync, contacts: ContactRepository,
 ) : ViewModel() {
     val connection: StateFlow<ConnectionState> = sync.connection
     // removed and re-keyed accounts too: their old group messages keep the author's name
@@ -139,4 +143,7 @@ class ChatListViewModel @Inject constructor(
     }.onStart { emit(null) }
     val state: StateFlow<ChatListState> = combine(rows, directory.synced, connection, ::chatListState)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatListState.Loading)
+
+    /** D146: long-press menu in the chat list. */
+    fun setMuted(id: Long, muted: Boolean) { viewModelScope.launch { messages.setMuted(id, muted) } }
 }

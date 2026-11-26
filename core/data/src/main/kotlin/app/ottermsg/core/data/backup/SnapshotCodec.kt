@@ -50,11 +50,12 @@ object SnapshotCodec {
         // The news chat is not backed up: a restored phone fetches news again with news.list (D67).
         db.conversationDao().all().filter { it.type != ConversationType.NEWS }.forEach { c ->
             val cb = BackupConversation.newBuilder().setId(c.id).setTitle(c.title).setLastActivityMs(c.lastActivityMs)
-                .setUnread(c.unread).setDraft(c.draft).setType(c.type)
+                .setUnread(c.unread).setDraft(c.draft).setType(c.type).setMuted(c.muted)
             c.peerUserId?.let { cb.setPeerUserId(bs(it)) }
             c.groupId?.let { cb.setGroupId(bs(it)) }
             b.addConversations(cb)
         }
+        b.setNewsMuted(db.conversationDao().news()?.muted == true) // the news chat itself is not backed up (D67)
         // News and call lines (D80) are not backed up.
         db.messageDao().all().filter { it.kind != MessageKind.NEWS && it.kind != MessageKind.CALL }.forEach { m ->
             val mb = BackupMessage.newBuilder().setMessageId(bs(m.messageId)).setConversationId(m.conversationId)
@@ -97,8 +98,9 @@ object SnapshotCodec {
             val peer = c.peerUserId.toByteArray().takeIf { it.isNotEmpty() }
             val group = c.groupId.toByteArray().takeIf { it.isNotEmpty() }
             val id = db.conversationDao().insert(ConversationEntity(peerUserId = peer, title = c.title, lastActivityMs = c.lastActivityMs,
-                unread = c.unread, draft = c.draft, groupId = group, type = c.type))
+                unread = c.unread, draft = c.draft, groupId = group, type = c.type, muted = c.muted))
             ids[c.id] = if (id > 0) id else (peer?.let { db.conversationDao().byPeer(it) } ?: group?.let { db.conversationDao().byGroup(it) })?.id ?: -1
+            if (c.muted) ids[c.id]?.takeIf { it > 0 }?.let { db.conversationDao().setMuted(it, true) } // an existing chat: insert was ignored
         }
         s.messagesList.forEach { m ->
             val cid = ids[m.conversationId]?.takeIf { it > 0 } ?: return@forEach
@@ -127,6 +129,7 @@ object SnapshotCodec {
                 g.prevState.toByteArray().takeIf { it.isNotEmpty() }, g.iAmMember, g.createdBy.toByteArray()))
             db.groupDao().replaceMembers(g.groupId.toByteArray(), g.membersList.map { GroupMemberEntity(g.groupId.toByteArray(), it.userId.toByteArray(), it.admin) })
         }
+        if (s.newsMuted) db.conversationDao().setMuted(db.conversationDao().getOrCreateNews(0), true) // 0: news sort by their own time
         settings.setPhotoAutoDownload(s.photoAutoDownload)
         settings.setPhotoSaveToGallery(s.photoSaveToGallery)
         settings.setEntryVersion(maxOf(settings.entryVersion(), s.entryVersion))

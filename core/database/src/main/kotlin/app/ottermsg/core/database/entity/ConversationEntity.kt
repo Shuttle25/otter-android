@@ -17,6 +17,8 @@ data class ConversationEntity(
     /** Group conversations only. */
     @ColumnInfo(name = "group_id") val groupId: ByteArray? = null,
     @ColumnInfo(defaultValue = "0") val type: Int = ConversationType.DIRECT,
+    /** Muted on this phone (D146): no message notifications; calls still ring. Never sent to a node. */
+    @ColumnInfo(defaultValue = "0") val muted: Boolean = false,
 )
 
 /** NEWS: the one «Новости Выдры» / "Otter News" chat (D64); title stays empty, the UI localizes it. */

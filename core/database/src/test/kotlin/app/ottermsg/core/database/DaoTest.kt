@@ -12,6 +12,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -60,5 +62,16 @@ class DaoTest {
         assertEquals(listOf("chat", "group", "kid", "open"), c.observeCatalog().first().map { it.username })
         assertEquals(6, c.observeAllKnown().first().size)
         assertEquals("kid", c.byUsername("kid")!!.username)
+    }
+
+    @Test fun muteIsStoredAndListed() = runTest {
+        val id = db.conversationDao().getOrCreateDirect(ByteArray(16) { 7 }, "Anna", 1)
+        assertFalse(db.conversationDao().get(id)!!.muted)
+        db.conversationDao().setMuted(id, true)
+        assertTrue(db.conversationDao().get(id)!!.muted)
+        assertTrue(db.conversationDao().observe(id).first()!!.muted)
+        assertTrue(db.conversationDao().observeSummaries().first().single { it.id == id }.muted)
+        db.conversationDao().setMuted(id, false)
+        assertFalse(db.conversationDao().get(id)!!.muted)
     }
 }

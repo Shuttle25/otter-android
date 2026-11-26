@@ -35,6 +35,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarResult
 import app.ottermsg.core.data.calls.CallNotice
@@ -166,6 +168,8 @@ fun ConversationRoute(
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.prepareCall()
         else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
+    val mutedText = stringResource(R.string.conv_muted_done); val unmutedText = stringResource(R.string.conv_unmuted_done)
+    LaunchedEffect(Unit) { vm.muteEvents.collect { snackbar.showSnackbar(if (it) mutedText else unmutedText) } }
     LaunchedEffect(Unit) { vm.callStarted.collect { onCallStarted() } }
     // `@username` mentions (M9.5): a hit opens the person card, anything else says why in a snackbar
     val person by vm.person.collectAsStateWithLifecycle()
@@ -203,7 +207,8 @@ fun ConversationRoute(
             photoActions = actions, snackbar = snackbar,
             update = NewsUpdate(vm.installedCode, updateState, vm::startUpdate),
             onCall = startCall, onCallBack = { if (ui.canCall) startCall() }, onUsername = vm::openUsername,
-            location = LocationActions(onPick = onPickLocation, onOpen = onOpenLocation, onStopSharing = { vm.stopSharing() }))
+            location = LocationActions(onPick = onPickLocation, onOpen = onOpenLocation, onStopSharing = { vm.stopSharing() }),
+            onToggleMute = vm::toggleMute)
     }
     person?.let { p ->
         ModalBottomSheet(onDismissRequest = vm::dismissPerson) {
@@ -251,6 +256,8 @@ fun ConversationScreen(
     /** A tap on an `@username` mention in a message. */
     onUsername: (String) -> Unit = {},
     location: LocationActions = LocationActions(),
+    /** D146: bell in the top bar. */
+    onToggleMute: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -289,6 +296,12 @@ fun ConversationScreen(
             }, onTitleClick = if (ui.isGroup) onOpenGroupInfo else null,
                 subtitle = if (ui.isGroup) pluralStringResource(R.plurals.conv_members, ui.memberCount, ui.memberCount) else null,
                 actions = {
+                    if (ui.loaded) { // a tap before the chat is read would flip a guessed flag
+                        val bellLabel = stringResource(if (ui.muted) R.string.conv_unmute else R.string.conv_mute)
+                        IconButton(onClick = onToggleMute) {
+                            Icon(if (ui.muted) Icons.Outlined.NotificationsOff else Icons.Outlined.Notifications, bellLabel)
+                        }
+                    }
                     if (ui.canCall) IconButton(onClick = onCall) { Icon(Icons.Outlined.Call, stringResource(R.string.conv_call)) }
                 })
         },

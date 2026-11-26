@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -130,5 +131,48 @@ class SnapshotCodecTest {
         assertEquals(pin, Location.parseFrom(msgs[1].systemData))
         assertNull(fresh.liveLocationDao().get(id(70)))
         assertTrue(fresh.liveLocationDao().ownActive().isEmpty())
+    }
+
+    /** D146: mutes are backed up for direct and group chats and for the news chat (news_muted, the chat itself is not). */
+    @Test fun mutesSurviveBackup() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val db = a.db
+        val annaId = id(3); val borisId = id(4); val gid = id(9)
+        val anna = db.conversationDao().getOrCreateDirect(annaId, "Anna", 1)
+        db.conversationDao().getOrCreateDirect(borisId, "Boris", 1)
+        val group = db.conversationDao().getOrCreateGroupConversation(gid, "Семья", 1)
+        db.conversationDao().setMuted(anna, true)
+        db.conversationDao().setMuted(group, true)
+        db.conversationDao().setMuted(db.conversationDao().getOrCreateNews(1), true)
+        val snap = SnapshotCodec.gunzip(SnapshotCodec.gzip(SnapshotCodec.export(db, a.me, a.settings, 999)).inputStream())
+        assertTrue(snap.newsMuted)
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()))
+        assertTrue(fresh.conversationDao().byPeer(annaId)!!.muted)
+        assertFalse(fresh.conversationDao().byPeer(borisId)!!.muted)
+        assertTrue(fresh.conversationDao().byGroup(gid)!!.muted)
+        assertTrue(fresh.conversationDao().news()!!.muted)
+        assertEquals(0L, fresh.conversationDao().news()!!.lastActivityMs) // sorts by real news time once news arrive
+    }
+
+    /** A words-only restore may already hold the chat: its mute is still applied. */
+    @Test fun muteAppliesToAnExistingChat() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val anna = a.db.conversationDao().getOrCreateDirect(id(3), "Anna", 1)
+        a.db.conversationDao().setMuted(anna, true)
+        val snap = SnapshotCodec.gunzip(SnapshotCodec.gzip(SnapshotCodec.export(a.db, a.me, a.settings, 999)).inputStream())
+        fresh.conversationDao().getOrCreateDirect(id(3), "Anna", 1)
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()))
+        assertTrue(fresh.conversationDao().byPeer(id(3))!!.muted)
+    }
+
+    @Test fun oldSnapshotRestoresUnmuted() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val anna = a.db.conversationDao().getOrCreateDirect(id(3), "Anna", 1)
+        a.db.conversationDao().setMuted(anna, true)
+        val snap = SnapshotCodec.export(a.db, a.me, a.settings, 999).toBuilder().clearNewsMuted()
+            .also { b -> (0 until b.conversationsCount).forEach { b.setConversations(it, b.getConversations(it).toBuilder().clearMuted()) } }.build()
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()))
+        assertTrue(fresh.conversationDao().all().isNotEmpty())
+        assertTrue(fresh.conversationDao().all().none { it.muted })
     }
 }

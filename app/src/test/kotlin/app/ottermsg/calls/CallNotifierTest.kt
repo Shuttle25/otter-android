@@ -86,4 +86,11 @@ class CallNotifierTest {
             assertNull(n.extras.get(Notification.EXTRA_LARGE_ICON_BIG))
         }
     }
+
+    /** D146: a muted chat still rings — CallNotifier never looks at conversations (no database in its constructor). */
+    @Test fun ringsAndMissesRegardlessOfMute() {
+        assertNotNull(incoming())
+        notifier.missed(mama, 42)
+        assertNotNull(shadowNm.getNotification(CallNotifier.MISSED_BASE + 42))
+    }
 }

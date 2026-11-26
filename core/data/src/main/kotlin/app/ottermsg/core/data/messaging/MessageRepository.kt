@@ -59,6 +59,8 @@ interface ConversationStore {
     suspend fun retry(localId: Long): Boolean
     suspend fun deleteLocal(localId: Long)
     suspend fun setDraft(conversationId: Long, draft: String)
+    /** D146: mute or unmute this chat's message notifications on this phone; muting clears a shown one. */
+    suspend fun setMuted(conversationId: Long, muted: Boolean) {}
     suspend fun markConversationRead(conversationId: Long)
     /** Group conversations: the group and its members (null for direct chats). */
     fun observeGroup(conversationId: Long): Flow<GroupView?> = flowOf(null)
@@ -298,6 +300,10 @@ class MessageRepository @Inject constructor(
         a?.file?.let { name -> withContext(Dispatchers.IO) { files.file(name).delete(); files.part(name).delete() } }
     }
     override suspend fun setDraft(conversationId: Long, draft: String) { conversations.setDraft(conversationId, draft) }
+    override suspend fun setMuted(conversationId: Long, muted: Boolean) {
+        conversations.setMuted(conversationId, muted)
+        if (muted) alerts.onRead(conversationId) // the shade must not keep a muted chat's notification
+    }
 
     /** Clears unread and queues one READ receipt for incoming messages not yet reported as read. */
     override suspend fun markConversationRead(conversationId: Long) {

@@ -125,6 +125,18 @@ class RekeyTest {
         assertEquals(1, keyChangedLines(oldCid))
     }
 
+    @Test fun mergedChatStaysMutedWhenEitherSideWas() = runBlocking { // D146
+        g.register(node.bootstrapLink(), "Я", "me_user").getOrThrow()
+        g.directory.apply(listOf(member(2, "anna"), member(3, "anna2")))
+        val oldCid = g.db.conversationDao().getOrCreateDirect(uid(2), "ANNA", clock.now())
+        val newCid = g.db.conversationDao().getOrCreateDirect(uid(3), "ANNA2", clock.now())
+        g.db.conversationDao().setMuted(newCid, true) // only the new account's chat was muted
+        node.rekey(uid(2), uid(3))
+        g.online()
+        g.directory.sync(g.session!!)
+        assertTrue(g.db.conversationDao().get(oldCid)!!.muted)
+    }
+
     @Test fun newAccountWithoutAnInviteIsAdmittedOnlyByTheRekey() = runBlocking {
         g.register(node.bootstrapLink(), "Я", "me_user").getOrThrow()
         g.directory.apply(listOf(member(2, "anna")))

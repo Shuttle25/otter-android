@@ -79,4 +79,8 @@
     <string name="conv_call_mic">Нужен доступ к микрофону</string>
     <string name="username_link_label">Открыть %1$s</string>
     <string name="conv_info_location">📍 Местоположение</string>
+    <string name="conv_mute">Выключить уведомления</string>
+    <string name="conv_unmute">Включить уведомления</string>
+    <string name="conv_muted_done">Уведомления выключены</string>
+    <string name="conv_unmuted_done">Уведомления включены</string>
 </resources>
