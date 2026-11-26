@@ -2,6 +2,9 @@ package app.ottermsg.core.data
 
 import app.ottermsg.core.data.push.MessageAlerts
 import kotlinx.coroutines.runBlocking
+import app.ottermsg.core.database.entity.MessageEntity
+import app.ottermsg.core.database.model.MessageKind
+import app.ottermsg.core.database.model.MessageStatus
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,5 +38,19 @@ class MuteTest {
         g.messages.setMuted(cid, false)
         assertFalse(dao.get(cid)!!.muted)
         assertEquals(listOf(cid), alerts.read) // unmuting posts or clears nothing
+    }
+
+    /** Muting is not reading: the badge stays and no READ receipt goes to the sender. */
+    @Test fun muteKeepsUnreadAndQueuesNoReceipt() = runBlocking<Unit> {
+        val peer = ByteArray(16) { 3 }
+        val dao = g.db.conversationDao()
+        val cid = dao.getOrCreateDirect(peer, "Anna", 1)
+        g.db.messageDao().insert(MessageEntity(messageId = ByteArray(16) { 9 }, conversationId = cid, senderId = peer, outgoing = false,
+            sentMs = 5, receivedMs = 5, body = "привет", status = MessageStatus.DELIVERED, kind = MessageKind.TEXT))
+        dao.incrementUnread(cid)
+        g.messages.setMuted(cid, true)
+        assertEquals(1, dao.get(cid)!!.unread)
+        assertTrue(g.db.outboxDao().all().isEmpty())
+        assertEquals(1, g.db.messageDao().unreadReceiptsPending(cid).size) // still waiting for a real read
     }
 }
