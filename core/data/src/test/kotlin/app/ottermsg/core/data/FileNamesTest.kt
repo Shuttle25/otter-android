@@ -51,4 +51,33 @@ class FileNamesTest {
         assertEquals("application/pdf", FileNames.mimeFor("a.pdf"))
         assertEquals("application/octet-stream", FileNames.mimeFor("a.unknownext"))
     }
+
+    private fun noLoneSurrogate(s: String) {
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c.isHighSurrogate()) { assertTrue("lone high at $i", i + 1 < s.length && s[i + 1].isLowSurrogate()); i += 2 }
+            else { assertFalse("lone low at $i", c.isLowSurrogate()); i++ }
+        }
+    }
+    @Test fun cutDoesNotSplitSurrogatePairWithExtension() {
+        val r = FileNames.sanitize("a" + "😀".repeat(100) + ".pdf")
+        assertTrue(r.length <= 120); noLoneSurrogate(r); assertTrue(r.endsWith(".pdf"))
+    }
+    @Test fun cutDoesNotSplitSurrogatePairWithoutExtension() {
+        val r = FileNames.sanitize("a" + "😀".repeat(100))
+        assertTrue(r.length <= 120); noLoneSurrogate(r)
+    }
+    @Test fun trailingDotsAndSpacesRemoved() {
+        assertEquals("invoice.apk", FileNames.sanitize("invoice.apk."))
+        assertTrue(FileNames.risky(FileNames.sanitize("invoice.apk. . ")))
+    }
+    @Test fun leadingDotsAndSpacesRemoved() = assertEquals("x", FileNames.sanitize(". .x"))
+    @Test fun cutKeepsExtensionCase() = assertTrue(FileNames.sanitize("я".repeat(500) + ".PDF").endsWith(".PDF"))
+    @Test fun lineSeparatorsAndFormatCharsRemoved() {
+        assertEquals("ab", FileNames.sanitize("a\u2028b"))
+        assertEquals("ab", FileNames.sanitize("a\u2029b"))
+        assertEquals("ab", FileNames.sanitize("a\u00ADb"))
+        assertEquals("ab", FileNames.sanitize("a\u061Cb\u2060\u206A"))
+    }
 }

@@ -17,11 +17,19 @@ object FileNames {
         FileKind.IMAGE to setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "dng", "bmp"),
     )
 
+    private fun invisible(c: Char): Boolean = when (Character.getType(c).toByte()) {
+        Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> true
+        else -> false
+    }
+
     fun sanitize(raw: String): String {
-        var s = REMOVE.replace(raw, "").trim().trimStart('.')
+        var s = REMOVE.replace(raw, "").filterNot { invisible(it) }
+            .trimStart { it == '.' || it.isWhitespace() }.trimEnd { it == '.' || it.isWhitespace() }
         if (s.length > FileLimits.MAX_NAME) {
-            val ext = extension(s).let { if (it.isEmpty() || it.length > 10) "" else ".$it" }
-            s = s.take(FileLimits.MAX_NAME - ext.length) + ext
+            val ext = s.substringAfterLast('.', "").let { if (it.isEmpty() || it.length > 10) "" else ".$it" }
+            var cut = FileLimits.MAX_NAME - ext.length
+            if (s[cut - 1].isHighSurrogate()) cut--
+            s = s.take(cut).trimEnd('.', ' ') + ext
         }
         return s.ifBlank { "файл" }
     }

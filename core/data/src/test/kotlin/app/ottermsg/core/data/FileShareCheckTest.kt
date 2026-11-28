@@ -1,7 +1,9 @@
 package app.ottermsg.core.data
 
 import app.ottermsg.core.crypto.BlobCipher
+import app.ottermsg.core.data.media.FileKind
 import app.ottermsg.core.data.media.FileLimits
+import app.ottermsg.core.data.media.FileNames
 import app.ottermsg.core.data.media.FileShareCheck
 import app.ottermsg.core.data.media.FileShareCheck.Result
 import app.ottermsg.proto.v1.Attachment
@@ -45,7 +47,10 @@ class FileShareCheckTest {
     }
 
     @Test fun zeroParts() = invalid(share(10, emptyList()))
-    @Test fun twelveParts() = invalid(FileShareCheck(slice = slice, maxFile = 12 * slice).let { share(12 * slice, List(12) { slice }) }, FileShareCheck(slice = slice, maxFile = 12 * slice))
+    @Test fun twelveParts() {
+        val c = FileShareCheck(slice = slice, maxFile = 12 * slice)
+        invalid(share(12 * slice, List(12) { slice }), c)
+    }
     @Test fun sizeZero() = invalid(share(0, listOf(0)))
     @Test fun sizeAboveMax() = invalid(good(FileLimits.MAX_FILE + 1), FileShareCheck())
     @Test fun sizeHugeOrNegative() {
@@ -88,5 +93,10 @@ class FileShareCheckTest {
         val f = good(1).toBuilder().setName("../../x\u202Eexe").setCaption("c".repeat(5000)).build()
         val v = (check.check(f) as Result.Valid).share
         assertEquals("xexe", v.name); assertEquals(4096, v.caption.length)
+    }
+    @Test fun apkWithPdfMimeIsValidButStillRisky() {
+        val f = good(1).toBuilder().setName("x.apk").setMime("application/pdf").build()
+        val v = (check.check(f) as Result.Valid).share
+        assertTrue(FileNames.risky(v.name)); assertEquals(FileKind.APP, FileNames.kind(v.name))
     }
 }
