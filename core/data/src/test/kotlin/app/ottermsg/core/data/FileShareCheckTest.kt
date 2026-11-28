@@ -12,7 +12,10 @@ import com.google.protobuf.ByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class) // FileNames.mimeFor needs MimeTypeMap
 class FileShareCheckTest {
     private val slice = 1024L
     private val check = FileShareCheck(slice = slice)
@@ -98,5 +101,17 @@ class FileShareCheckTest {
         val f = good(1).toBuilder().setName("x.apk").setMime("application/pdf").build()
         val v = (check.check(f) as Result.Valid).share
         assertTrue(FileNames.risky(v.name)); assertEquals(FileKind.APP, FileNames.kind(v.name))
+    }
+
+    /** Review: nothing later may trust the sender's mime or absurd dimensions. */
+    @Test fun mimeFromTheNameAndDimensionsClamped() {
+        fun valid(f: FileShare) = (check.check(f) as Result.Valid).share
+        val v = valid(good(10).toBuilder().setName("отчёт.pdf").setMime("text/html").setWidth(20_001).setHeight(20_000).build())
+        assertEquals("application/pdf", v.mime)
+        assertEquals(0, v.width); assertEquals(20_000, v.height)
+        val w = valid(good(10).toBuilder().setName("x.unknownext").setMime("image/jpeg").setWidth(-1).setHeight(640).build())
+        assertEquals("application/octet-stream", w.mime)
+        assertEquals(0, w.width); assertEquals(640, w.height)
+        assertEquals("image/jpeg", valid(good(10).toBuilder().setName("IMG_1.JPG").setMime("").build()).mime)
     }
 }

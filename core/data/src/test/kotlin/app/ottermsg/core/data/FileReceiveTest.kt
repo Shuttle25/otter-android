@@ -9,6 +9,7 @@ import app.ottermsg.core.data.media.FileNames
 import app.ottermsg.core.data.media.MultiPartReader
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.database.entity.MessageEntity
+import app.ottermsg.core.database.entity.MessageRecipientEntity
 import app.ottermsg.core.database.entity.OutboxEntity
 import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.core.database.model.MessageKind
@@ -97,8 +98,12 @@ class FileReceiveTest {
             .apply { if (gid != null) setGroup(GroupContext.newBuilder().setGroupId(ByteString.copyFrom(gid))) })
             .setSentMs(clock.now()).build()
         if (gid != null) {
+            val cid = a.db.conversationDao().byGroup(gid)!!.id
+            val local = a.db.messageDao().insert(MessageEntity(messageId = id, conversationId = cid, senderId = a.me.userId, outgoing = true,
+                sentMs = clock.now(), receivedMs = clock.now(), body = "", status = MessageStatus.PENDING, kind = MessageKind.FILE))
+            a.db.messageRecipientDao().insertAll(listOf(MessageRecipientEntity(local, b.me.userId)))
             a.db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid, contentBytes = content.toByteArray(),
-                messageLocalId = null, urgent = true, createdMs = clock.now()))
+                messageLocalId = local, urgent = true, createdMs = clock.now()))
             a.outbox.kick()
         } else {
             val cid = a.messages.conversationWith(b.me.userId)
@@ -221,6 +226,8 @@ class FileReceiveTest {
         val m = b.incoming(id)!!
         assertEquals(MessageKind.FILE, m.kind); assertNull(m.systemData)
         assertTrue(b.db.attachmentDao().parts(m.localId).isEmpty())
+        val local = a.db.messageDao().byMessageId(id)!!.localId
+        eventually(what = "A gets B's DELIVERED receipt") { a.db.messageRecipientDao().counts(local).delivered == 1 }
     }
 
     @Test fun fileWinsOverAPhotoAttachment() = runBlocking {
@@ -237,25 +244,32 @@ class FileReceiveTest {
         assertTrue(parts.none { it.mime.startsWith("image/") })
     }
 
+    /** Spec rule 5 + review: only a small JPEG (≤ 256 px a side, checked from its header first) is kept. */
     @Test fun thumbnailsMustDecode() = runBlocking {
         family()
-        val jpeg = ByteArrayOutputStream().also { o ->
-            Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(30, 140, 120)) }
-                .compress(Bitmap.CompressFormat.JPEG, 70, o)
+        fun image(w: Int, h: Int, format: Bitmap.CompressFormat) = ByteArrayOutputStream().also { o ->
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(30, 140, 120)) }.compress(format, 70, o)
         }.toByteArray()
-        assertTrue(jpeg.size <= 4096)
+        val jpeg = image(64, 64, Bitmap.CompressFormat.JPEG)
+        val wide = image(300, 1, Bitmap.CompressFormat.JPEG)
+        val png = image(64, 64, Bitmap.CompressFormat.PNG)
+        listOf(jpeg, wide, png).forEach { assertTrue(it.size <= 4096) }
         val good = sendRaw(DataMessage.newBuilder().setFile(share(3000, "a.jpg").setThumbnail(ByteString.copyFrom(jpeg))))
-        val garbage = sendRaw(DataMessage.newBuilder().setFile(share(3000, "b.jpg").setThumbnail(rnd(200))))
-        eventually(what = "B gets both") { b.incoming(good) != null && b.incoming(garbage) != null }
+        val dropped = listOf(rnd(200), ByteString.copyFrom(wide), ByteString.copyFrom(png)).mapIndexed { i, t ->
+            sendRaw(DataMessage.newBuilder().setFile(share(3000, "b$i.jpg").setThumbnail(t)))
+        }
+        eventually(what = "B gets all") { (dropped + good).all { b.incoming(it) != null } }
         val g = b.incoming(good)!!
         assertArrayEquals(jpeg, b.db.attachmentDao().parts(g.localId)[0].thumb)
         assertArrayEquals(jpeg, FileShare.parseFrom(g.systemData).thumbnail.toByteArray())
-        val x = b.incoming(garbage)!!
-        assertEquals(MessageKind.FILE, x.kind)
-        val parts = b.db.attachmentDao().parts(x.localId)
-        assertEquals(3, parts.size)
-        assertTrue("undecodable thumbnail dropped", parts.all { it.thumb == null })
-        assertTrue(FileShare.parseFrom(x.systemData).thumbnail.isEmpty)
-        assertNotNull(x.systemData)
+        dropped.forEach { id ->
+            val x = b.incoming(id)!!
+            assertEquals(MessageKind.FILE, x.kind)
+            val parts = b.db.attachmentDao().parts(x.localId)
+            assertEquals(3, parts.size)
+            assertTrue("thumbnail dropped", parts.all { it.thumb == null })
+            assertNotNull(x.systemData)
+            assertTrue(FileShare.parseFrom(x.systemData).thumbnail.isEmpty)
+        }
     }
 }

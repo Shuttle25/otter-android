@@ -22,8 +22,13 @@ class FileShareCheck(private val slice: Long = FileLimits.SLICE, private val max
                 return Result.Invalid("part $i size")
             }
         }
-        val b = f.toBuilder().setName(FileNames.sanitize(f.name)).setCaption(f.caption.take(4096))
+        val name = FileNames.sanitize(f.name)
+        // the sender's mime is never trusted; absurd dimensions (uint32 read as Int) become 0
+        val b = f.toBuilder().setName(name).setMime(FileNames.mimeFor(name)).setCaption(f.caption.take(4096))
+            .setWidth(f.width.takeIf { it in 0..MAX_SIDE } ?: 0).setHeight(f.height.takeIf { it in 0..MAX_SIDE } ?: 0)
         if (f.thumbnail.size() > 4096) b.clearThumbnail()
         return Result.Valid(b.build())
     }
+
+    companion object { const val MAX_SIDE = 20_000 }
 }

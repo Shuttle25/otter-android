@@ -1,5 +1,6 @@
 package app.ottermsg.core.data.media
 
+import android.graphics.BitmapFactory
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.entity.AttachmentEntity
 import app.ottermsg.core.database.model.AttachmentState
@@ -10,6 +11,7 @@ import app.ottermsg.proto.v1.FileShare
 /** Receiving side of photos (D46/D47): what an incoming attachment must look like and how it is stored. */
 object IncomingAttachments {
     const val MAX_SIZE = 100L shl 20
+    const val MAX_THUMB_SIDE = 256
 
     /** The photo of [d], or null (anything else in attachments is ignored; the text still shows). */
     fun photoOrNull(d: DataMessage): Attachment? = d.attachmentsList.firstOrNull { a ->
@@ -32,12 +34,16 @@ object IncomingAttachments {
         if (!d.hasFile()) return null
         val r = check.check(d.file)
         if (r !is FileShareCheck.Result.Valid || r.share.thumbnail.isEmpty) return r
-        val t = r.share.thumbnail.toByteArray()
-        val bmp = runCatching { android.graphics.BitmapFactory.decodeByteArray(t, 0, t.size) }.getOrNull()
-            ?: return FileShareCheck.Result.Valid(r.share.toBuilder().clearThumbnail().build())
-        bmp.recycle()
-        return r
+        return if (thumbOk(r.share.thumbnail.toByteArray())) r else FileShareCheck.Result.Valid(r.share.toBuilder().clearThumbnail().build())
     }
+
+    /** Spec rule 5: a JPEG of at most [MAX_THUMB_SIDE] px a side (read from its header before decoding) that decodes. */
+    private fun thumbOk(t: ByteArray): Boolean = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(t, 0, t.size, bounds)
+        if (bounds.outMimeType != "image/jpeg" || bounds.outWidth !in 1..MAX_THUMB_SIDE || bounds.outHeight !in 1..MAX_THUMB_SIDE) return false
+        BitmapFactory.decodeByteArray(t, 0, t.size)?.also { it.recycle() } != null
+    }.getOrDefault(false)
 
     /** Stores the parts of [f] for message [localId] as REMOTE; files never auto-download. Call inside the receiver's transaction. */
     suspend fun insertParts(db: OtterDatabase, files: MediaFiles, localId: Long, f: FileShare) {
