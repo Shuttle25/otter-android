@@ -14,7 +14,9 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
+import app.ottermsg.core.data.media.DownloadResult
 import app.ottermsg.core.data.media.DownloadsSaver
+import app.ottermsg.core.data.media.FileLimits
 import app.ottermsg.core.data.media.FileKind
 import app.ottermsg.core.data.media.FileReaders
 import app.ottermsg.core.data.media.FileSealer
@@ -27,6 +29,8 @@ import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.proto.v1.FileShare
+import app.ottermsg.proto.v1.Status
+import app.ottermsg.core.network.RpcException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -155,8 +159,9 @@ class FileStoreTest {
         val parts = b.db.attachmentDao().parts(m.localId)
         b.db.attachmentDao().update(parts[1].copy(state = AttachmentState.FAILED, attempts = 3))
         assertEquals(FileState.FAILED, b.photos.observeFile(m.localId).first()!!.state)
-        b.photos.downloadFile(m.localId)
+        assertEquals(DownloadResult.Ok, b.photos.downloadFile(m.localId))
         assertTrue(b.db.attachmentDao().parts(m.localId).all { it.state == AttachmentState.QUEUED && it.attempts == 0 })
+        assertEquals("nothing left to fetch", DownloadResult.NotAvailable, b.photos.downloadFile(m.localId))
         assertEquals(FileState.MOVING, b.photos.observeFile(m.localId).first()!!.state)
 
         b.media.drainOnce(b.session!!)
@@ -299,6 +304,94 @@ class FileStoreTest {
             b.db.messageDao().byMessageId(id)?.let { b.db.attachmentDao().forMessage(it.localId)?.state } == AttachmentState.DOWNLOADED
         }
         eventually(what = "B saves the photo to the gallery") { images() == 1 } // saved right after DOWNLOADED
+    }
+
+    @Test fun downloadNeedsFreeSpace() = runBlocking {
+        family()
+        val m = received("a.zip", Random.nextBytes(3000))
+        val need = b.db.attachmentDao().parts(m.localId).sumOf { it.size } + FileLimits.FREE_SPACE_MARGIN
+        b.freeBytes = need - 1
+        assertEquals(DownloadResult.NoSpace, b.photos.downloadFile(m.localId))
+        assertTrue(b.db.attachmentDao().parts(m.localId).all { it.state == AttachmentState.REMOTE })
+        b.freeBytes = need
+        assertEquals(DownloadResult.Ok, b.photos.downloadFile(m.localId))
+        assertEquals(DownloadResult.NotAvailable, b.photos.downloadFile(999_999))
+    }
+
+    /** Cancel while a chunk is on its way: nothing of the file stays on the phone, nothing reaches the gallery. */
+    @Test fun cancelMidDownload() = runBlocking {
+        family()
+        b.settings.setPhotoSaveToGallery(true)
+        val m = received("фото.jpg", Random.nextBytes(3000))
+        b.offline()
+        b.photos.downloadFile(m.localId)
+        node.blobGetHook = { _, _, data -> b.photos.cancel(m.localId); data }
+        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey) })
+        val parts = b.db.attachmentDao().parts(m.localId)
+        assertTrue(parts.map { it.state }.toString(), parts.all { it.state == AttachmentState.REMOTE && it.doneChunks == 0 })
+        assertTrue(parts.none { b.files.part(it.file!!).exists() || b.files.file(it.file!!).exists() })
+        assertEquals(0, FakeMediaStore.rows.size)
+    }
+
+    /** Cancel after the last chunk, while the digest is checked (and fails): still REMOTE, not re-queued. */
+    @Test fun cancelDuringAFailedDigest() = runBlocking {
+        family()
+        val m = received("a.pdf", Random.nextBytes(1000))
+        b.offline()
+        b.photos.downloadFile(m.localId)
+        node.blobGetHook = { _, _, data -> data.copyOf().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() } }
+        b.media.beforeVerify = { b.photos.cancel(m.localId) }
+        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey) })
+        val p = b.db.attachmentDao().parts(m.localId).single()
+        assertEquals(AttachmentState.REMOTE, p.state)
+        assertEquals(0, p.attempts)
+        assertFalse(b.files.part(p.file!!).exists())
+    }
+}
+
+/** D147: a resumed download trusts only the chunks the database recorded, not the .part length. */
+@RunWith(RobolectricTestRunner::class)
+class FileResumeTest {
+    private val clock = TestClock()
+    private val node = FakeNode(clock::now)
+    private val a = TestGraph(node, clock, fileSlice = 800L shl 10)
+    private val b = TestGraph(node, clock, fileSlice = 800L shl 10)
+
+    @After fun tearDown() { a.close(); b.close() }
+
+    @Test fun resumesFromTheRecordedChunk() = runBlocking {
+        a.register(node.bootstrapLink(), "Анна", "anna").getOrThrow(); a.online()
+        b.register(a.invites.create().link, "Борис", "boris").getOrThrow(); b.online()
+        eventually(what = "A sees B") { a.db.contactDao().get(b.me.userId) != null }
+        val bytes = Random.nextBytes(700 shl 10) // one part of three 256 KiB chunks
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val f = File(ctx.cacheDir, "big").also { it.writeBytes(bytes) }
+        TestFilesProvider.entries["big"] = TestFilesProvider.Entry("big.bin", bytes.size.toLong(), f)
+        Robolectric.setupContentProvider(TestFilesProvider::class.java, TestFilesProvider.AUTHORITY)
+        val local = a.messages.sendFile(a.messages.conversationWith(b.me.userId), TestFilesProvider.uri("big"), "").second!!
+        val id = a.db.messageDao().get(local)!!.messageId
+        eventually(what = "B gets it") { b.db.messageDao().byMessageId(id)?.takeIf { !it.outgoing } != null }
+        val m = b.db.messageDao().byMessageId(id)!!
+        b.offline()
+        val api = node.connect().also { it.login(b.me.userId, b.me.accountKey) }
+        b.photos.downloadFile(m.localId)
+        var cut = true
+        node.blobGetHook = { _, idx, data -> if (idx == 2 && cut) { cut = false; throw RpcException(Status.STATUS_RETRY_LATER, "cut") }; data }
+        b.media.drainOnce(api)
+        val p = b.db.attachmentDao().parts(m.localId).single()
+        assertEquals(2, p.doneChunks)
+        // chunk 1 was torn although the file has its length; the row says only chunk 0 is safe
+        val part = b.files.part(p.file!!)
+        part.writeBytes(part.readBytes().also { it[it.size - 10] = (it[it.size - 10] + 1).toByte() })
+        b.db.attachmentDao().update(b.db.attachmentDao().get(p.id)!!.copy(doneChunks = 1, nextAttemptMs = 0))
+        b.media.drainOnce(api)
+        assertEquals(AttachmentState.DOWNLOADED, b.db.attachmentDao().get(p.id)!!.state)
+        FileReaders.open(b.db, b.files, m.localId, 800L shl 10)!!.use { r ->
+            val out = ByteArray(bytes.size); var pos = 0
+            while (pos < out.size) { val buf = ByteArray(out.size - pos); val n = r.read(pos.toLong(), buf); System.arraycopy(buf, 0, out, pos, n); pos += n }
+            assertArrayEquals(bytes, out)
+        }
+        TestFilesProvider.entries.clear()
     }
 }
 

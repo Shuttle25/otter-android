@@ -98,7 +98,7 @@ class TestGraph(
         sealer = app.ottermsg.core.data.media.FileSealer(slice = fileSlice), freeSpace = { freeBytes })
     val photos = MediaRepository(db, photoLoader, gallery, media, files, ApplicationProvider.getApplicationContext(),
         app.ottermsg.core.data.media.DownloadsSaver(ApplicationProvider.getApplicationContext()), messages,
-        app.ottermsg.core.data.media.FileShareCheck(slice = fileSlice))
+        app.ottermsg.core.data.media.FileShareCheck(slice = fileSlice), { freeBytes })
     /** Counts SendTrigger.now() calls (the app wakes WakeScheduler there). */
     val sendTriggers = java.util.concurrent.atomic.AtomicInteger()
     val location = app.ottermsg.core.data.location.LocationSender(db, outbox, messages, accounts, clock,

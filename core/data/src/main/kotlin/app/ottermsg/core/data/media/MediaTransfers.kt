@@ -143,17 +143,24 @@ class MediaTransfers @Inject constructor(
         ByteArray(len).also { f.seek(off); f.readFully(it) }
     }
 
-    private suspend fun download(api: NodeApi, a: AttachmentEntity) {
+    /** Test seam: runs after the last chunk, before the digest check. */
+    internal var beforeVerify: (suspend () -> Unit)? = null
+
+    private suspend fun download(api: NodeApi, queued: AttachmentEntity) {
+        // D147: a cancel (back to REMOTE) may have happened since this pass listed the row
+        val a = dao.get(queued.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return
         val name = a.file ?: files.newName()
         val part = files.part(name)
         val chunks = ((a.size + BlobCipher.CHUNK - 1) / BlobCipher.CHUNK).toInt()
         try {
+            // resume only from chunks the row recorded: a longer .part may end in a torn chunk
             val start = withContext(Dispatchers.IO) {
                 val whole = (part.takeIf { it.exists() }?.length() ?: 0) / BlobCipher.CHUNK
-                RandomAccessFile(part, "rw").use { it.setLength(whole * BlobCipher.CHUNK) } // drop a torn last chunk
-                whole.toInt()
+                val keep = minOf(whole, a.doneChunks.toLong().coerceAtLeast(0))
+                RandomAccessFile(part, "rw").use { it.setLength(keep * BlobCipher.CHUNK) }
+                keep.toInt()
             }
-            dao.progress(a.id, start)
+            if (dao.downloadProgress(a.id, start) == 0) { withContext(Dispatchers.IO) { part.delete() }; return }
             for (idx in start until chunks) {
                 val data = api.blobGet(a.blobKey, idx)
                 val expected = minOf(BlobCipher.CHUNK.toLong(), a.size - idx.toLong() * BlobCipher.CHUNK).toInt()
@@ -162,21 +169,25 @@ class MediaTransfers @Inject constructor(
                 // D147: cancelled meanwhile (back to REMOTE, .part deleted): stop without recreating it
                 if (dao.get(a.id)?.state != AttachmentState.QUEUED) { withContext(Dispatchers.IO) { part.delete() }; return }
                 withContext(Dispatchers.IO) { part.appendBytes(data) }
-                dao.progress(a.id, idx + 1)
+                if (dao.downloadProgress(a.id, idx + 1) == 0) { withContext(Dispatchers.IO) { part.delete() }; return }
             }
+            beforeVerify?.invoke()
             val ok = withContext(Dispatchers.IO) { part.length() == a.size && BlobCipher.sha256(part).contentEquals(a.digest) }
             if (!ok) {
-                part.delete()
-                val attempts = a.attempts + 1
-                dao.update(a.copy(file = name, doneChunks = 0, attempts = attempts,
-                    state = if (attempts >= MAX_DIGEST_FAILURES) AttachmentState.FAILED else AttachmentState.QUEUED,
-                    nextAttemptMs = clock.now() + 1000L * attempts))
+                withContext(Dispatchers.IO) { part.delete() }
+                db.withTransaction {
+                    val fresh = dao.get(a.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return@withTransaction
+                    val attempts = fresh.attempts + 1
+                    dao.update(fresh.copy(file = name, doneChunks = 0, attempts = attempts,
+                        state = if (attempts >= MAX_DIGEST_FAILURES) AttachmentState.FAILED else AttachmentState.QUEUED,
+                        nextAttemptMs = clock.now() + 1000L * attempts))
+                }
                 return
             }
             withContext(Dispatchers.IO) { check(part.renameTo(files.file(name))) { "rename failed" } }
             val kept = db.withTransaction {
-                if (dao.get(a.id)?.state != AttachmentState.QUEUED) return@withTransaction false // cancelled meanwhile
-                dao.update(a.copy(file = name, state = AttachmentState.DOWNLOADED, doneChunks = chunks, ackPending = true, attempts = 0))
+                val fresh = dao.get(a.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return@withTransaction false // cancelled
+                dao.update(fresh.copy(file = name, state = AttachmentState.DOWNLOADED, doneChunks = chunks, ackPending = true, attempts = 0))
                 true
             }
             if (!kept) { withContext(Dispatchers.IO) { files.file(name).delete() }; return }

@@ -63,7 +63,7 @@ internal class FakeFileStore(private val db: OtterDatabase) : FileStore {
     override fun observeFile(localId: Long): Flow<FileUi?> = db.messageDao().observeOne(localId).map { m ->
         m?.let { FileUi("отчёт.pdf", 1000, FileKind.DOCUMENT, false, FileState.MOVING, 0.35f, it.outgoing, false, null) }
     }
-    override suspend fun downloadFile(localId: Long) = Unit
+    override suspend fun downloadFile(localId: Long) = app.ottermsg.core.data.media.DownloadResult.Ok
     override suspend fun cancel(localId: Long) { cancelled += localId }
     override suspend fun contentUri(localId: Long) = null
     override fun downloadsNeedPermission() = false

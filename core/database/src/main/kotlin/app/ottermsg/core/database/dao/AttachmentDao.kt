@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.Flow
     @Query("SELECT * FROM attachments WHERE state = ${AttachmentState.REMOTE} AND auto = 1") suspend fun autoRemote(): List<AttachmentEntity>
     @Query("SELECT * FROM attachments WHERE ack_pending = 1 LIMIT 32") suspend fun acksPending(): List<AttachmentEntity>
     @Query("UPDATE attachments SET done_chunks = :n WHERE id = :id") suspend fun progress(id: Long, n: Int)
+    /** D147: download progress only while still wanted; 0 rows = cancelled. */
+    @Query("UPDATE attachments SET done_chunks = :n WHERE id = :id AND state = ${AttachmentState.QUEUED}") suspend fun downloadProgress(id: Long, n: Int): Int
     @Query("DELETE FROM attachments WHERE message_local_id = :m") suspend fun deleteForMessage(m: Long)
     @Query("SELECT file FROM attachments WHERE file IS NOT NULL") suspend fun files(): List<String>
 }

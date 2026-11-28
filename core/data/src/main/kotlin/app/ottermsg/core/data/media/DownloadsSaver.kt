@@ -25,7 +25,10 @@ class DownloadsSaver @Inject constructor(@ApplicationContext private val context
     fun needsPermission(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
         context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
 
-    /** Blocking; [name] is already sanitized. A taken name becomes «name (2).ext». */
+    /**
+     * Blocking; [name] is already sanitized. A taken name becomes «name (2).ext». On Android 10+ scoped storage lets
+     * the app see only its own Downloads entries, so a clash with another app's file is renamed by MediaStore itself.
+     */
     fun save(name: String, mime: String, reader: MultiPartReader): Boolean {
         if (needsPermission()) return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveMediaStore(name, mime, reader) else saveLegacy(name, mime, reader)
@@ -37,13 +40,14 @@ class DownloadsSaver @Inject constructor(@ApplicationContext private val context
         var uri: Uri? = null
         return runCatching {
             val unique = uniqueName(name) { n ->
-                r.query(collection, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DISPLAY_NAME} = ?", arrayOf(n), null)
+                r.query(collection, arrayOf(MediaStore.MediaColumns._ID),
+                    "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(n, DIR), null)
                     ?.use { it.count > 0 } ?: false
             }
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, unique)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, DIR)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             uri = r.insert(collection, values) ?: return false
@@ -86,6 +90,8 @@ class DownloadsSaver @Inject constructor(@ApplicationContext private val context
 
     companion object {
         private const val STEP = 1 shl 20
+        /** RELATIVE_PATH as MediaStore stores it (trailing slash). */
+        private val DIR = Environment.DIRECTORY_DOWNLOADS + "/"
 
         /** «name.ext», then «name (2).ext», «name (3).ext»…; a leading dot is part of the name. */
         fun uniqueName(name: String, taken: (String) -> Boolean): String {

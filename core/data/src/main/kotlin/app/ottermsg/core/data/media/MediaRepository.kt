@@ -47,19 +47,25 @@ interface PhotoStore {
 class MediaRepository @Inject constructor(
     private val db: OtterDatabase, private val loader: PhotoLoader, private val gallery: GallerySaver, private val media: MediaTransfers,
     private val files: MediaFiles, @ApplicationContext private val context: Context, private val downloads: DownloadsSaver,
-    private val messages: ConversationStore, private val fileCheck: FileShareCheck,
+    private val messages: ConversationStore, private val fileCheck: FileShareCheck, private val freeSpace: FreeSpace,
 ) : PhotoStore, FileStore {
     private val dao = db.attachmentDao()
 
     override fun observeFile(localId: Long): Flow<FileUi?> =
         combine(db.messageDao().observeOne(localId), dao.observeParts(localId)) { m, parts -> m?.let { fileUi(it, parts) } }
 
-    override suspend fun downloadFile(localId: Long) {
+    override suspend fun downloadFile(localId: Long): DownloadResult {
+        fun wanted(p: AttachmentEntity) = p.state == AttachmentState.REMOTE || p.state == AttachmentState.FAILED
+        val need = dao.parts(localId).filter(::wanted).sumOf { it.size }
+        if (need == 0L) return DownloadResult.NotAvailable
+        if (withContext(Dispatchers.IO) { freeSpace.bytes() } < need + FileLimits.FREE_SPACE_MARGIN) return DownloadResult.NoSpace
         val queued = db.withTransaction {
-            dao.parts(localId).filter { it.state == AttachmentState.REMOTE || it.state == AttachmentState.FAILED }
+            dao.parts(localId).filter(::wanted)
                 .onEach { dao.update(it.copy(state = AttachmentState.QUEUED, attempts = 0, nextAttemptMs = 0)) }.isNotEmpty()
         }
-        if (queued) media.kick()
+        if (!queued) return DownloadResult.NotAvailable
+        media.kick()
+        return DownloadResult.Ok
     }
 
     override suspend fun cancel(localId: Long) {

@@ -21,6 +21,9 @@ interface FileSender {
 /** Free bytes on the data partition (fake in tests). */
 fun interface FreeSpace { fun bytes(): Long }
 
+/** NoSpace: «Недостаточно места на телефоне», nothing queued; NotAvailable: nothing left to fetch. */
+enum class DownloadResult { Ok, NoSpace, NotAvailable }
+
 enum class FileState { REMOTE, MOVING, READY, FAILED, GONE, NOT_IN_BACKUP, INVALID }
 
 /** One file message as the bubble and the media screens show it (all parts combined). */
@@ -30,8 +33,8 @@ data class FileUi(val name: String, val size: Long, val kind: FileKind, val risk
 /** D147: download, cancel, open, save (a fake in UI tests). */
 interface FileStore {
     fun observeFile(localId: Long): kotlinx.coroutines.flow.Flow<FileUi?>
-    /** Every REMOTE/FAILED part → QUEUED. */
-    suspend fun downloadFile(localId: Long)
+    /** Every REMOTE/FAILED part → QUEUED, if the phone has room for them plus [FileLimits.FREE_SPACE_MARGIN]. */
+    suspend fun downloadFile(localId: Long): DownloadResult
     /** Incoming: back to «Скачать» (partial ciphertext deleted); outgoing PENDING: deleted like «Удалить». */
     suspend fun cancel(localId: Long)
     /** content:// URI for ACTION_VIEW / ACTION_SEND (read grant added by the caller), or null when not readable. */

@@ -38,6 +38,7 @@ class FileContentProvider : ContentProvider() {
     /** Test seam (Robolectric tests run on a plain Application without Hilt). */
     internal var deps: Deps? = null
     private fun deps(): Deps = deps ?: EntryPointAccessors.fromApplication(context!!, Deps::class.java)
+    /** One thread for all open descriptors: reads are serialized (fine for one viewer at a time), never on the main thread. */
     private val thread by lazy { HandlerThread("otter-files").apply { start() } }
 
     override fun onCreate() = true
@@ -78,7 +79,10 @@ class FileContentProvider : ContentProvider() {
         fun localId(uri: Uri): Long? = uri.pathSegments.takeIf { it.size == 2 && it[1].isNotEmpty() }?.get(0)
             ?.takeIf { s -> s.all { it in '0'..'9' } }?.toLongOrNull()?.takeIf { it > 0 }
 
-        /** D121: the app lock engaged; apps given a file lose access (descriptors already open keep reading). */
+        /**
+         * Every grant on this provider (sub-paths included). Called only by the app lock ([LockGrants]), never on leaving
+         * a chat, which would cut off the viewer; descriptors already open keep reading.
+         */
         fun revokeAll(context: Context) {
             context.revokeUriPermission(Uri.parse("content://${FileReaders.authority(context.packageName)}"),
                 Intent.FLAG_GRANT_READ_URI_PERMISSION)
