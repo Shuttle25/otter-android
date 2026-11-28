@@ -48,4 +48,14 @@ class NotificationContentTest {
         assertEquals(listOf("📍 Местоположение", "📍 Трансляция местоположения", "📍 Местоположение"), c.lines.map { it.text })
         for (l in c.lines) { assert(!l.text.contains("55.7")); assert(!l.text.contains("geo:")) }
     }
+
+    /** D147: a file shows its name (a caption appended); an unreadable share falls back to the label. */
+    @Test fun filesShowTheirName() {
+        fun file(name: String, caption: String, t: Long) = msg(1, caption, MessageKind.FILE, t).copy(systemData =
+            app.ottermsg.proto.v1.FileShare.newBuilder().setName(name).setSize(10).setCaption(caption).build().toByteArray())
+        val c = NotificationContent.build("Мама", false, listOf(file("отчёт.pdf", "", 1), file("отчёт.pdf", "подпись", 2),
+            msg(1, "", MessageKind.FILE, 3), msg(1, "", MessageKind.FILE, 4).copy(systemData = byteArrayOf(0x0a, 0x7f))),
+            emptyMap(), "Фото", fileLabel = "Файл")
+        assertEquals(listOf("📎 отчёт.pdf", "📎 отчёт.pdf: подпись", "📎 Файл", "📎 Файл"), c.lines.map { it.text })
+    }
 }

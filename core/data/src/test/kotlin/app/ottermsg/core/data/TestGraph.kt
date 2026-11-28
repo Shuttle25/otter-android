@@ -82,7 +82,7 @@ class TestGraph(
     val photoLoader = PhotoLoader(db, files)
     val gallery = GallerySaver(ApplicationProvider.getApplicationContext(), photoLoader)
     val media = MediaTransfers(db, accounts, files, settings, NetworkInfo { unmetered }, gallery, outbox, clock)
-    val incomingPhotos = IncomingPhotos(db, files, settings, media)
+    val incomingPhotos = IncomingPhotos(db, files, settings, media, app.ottermsg.core.data.media.FileShareCheck(slice = fileSlice))
     val photos = MediaRepository(db, photoLoader, gallery, media, files)
     val applier = GroupApplier(db, accounts, directory, clock)
     val resets = app.ottermsg.core.data.messaging.SessionResets(db, signal, outbox, clock)

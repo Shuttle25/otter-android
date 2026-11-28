@@ -9,6 +9,7 @@ import app.ottermsg.core.data.calls.CallInbox
 import app.ottermsg.core.data.directory.DirectorySync
 import app.ottermsg.core.data.location.LiveLocationApplier
 import app.ottermsg.core.data.location.LocationCodec
+import app.ottermsg.core.data.media.FileShareCheck
 import app.ottermsg.core.data.media.IncomingAttachments
 import app.ottermsg.core.data.media.IncomingPhotos
 import app.ottermsg.core.data.push.MessageAlerts
@@ -161,16 +162,18 @@ class MailboxReceiver @Inject constructor(
             Content.BodyCase.DATA -> {
                 val d = content.data
                 val sent = if (content.sentMs > 0) content.sentMs else clock.now()
-                val photo = IncomingAttachments.photoOrNull(d)
-                val loc = if (photo == null) LiveLocationApplier.locationOf(d) else null
+                val file = photos.fileOf(d)
+                val photo = if (file == null) IncomingAttachments.photoOrNull(d) else null
+                val loc = if (photo == null && file == null) LiveLocationApplier.locationOf(d) else null
                 val received = clock.now()
                 val id = messages.insert(MessageEntity(messageId = d.messageId.toByteArray(), conversationId = cid, senderId = sender.userId,
                     outgoing = false, sentMs = sent, receivedMs = received,
-                    body = loc?.let { LocationCodec.fallbackText(it.latE7, it.lonE7) } ?: d.text, status = MessageStatus.DELIVERED,
-                    kind = when { photo != null -> MessageKind.PHOTO; loc != null -> MessageKind.LOCATION; else -> MessageKind.TEXT },
-                    systemData = loc?.toByteArray()))
+                    body = IncomingAttachments.fileBody(file) ?: loc?.let { LocationCodec.fallbackText(it.latE7, it.lonE7) } ?: d.text, status = MessageStatus.DELIVERED,
+                    kind = when { file != null -> MessageKind.FILE; photo != null -> MessageKind.PHOTO; loc != null -> MessageKind.LOCATION; else -> MessageKind.TEXT },
+                    systemData = IncomingAttachments.fileData(file) ?: loc?.toByteArray()))
                 if (id != -1L) {
                     if (photo != null) photos.store(id, photo)
+                    if (file is FileShareCheck.Result.Valid) photos.storeFile(id, file.share)
                     if (loc != null) live?.onStart(cid, sender.userId, d.messageId.toByteArray(), loc, sent, received)
                     conversations.incrementUnread(cid)
                     conversations.touch(cid, sent)

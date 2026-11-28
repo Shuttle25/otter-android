@@ -29,6 +29,8 @@
     <string name="chats_preview_location">📍 Местоположение</string>
     <string name="chats_preview_live_location">📍 Трансляция местоположения</string>
     <string name="chats_preview_photo_caption">Фото: %1$s</string>
+    <string name="chats_preview_file">📎 Файл</string>
+    <string name="chats_preview_file_caption">📎 %1$s</string>
     <string name="chats_system_reset">%1$s восстановил(а) аккаунт</string>
     <string name="chats_system_key_changed">%1$s: ключ безопасности изменился</string>
     <string name="news_title">Новости Выдры</string>

@@ -140,7 +140,7 @@ class FileFlowTest {
         a.media.drainOnce(a.session!!)
         assertTrue(a.db.attachmentDao().parts(local).all { it.state == AttachmentState.UPLOADED })
         eventually(what = "B gets the envelope") { b.lastIncoming() != null }
-        assertEquals(fallback, b.lastIncoming()!!.body)
+        b.lastIncoming()!!.let { assertEquals(MessageKind.FILE, it.kind); assertEquals("", it.body) } // the fallback text is for apps < 0.15
     }
 
     @Test fun captionFollowsTheFallbackLine() = runBlocking {
@@ -199,7 +199,7 @@ class FileFlowTest {
         assertTrue("held again", a.db.outboxDao().forMessage(local).single().held)
         eventually(what = "every part up") { a.db.attachmentDao().parts(local).all { it.state == AttachmentState.UPLOADED } }
         eventually(what = "B gets it after retry") { b.lastIncoming() != null }
-        assertEquals(fallback, b.lastIncoming()!!.body)
+        b.lastIncoming()!!.let { assertEquals(MessageKind.FILE, it.kind); assertEquals("", it.body) } // the fallback text is for apps < 0.15
     }
 
     @Test fun deletingRemovesEveryPartFile() = runBlocking {

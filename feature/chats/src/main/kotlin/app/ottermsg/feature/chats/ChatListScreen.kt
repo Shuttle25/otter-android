@@ -100,6 +100,8 @@ internal fun ChatRowItem(row: ChatRow, me: ByteArray, names: Names, onToggleMute
     val body = when {
         row.location == LocationPreview.LIVE -> stringResource(R.string.chats_preview_live_location)
         row.location == LocationPreview.PIN -> stringResource(R.string.chats_preview_location)
+        row.file -> if (row.preview.isNullOrBlank()) stringResource(R.string.chats_preview_file)
+            else stringResource(R.string.chats_preview_file_caption, row.preview)
         !row.photo -> row.preview
         row.preview.isNullOrBlank() -> stringResource(R.string.chats_preview_photo)
         else -> stringResource(R.string.chats_preview_photo_caption, row.preview)

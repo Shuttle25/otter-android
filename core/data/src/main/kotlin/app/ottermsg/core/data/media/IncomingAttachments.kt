@@ -5,6 +5,7 @@ import app.ottermsg.core.database.entity.AttachmentEntity
 import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.proto.v1.Attachment
 import app.ottermsg.proto.v1.DataMessage
+import app.ottermsg.proto.v1.FileShare
 
 /** Receiving side of photos (D46/D47): what an incoming attachment must look like and how it is stored. */
 object IncomingAttachments {
@@ -22,16 +23,60 @@ object IncomingAttachments {
             digest = a.digest.toByteArray(), size = a.size, mime = a.mime, width = a.width, height = a.height,
             thumb = a.thumbnail.toByteArray().takeIf { it.isNotEmpty() }, file = files.newName(), state = AttachmentState.REMOTE, auto = auto))
     }
+
+    /**
+     * D147: the checked file of [d], or null when [d] has none. Invalid shares come back as Invalid (shown, never fetched);
+     * a valid share loses a thumbnail that does not decode.
+     */
+    fun fileOrNull(d: DataMessage, check: FileShareCheck = FileShareCheck()): FileShareCheck.Result? {
+        if (!d.hasFile()) return null
+        val r = check.check(d.file)
+        if (r !is FileShareCheck.Result.Valid || r.share.thumbnail.isEmpty) return r
+        val t = r.share.thumbnail.toByteArray()
+        val bmp = runCatching { android.graphics.BitmapFactory.decodeByteArray(t, 0, t.size) }.getOrNull()
+            ?: return FileShareCheck.Result.Valid(r.share.toBuilder().clearThumbnail().build())
+        bmp.recycle()
+        return r
+    }
+
+    /** Stores the parts of [f] for message [localId] as REMOTE; files never auto-download. Call inside the receiver's transaction. */
+    suspend fun insertParts(db: OtterDatabase, files: MediaFiles, localId: Long, f: FileShare) {
+        val mime = FileNames.mimeFor(f.name)
+        f.partsList.forEachIndexed { i, p ->
+            db.attachmentDao().insert(AttachmentEntity(messageLocalId = localId, partIndex = i, blobKey = p.blobKey.toByteArray(),
+                key = p.key.toByteArray(), digest = p.digest.toByteArray(), size = p.size, mime = mime, width = f.width, height = f.height,
+                thumb = if (i == 0) f.thumbnail.toByteArray().takeIf { it.isNotEmpty() } else null,
+                file = files.newName(), state = AttachmentState.REMOTE, auto = false))
+        }
+    }
+
+    /** What the message row keeps: the share without part keys. */
+    fun stored(f: FileShare): ByteArray = f.toBuilder().clearParts().build().toByteArray()
+
+    /** Message body of a received file: its caption («» for an invalid share); null when there is no file. */
+    fun fileBody(r: FileShareCheck.Result?): String? = when (r) {
+        null -> null
+        is FileShareCheck.Result.Valid -> r.share.caption
+        is FileShareCheck.Result.Invalid -> ""
+    }
+
+    /** Message systemData of a received file: the stored share, null for an invalid share (bubble «Не удалось прочитать файл»). */
+    fun fileData(r: FileShareCheck.Result?): ByteArray? = (r as? FileShareCheck.Result.Valid)?.let { stored(it.share) }
 }
 
 /** Receivers' handle on incoming photos: stores them with the current auto-download policy and wakes the transfers. */
 @javax.inject.Singleton
 class IncomingPhotos @javax.inject.Inject constructor(
     private val db: OtterDatabase, private val files: MediaFiles, private val settings: app.ottermsg.core.data.settings.Settings,
-    private val media: MediaTransfers,
+    private val media: MediaTransfers, private val fileCheck: FileShareCheck = FileShareCheck(),
 ) {
     suspend fun store(localId: Long, a: Attachment) =
         IncomingAttachments.insert(db, files, localId, a, auto = settings.photoAutoDownload() != app.ottermsg.core.data.settings.Settings.AUTO_MANUAL)
+
+    /** D147: the checked file of [d] (receivers' rules with this build's slice), or null when it has none. */
+    fun fileOf(d: DataMessage): FileShareCheck.Result? = IncomingAttachments.fileOrNull(d, fileCheck)
+
+    suspend fun storeFile(localId: Long, f: FileShare) = IncomingAttachments.insertParts(db, files, localId, f)
 
     fun kick() = media.kick()
 }
