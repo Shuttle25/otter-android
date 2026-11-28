@@ -40,6 +40,10 @@ internal object TransferRows {
         db.attachmentDao().parts(localId).forEach { db.attachmentDao().update(it.copy(attempts = attempts)) }
     }
 
+    fun setDoneChunks(db: OtterDatabase, localId: Long, done: Int) = runBlocking {
+        db.attachmentDao().parts(localId).forEach { db.attachmentDao().update(it.copy(doneChunks = done)) }
+    }
+
     fun file(db: OtterDatabase, outgoing: Boolean, vararg states: Int) = insert(db, MessageKind.FILE, outgoing, *states)
 
     /** Runs the main looper until [cond] holds, at most [ms]. */

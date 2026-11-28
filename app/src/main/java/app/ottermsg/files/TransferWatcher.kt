@@ -28,7 +28,8 @@ import javax.inject.Singleton
  * holds the lease: when they begin to move, when a service stopped while they still move, and when the app comes to
  * the foreground after Android refused a background start. The service stops itself. A service parked because the
  * connection stayed down ([FileTransferService.parked]) is started again only on the next app foreground or once the
- * connection is Online again (e.g. a push woke the engine); parked is never left set while Online.
+ * connection is Online again (e.g. a push woke the engine); parked is never left set while Online. The wanted-start
+ * value is deduplicated before the debounce: progress writes re-emit the same value and must not starve it.
  */
 @Singleton
 class TransferWatcher @Inject constructor(@ApplicationContext private val context: Context, private val db: OtterDatabase,
@@ -49,10 +50,12 @@ class TransferWatcher @Inject constructor(@ApplicationContext private val contex
         }
         // also when the offline timer parks the service just after Online was seen (parked while Online)
         launch { combine(link.online(), FileTransferService.parked) { on, p -> on && p }.filter { it }.collect { FileTransferService.parked.value = false } }
-        val moving = db.attachmentDao().observeActiveFileTransfers().map { it.isNotEmpty() }
+        // every chunk rewrites the row and Room re-emits: only changes may reach the debounce, or chunks landing
+        // faster than DEBOUNCE_MS restart its timer forever and the service never starts
+        val moving = db.attachmentDao().observeActiveFileTransfers().map { it.isNotEmpty() }.distinctUntilChanged()
         // a start is wanted (keyed by the foreground count) only while parts move without a running or parked service
         combine(moving, FileTransferService.running, foregrounds, FileTransferService.parked) { m, r, f, p -> if (m && !r && !p) f else null }
-            .debounce(DEBOUNCE_MS).distinctUntilChanged().filterNotNull().collect { tryStart() }
+            .distinctUntilChanged().debounce(DEBOUNCE_MS).distinctUntilChanged().filterNotNull().collect { tryStart() }
     }
 
     private fun tryStart() {

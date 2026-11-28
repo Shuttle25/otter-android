@@ -68,6 +68,21 @@ class TransferWatcherTest {
         TransferRows.until(what = "second start") { starts.get() == 2 }
     }
 
+    /** Chunks landing every ~50 ms re-emit the same "moving" value; the debounce must not restart on each and starve. */
+    @Test fun startsWhileChunksKeepLanding() {
+        watch()
+        val id = TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        val chunks = Thread {
+            var n = 0
+            while (!stop.get()) { TransferRows.setDoneChunks(db, id, ++n); Thread.sleep(50) }
+        }.apply { start() }
+        try {
+            Thread.sleep(1_500)
+            assertEquals("started once while chunks land", 1, starts.get())
+        } finally { stop.set(true); chunks.join() }
+    }
+
     @Test fun photosAloneNeverStartTheService() {
         watch()
         TransferRows.insert(db, MessageKind.PHOTO, true, AttachmentState.UPLOADING)
