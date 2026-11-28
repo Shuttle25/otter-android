@@ -61,6 +61,7 @@ object DataModule {
     @Provides fun groupStore(r: GroupRepository): GroupStore = r
     @Provides fun networkInfo(n: AndroidNetworkInfo): NetworkInfo = n
     @Provides fun photoStore(r: MediaRepository): PhotoStore = r
+    @Provides fun fileStore(r: MediaRepository): app.ottermsg.core.data.media.FileStore = r
     @Provides fun fileSender(r: MessageRepository): app.ottermsg.core.data.media.FileSender = r
     @Provides fun fileSealer(): app.ottermsg.core.data.media.FileSealer = app.ottermsg.core.data.media.FileSealer()
     @Provides fun fileShareCheck(): app.ottermsg.core.data.media.FileShareCheck = app.ottermsg.core.data.media.FileShareCheck()

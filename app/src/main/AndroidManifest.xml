@@ -63,6 +63,9 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
+        <!-- D147: decrypting proxy descriptors for «Открыть в…» / «Поделиться»; read grants per intent only -->
+        <provider android:name=".files.FileContentProvider" android:authorities="${applicationId}.filecontent"
+            android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".push.OtterMessagingService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>

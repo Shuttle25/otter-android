@@ -83,7 +83,6 @@ class TestGraph(
     val gallery = GallerySaver(ApplicationProvider.getApplicationContext(), photoLoader)
     val media = MediaTransfers(db, accounts, files, settings, NetworkInfo { unmetered }, gallery, outbox, clock)
     val incomingPhotos = IncomingPhotos(db, files, settings, media, app.ottermsg.core.data.media.FileShareCheck(slice = fileSlice))
-    val photos = MediaRepository(db, photoLoader, gallery, media, files)
     val applier = GroupApplier(db, accounts, directory, clock)
     val resets = app.ottermsg.core.data.messaging.SessionResets(db, signal, outbox, clock)
     val live = app.ottermsg.core.data.location.LiveLocationApplier(db, clock)
@@ -97,6 +96,9 @@ class TestGraph(
     @Volatile var freeBytes = Long.MAX_VALUE
     val messages = MessageRepository(db, accounts, outbox, clock, files, PhotoPrep(), media, alerts,
         sealer = app.ottermsg.core.data.media.FileSealer(slice = fileSlice), freeSpace = { freeBytes })
+    val photos = MediaRepository(db, photoLoader, gallery, media, files, ApplicationProvider.getApplicationContext(),
+        app.ottermsg.core.data.media.DownloadsSaver(ApplicationProvider.getApplicationContext()), messages,
+        app.ottermsg.core.data.media.FileShareCheck(slice = fileSlice))
     /** Counts SendTrigger.now() calls (the app wakes WakeScheduler there). */
     val sendTriggers = java.util.concurrent.atomic.AtomicInteger()
     val location = app.ottermsg.core.data.location.LocationSender(db, outbox, messages, accounts, clock,

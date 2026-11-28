@@ -18,6 +18,7 @@ import app.ottermsg.core.data.push.PushMonitor
 import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.data.sync.ForegroundSync
+import app.ottermsg.files.FileContentProvider
 import app.ottermsg.notify.Channels
 import app.ottermsg.notify.MessageNotifier
 import app.ottermsg.push.PushAvailability
@@ -60,8 +61,13 @@ class OtterApp : Application(), Configuration.Provider {
             appLock.init()
             var was = appLock.enabled.value
             // Turned on just now: notifications already shown may carry text and «Ответить».
-            appLock.enabled.collect { on -> if (on && !was) notifier.get().hideAll(); was = on }
+            appLock.enabled.collect { on ->
+                if (on && !was) { notifier.get().hideAll(); FileContentProvider.revokeAll(this@OtterApp) }
+                was = on
+            }
         }
+        // D147: when the lock engages, apps given a file lose their read grants.
+        appScope.launch { appLock.locked.collect { if (it) FileContentProvider.revokeAll(this@OtterApp) } }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStop(owner: LifecycleOwner) = appLock.onBackground()
             override fun onStart(owner: LifecycleOwner) = appLock.onForeground() // synchronous: no chat frame before the lock

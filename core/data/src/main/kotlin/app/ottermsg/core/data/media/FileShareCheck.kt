@@ -4,7 +4,7 @@ import app.ottermsg.core.crypto.BlobCipher
 import app.ottermsg.proto.v1.FileShare
 
 /** D147 receiver rules: anything else becomes «Не удалось прочитать файл» and nothing is downloaded. */
-class FileShareCheck(private val slice: Long = FileLimits.SLICE, private val maxFile: Long = FileLimits.MAX_FILE) {
+class FileShareCheck(val slice: Long = FileLimits.SLICE, private val maxFile: Long = FileLimits.MAX_FILE) {
     sealed interface Result {
         data class Valid(val share: FileShare) : Result
         data class Invalid(val reason: String) : Result

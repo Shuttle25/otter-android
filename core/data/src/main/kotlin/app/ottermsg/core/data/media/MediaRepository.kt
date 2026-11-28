@@ -13,6 +13,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
+import android.content.Context
+import androidx.room.withTransaction
+import app.ottermsg.core.crypto.BlobCipher
+import app.ottermsg.core.data.messaging.ConversationStore
+import app.ottermsg.core.database.entity.MessageEntity
+import app.ottermsg.core.database.model.MessageKind
+import app.ottermsg.core.database.model.MessageStatus
+import app.ottermsg.proto.v1.FileShare
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.combine
 
 /** What the conversation and viewer screens need from photos (a fake in UI tests). */
 interface PhotoStore {
@@ -36,9 +46,51 @@ interface PhotoStore {
 @Singleton
 class MediaRepository @Inject constructor(
     private val db: OtterDatabase, private val loader: PhotoLoader, private val gallery: GallerySaver, private val media: MediaTransfers,
-    private val files: MediaFiles,
-) : PhotoStore {
+    private val files: MediaFiles, @ApplicationContext private val context: Context, private val downloads: DownloadsSaver,
+    private val messages: ConversationStore, private val fileCheck: FileShareCheck,
+) : PhotoStore, FileStore {
     private val dao = db.attachmentDao()
+
+    override fun observeFile(localId: Long): Flow<FileUi?> =
+        combine(db.messageDao().observeOne(localId), dao.observeParts(localId)) { m, parts -> m?.let { fileUi(it, parts) } }
+
+    override suspend fun downloadFile(localId: Long) {
+        val queued = db.withTransaction {
+            dao.parts(localId).filter { it.state == AttachmentState.REMOTE || it.state == AttachmentState.FAILED }
+                .onEach { dao.update(it.copy(state = AttachmentState.QUEUED, attempts = 0, nextAttemptMs = 0)) }.isNotEmpty()
+        }
+        if (queued) media.kick()
+    }
+
+    override suspend fun cancel(localId: Long) {
+        val m = db.messageDao().get(localId)?.takeIf { it.kind == MessageKind.FILE } ?: return
+        if (m.outgoing) {
+            if (m.status == MessageStatus.PENDING) messages.deleteLocal(localId)
+            return
+        }
+        val names = db.withTransaction {
+            dao.parts(localId).filter { it.state == AttachmentState.QUEUED }.mapNotNull { p ->
+                dao.update(p.copy(state = AttachmentState.REMOTE, doneChunks = 0, attempts = 0, nextAttemptMs = 0))
+                p.file
+            }
+        }
+        withContext(Dispatchers.IO) { names.forEach { files.part(it).delete() } }
+    }
+
+    override suspend fun contentUri(localId: Long): Uri? {
+        val m = db.messageDao().get(localId) ?: return null
+        val share = FileReaders.share(m) ?: return null
+        if (!FileReaders.readable(m.outgoing, dao.parts(localId))) return null
+        return FileReaders.uri(context.packageName, localId, share.name)
+    }
+
+    override fun downloadsNeedPermission(): Boolean = downloads.needsPermission()
+
+    override suspend fun saveToDownloads(localId: Long): Boolean = withContext(Dispatchers.IO) {
+        val share = FileReaders.share(db.messageDao().get(localId)) ?: return@withContext false
+        val reader = FileReaders.open(db, files, localId, fileCheck.slice) ?: return@withContext false
+        reader.use { downloads.save(share.name, FileNames.mimeFor(share.name), it) }
+    }
 
     override fun observe(conversationId: Long): Flow<Map<Long, AttachmentEntity>> =
         dao.observeConversation(conversationId).map { list -> list.associateBy { it.messageLocalId } }
@@ -69,4 +121,35 @@ class MediaRepository @Inject constructor(
 
     override fun newCameraFile(): File = File(files.tempDir("camera"), UUID.randomUUID().toString() + ".jpg")
     override fun discard(file: File) { file.delete() }
+}
+
+/**
+ * D147: the combined state of a file's parts. Any FAILED → FAILED, any GONE → GONE, all done → READY, nothing moving
+ * (e.g. a cancelled download with some parts finished) → REMOTE, else MOVING with Σ done chunks / Σ chunks.
+ */
+internal fun fileUi(m: MessageEntity, parts: List<AttachmentEntity>): FileUi? {
+    if (m.kind != MessageKind.FILE) return null
+    val share = m.systemData?.let { runCatching { FileShare.parseFrom(it) }.getOrNull() }
+    val name = share?.let { FileNames.sanitize(it.name) } ?: ""
+    fun done(p: AttachmentEntity) = p.state == AttachmentState.DOWNLOADED || p.state == AttachmentState.UPLOADED
+    val state = when {
+        share == null -> FileState.INVALID
+        parts.any { it.state == AttachmentState.NOT_IN_BACKUP } -> FileState.NOT_IN_BACKUP
+        parts.isEmpty() -> FileState.INVALID
+        parts.any { it.state == AttachmentState.FAILED || it.state == AttachmentState.UPLOAD_FAILED } -> FileState.FAILED
+        parts.any { it.state == AttachmentState.GONE } -> FileState.GONE
+        parts.all(::done) -> FileState.READY
+        parts.none { it.state == AttachmentState.QUEUED || it.state == AttachmentState.UPLOADING } -> FileState.REMOTE
+        else -> FileState.MOVING
+    }
+    fun chunks(p: AttachmentEntity) = (p.size + BlobCipher.CHUNK - 1) / BlobCipher.CHUNK
+    val total = parts.sumOf(::chunks)
+    val moved = parts.sumOf { if (done(it)) chunks(it) else it.doneChunks.toLong().coerceIn(0, chunks(it)) }
+    val progress = when {
+        state == FileState.READY -> 1f
+        total <= 0 -> 0f
+        else -> (moved.toDouble() / total).toFloat()
+    }
+    return FileUi(name, share?.size ?: 0, FileNames.kind(name), FileNames.risky(name), state, progress, m.outgoing,
+        share?.originalPhoto ?: false, parts.firstOrNull()?.thumb ?: share?.thumbnail?.takeIf { !it.isEmpty }?.toByteArray())
 }

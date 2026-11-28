@@ -11,6 +11,7 @@ import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.entity.AttachmentEntity
 import app.ottermsg.core.database.model.AttachmentState
+import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.network.NodeApi
 import app.ottermsg.core.network.RpcException
 import app.ottermsg.proto.v1.BlobFetched
@@ -158,6 +159,8 @@ class MediaTransfers @Inject constructor(
                 val expected = minOf(BlobCipher.CHUNK.toLong(), a.size - idx.toLong() * BlobCipher.CHUNK).toInt()
                 // C17: a chunk is an exact slice of the ciphertext; anything else is refused before it touches the disk.
                 if (data.size != expected) throw IOException("blob chunk $idx: ${data.size} bytes, expected $expected")
+                // D147: cancelled meanwhile (back to REMOTE, .part deleted): stop without recreating it
+                if (dao.get(a.id)?.state != AttachmentState.QUEUED) { withContext(Dispatchers.IO) { part.delete() }; return }
                 withContext(Dispatchers.IO) { part.appendBytes(data) }
                 dao.progress(a.id, idx + 1)
             }
@@ -171,8 +174,15 @@ class MediaTransfers @Inject constructor(
                 return
             }
             withContext(Dispatchers.IO) { check(part.renameTo(files.file(name))) { "rename failed" } }
-            dao.update(a.copy(file = name, state = AttachmentState.DOWNLOADED, doneChunks = chunks, ackPending = true, attempts = 0))
-            if (settings.photoSaveToGallery() && !gallery.needsPermission()) gallery.save(a.messageLocalId)
+            val kept = db.withTransaction {
+                if (dao.get(a.id)?.state != AttachmentState.QUEUED) return@withTransaction false // cancelled meanwhile
+                dao.update(a.copy(file = name, state = AttachmentState.DOWNLOADED, doneChunks = chunks, ackPending = true, attempts = 0))
+                true
+            }
+            if (!kept) { withContext(Dispatchers.IO) { files.file(name).delete() }; return }
+            // photos only: a file part (even one named .jpg) never lands in Pictures
+            if (settings.photoSaveToGallery() && !gallery.needsPermission() &&
+                db.messageDao().get(a.messageLocalId)?.kind == MessageKind.PHOTO) gallery.save(a.messageLocalId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: RpcException) {

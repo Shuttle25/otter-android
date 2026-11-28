@@ -1,6 +1,12 @@
 package app.ottermsg.core.data.media
 
 import android.net.Uri
+import app.ottermsg.core.database.OtterDatabase
+import app.ottermsg.core.database.entity.AttachmentEntity
+import app.ottermsg.core.database.entity.MessageEntity
+import app.ottermsg.core.database.model.AttachmentState
+import app.ottermsg.core.database.model.MessageKind
+import app.ottermsg.proto.v1.FileShare
 
 enum class SendFileResult { Ok, Empty, TooLarge, NoSpace, Unreadable, NotAllowed }
 
@@ -14,3 +20,55 @@ interface FileSender {
 
 /** Free bytes on the data partition (fake in tests). */
 fun interface FreeSpace { fun bytes(): Long }
+
+enum class FileState { REMOTE, MOVING, READY, FAILED, GONE, NOT_IN_BACKUP, INVALID }
+
+/** One file message as the bubble and the media screens show it (all parts combined). */
+data class FileUi(val name: String, val size: Long, val kind: FileKind, val risky: Boolean, val state: FileState,
+                  val progress: Float, val outgoing: Boolean, val original: Boolean, val thumb: ByteArray?)
+
+/** D147: download, cancel, open, save (a fake in UI tests). */
+interface FileStore {
+    fun observeFile(localId: Long): kotlinx.coroutines.flow.Flow<FileUi?>
+    /** Every REMOTE/FAILED part → QUEUED. */
+    suspend fun downloadFile(localId: Long)
+    /** Incoming: back to «Скачать» (partial ciphertext deleted); outgoing PENDING: deleted like «Удалить». */
+    suspend fun cancel(localId: Long)
+    /** content:// URI for ACTION_VIEW / ACTION_SEND (read grant added by the caller), or null when not readable. */
+    suspend fun contentUri(localId: Long): Uri?
+    fun downloadsNeedPermission(): Boolean
+    suspend fun saveToDownloads(localId: Long): Boolean
+}
+
+/** D147: plaintext of stored files, decrypted on demand (FileContentProvider, Downloads); never written to app storage. */
+object FileReaders {
+    fun authority(packageName: String) = "$packageName.filecontent"
+
+    /** `content://<pkg>.filecontent/<localId>/<name>`. */
+    fun uri(packageName: String, localId: Long, name: String): Uri =
+        Uri.Builder().scheme("content").authority(authority(packageName)).appendPath(localId.toString()).appendPath(name).build()
+
+    /** The share of a FILE message with its name sanitized again, or null. */
+    fun share(m: MessageEntity?): FileShare? {
+        if (m?.kind != MessageKind.FILE) return null
+        val s = m.systemData?.let { runCatching { FileShare.parseFrom(it) }.getOrNull() } ?: return null
+        return s.toBuilder().setName(FileNames.sanitize(s.name)).build()
+    }
+
+    /** Every part's ciphertext is complete on the phone: downloaded, or an own original (on disk from the start). */
+    fun readable(outgoing: Boolean, parts: List<AttachmentEntity>): Boolean = parts.isNotEmpty() && parts.all {
+        it.file != null && if (outgoing) it.state == AttachmentState.UPLOADING || it.state == AttachmentState.UPLOADED
+            else it.state == AttachmentState.DOWNLOADED
+    }
+
+    /** A reader over message [localId]'s parts, or null when it is not a readable file. The caller closes it. */
+    suspend fun open(db: OtterDatabase, files: MediaFiles, localId: Long, slice: Long = FileLimits.SLICE): MultiPartReader? {
+        val m = db.messageDao().get(localId) ?: return null
+        val share = share(m) ?: return null
+        val parts = db.attachmentDao().parts(localId)
+        if (!readable(m.outgoing, parts)) return null
+        return runCatching {
+            MultiPartReader(parts.map { MultiPartReader.Src(files.file(it.file!!), it.key, it.blobKey) }, share.size, slice)
+        }.getOrNull()
+    }
+}
