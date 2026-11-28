@@ -38,6 +38,10 @@ object BlobCipher {
     fun decrypt(file: File, key: ByteArray, aad: ByteArray): InputStream =
         aead(key).newDecryptingStream(file.inputStream().buffered(), aad)
 
+    /** Random-access plaintext of a blob file (D147 open-in-app); tampering fails the read with an IOException. */
+    fun seekable(file: File, key: ByteArray, aad: ByteArray): java.nio.channels.SeekableByteChannel =
+        aead(key).newSeekableDecryptingChannel(java.io.RandomAccessFile(file, "r").channel, aad)
+
     /** SHA-256 of every [chunk]-sized piece of [file] (the hashes in BLOB_META). */
     fun chunkHashes(file: File, chunk: Int = CHUNK): List<ByteArray> = file.inputStream().buffered().use { s ->
         val buf = ByteArray(chunk)
