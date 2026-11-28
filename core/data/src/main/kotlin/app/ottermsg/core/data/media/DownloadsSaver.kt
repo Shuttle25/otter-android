@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.OutputStream
@@ -34,6 +35,7 @@ class DownloadsSaver @Inject constructor(@ApplicationContext private val context
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveMediaStore(name, mime, reader) else saveLegacy(name, mime, reader)
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveMediaStore(name: String, mime: String, reader: MultiPartReader): Boolean {
         val r = context.contentResolver
         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI

@@ -20,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import kotlin.random.Random
 
-/** D147: files a killed process left behind (strip copies and temps, unreferenced media) go at the next start. */
+/** D147: files a killed process left behind (strip, pick and camera copies, temps, unreferenced media) go at the next start. */
 @RunWith(RobolectricTestRunner::class)
 class MediaSweeperTest {
     private val clock = TestClock()
@@ -55,12 +55,15 @@ class MediaSweeperTest {
         val freshCopy = file(File(g.files.tempDir("strip"), g.files.newName()), 60_000)
         val pickTemp = file(File(g.files.tempDir("pick"), "abc.img1234.strip"), 2 * hour)
         val picked = file(File(g.files.tempDir("pick"), "abc.img"), 2 * hour)
+        val freshPicked = file(File(g.files.tempDir("pick"), "def.img"), 60_000)
+        val shot = file(File(g.files.tempDir("camera"), "ghi.jpg"), 2 * hour)
+        val freshShot = file(File(g.files.tempDir("camera"), "jkl.jpg"), 60_000)
         val filesTemp = file(File(ctx.filesDir, "x/IMG.jpg5678.strip"), 2 * hour)
 
         MediaSweeper(g.db, g.files, clock).sweep()
 
-        listOf(orphan, orphanPart, stripCopy, pickTemp, filesTemp).forEach { assertFalse("${it.name} left", it.exists()) }
-        listOf(referenced, part, sealing, freshCopy, picked).forEach { assertTrue("${it.name} deleted", it.exists()) }
+        listOf(orphan, orphanPart, stripCopy, pickTemp, picked, shot, filesTemp).forEach { assertFalse("${it.name} left", it.exists()) }
+        listOf(referenced, part, sealing, freshCopy, freshPicked, freshShot).forEach { assertTrue("${it.name} deleted", it.exists()) }
         assertEquals(setOf(referenced.name, part.name, sealing.name), g.files.mediaDir.listFiles()!!.map { it.name }.toSet())
     }
 }

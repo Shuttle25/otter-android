@@ -153,4 +153,17 @@ class TransferWatcherTest {
         link.connected.value = true // e.g. a push woke the engine
         TransferRows.until(what = "started when online") { starts.get() == 1 }
     }
+
+    /** The offline timer may park the service just after Online cleared it: parked while Online is cleared again. */
+    @Test fun parkedWhileOnlineIsClearedAndTheServiceStarts() {
+        watch()
+        TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        TransferRows.until(what = "started") { starts.get() == 1 }
+        FileTransferService.running.value = true
+        Thread.sleep(300)
+        FileTransferService.parked.value = true // the race: set after the watcher saw Online
+        FileTransferService.running.value = false
+        TransferRows.until(what = "parked cleared") { !FileTransferService.parked.value }
+        TransferRows.until(what = "started again") { starts.get() == 2 }
+    }
 }

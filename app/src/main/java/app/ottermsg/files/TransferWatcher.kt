@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -27,7 +28,7 @@ import javax.inject.Singleton
  * holds the lease: when they begin to move, when a service stopped while they still move, and when the app comes to
  * the foreground after Android refused a background start. The service stops itself. A service parked because the
  * connection stayed down ([FileTransferService.parked]) is started again only on the next app foreground or once the
- * connection is Online again (e.g. a push woke the engine).
+ * connection is Online again (e.g. a push woke the engine); parked is never left set while Online.
  */
 @Singleton
 class TransferWatcher @Inject constructor(@ApplicationContext private val context: Context, private val db: OtterDatabase,
@@ -46,7 +47,8 @@ class TransferWatcher @Inject constructor(@ApplicationContext private val contex
         launch(Dispatchers.Main) {
             lifecycle()?.addObserver(object : DefaultLifecycleObserver { override fun onStart(owner: LifecycleOwner) = onForeground() })
         }
-        launch { link.online().collect { if (it) FileTransferService.parked.value = false } }
+        // also when the offline timer parks the service just after Online was seen (parked while Online)
+        launch { combine(link.online(), FileTransferService.parked) { on, p -> on && p }.filter { it }.collect { FileTransferService.parked.value = false } }
         val moving = db.attachmentDao().observeActiveFileTransfers().map { it.isNotEmpty() }
         // a start is wanted (keyed by the foreground count) only while parts move without a running or parked service
         combine(moving, FileTransferService.running, foregrounds, FileTransferService.parked) { m, r, f, p -> if (m && !r && !p) f else null }
