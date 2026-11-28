@@ -117,4 +117,5 @@
     <string name="risky_text">This file can install an app or change your phone. Open it only if you trust the sender — %1$s. Otter updates come only through «Otter News».</string>
     <string name="risky_open">Open anyway</string>
     <string name="risky_cancel">Cancel</string>
+    <string name="conv_open_profile">Open profile</string>
 </resources>

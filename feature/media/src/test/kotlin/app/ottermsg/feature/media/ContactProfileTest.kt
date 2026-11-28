@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -34,8 +38,17 @@ import app.ottermsg.core.ui.theme.ThemeMode
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import app.ottermsg.core.data.calls.CallNotice
+import app.ottermsg.core.data.calls.CallStarter
+import app.ottermsg.core.data.calls.CallState
+import app.ottermsg.core.data.calls.Peer
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -74,6 +87,8 @@ class ContactProfileTest {
         val contacts = MutableStateFlow(contacts)
         val revoked = MutableStateFlow(revoked)
         val muted = mutableListOf<Pair<Long, Boolean>>()
+        /** A slow write: a second tap that did not wait for it would read the old flag. */
+        var writeDelayMs = 0L
         override fun observeMessages(conversationId: Long) = MutableStateFlow<List<MessageEntity>>(emptyList())
         override fun observeConversation(conversationId: Long) = conv
         override fun observeContacts() = contacts
@@ -84,6 +99,7 @@ class ContactProfileTest {
         override suspend fun setDraft(conversationId: Long, draft: String) {}
         override suspend fun markConversationRead(conversationId: Long) {}
         override suspend fun setMuted(conversationId: Long, muted: Boolean) {
+            if (writeDelayMs > 0) delay(writeDelayMs)
             this.muted += conversationId to muted
             conv.value = conv.value?.copy(muted = muted)
         }
@@ -120,6 +136,14 @@ class ContactProfileTest {
         override suspend fun saveToDownloads(localId: Long) = false
     }
 
+    private class Calls(var push: Boolean = true, state: CallState = CallState.Idle) : CallStarter {
+        override val state = MutableStateFlow(state)
+        override val notices = MutableSharedFlow<CallNotice>()
+        val dialed = mutableListOf<Peer>()
+        override suspend fun peerHasPush(peer: ByteArray) = push
+        override fun dial(peer: Peer) { dialed += peer }
+    }
+
     private val dispatcher = StandardTestDispatcher()
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
@@ -127,8 +151,8 @@ class ContactProfileTest {
 
     private fun direct(muted: Boolean = false) = ConversationEntity(id = 7, peerUserId = peer, title = "Анна", lastActivityMs = 1, muted = muted)
     private fun vm(store: Store, media: SharedMediaSource = Media(SharedCounts(0, 0, 0, 0)), photos: PhotoStore = Photos(),
-                   files: FileStore = FileStore.NONE) =
-        ContactProfileViewModel(store, media, photos, files, SavedStateHandle(mapOf(ContactProfileViewModel.ARG_CID to 7L)))
+                   files: FileStore = FileStore.NONE, calls: CallStarter = CallStarter.NONE) =
+        ContactProfileViewModel(store, media, photos, files, SavedStateHandle(mapOf(ContactProfileViewModel.ARG_CID to 7L)), calls)
 
     // ---- view model ----
 
@@ -166,6 +190,83 @@ class ContactProfileTest {
         assertEquals(listOf(7L to true, 7L to false), store.muted)
     }
 
+    @Test fun twoQuickTapsEndInTheOriginalState() = runTest(dispatcher) {
+        val store = Store(direct(muted = false), listOf(contact("Анна", "anna"))).apply { writeDelayMs = 50 }
+        val vm = vm(store)
+        val events = mutableListOf<Boolean>()
+        backgroundScope.launch { vm.muteEvents.toList(events) }
+        runCurrent()
+        vm.toggleMute(); vm.toggleMute() // a double tap: the second must wait for the first write
+        advanceUntilIdle()
+        assertEquals(listOf(7L to true, 7L to false), store.muted)
+        assertEquals(listOf(true, false), events)
+    }
+
+    private fun callVm(calls: Calls, revoked: Boolean = false) = vm(
+        Store(direct(), listOf(contact("Анна", "anna")),
+            revoked = if (revoked) setOf(peer.joinToString("") { "%02x".format(it) }) else emptySet()),
+        calls = calls)
+
+    @Test fun callWithPushDialsOnce() = runTest(dispatcher) {
+        val calls = Calls(push = true)
+        val vm = callVm(calls)
+        val started = mutableListOf<Unit>()
+        backgroundScope.launch { vm.ui.collect {} }
+        backgroundScope.launch { vm.callStarted.toList(started) }
+        runCurrent()
+        vm.prepareCall(); vm.prepareCall(); runCurrent()
+        assertEquals(1, calls.dialed.size)
+        assertEquals(peer.toList(), calls.dialed[0].userId)
+        assertEquals(1, started.size)
+        assertFalse(vm.callWarning.value)
+    }
+
+    @Test fun callWithoutPushWarnsFirst() = runTest(dispatcher) {
+        val calls = Calls(push = false)
+        val vm = callVm(calls)
+        val started = mutableListOf<Unit>()
+        backgroundScope.launch { vm.ui.collect {} }
+        backgroundScope.launch { vm.callStarted.toList(started) }
+        runCurrent()
+        vm.prepareCall(); runCurrent()
+        assertTrue(vm.callWarning.value)
+        assertTrue(calls.dialed.isEmpty())
+        vm.dismissCallWarning(); runCurrent()
+        assertFalse(vm.callWarning.value)
+        assertTrue(calls.dialed.isEmpty())
+        vm.prepareCall(); runCurrent()
+        vm.confirmCall(); runCurrent()
+        assertEquals(1, calls.dialed.size)
+        assertEquals(1, started.size)
+        assertFalse(vm.callWarning.value)
+    }
+
+    @Test fun callInProgressOpensItWithoutDialing() = runTest(dispatcher) {
+        val calls = Calls(state = CallState.Outgoing(app.ottermsg.core.data.calls.CallId("ab"), Peer.of(peer, "Анна"), false, 0))
+        val vm = callVm(calls)
+        val started = mutableListOf<Unit>()
+        backgroundScope.launch { vm.ui.collect {} }
+        backgroundScope.launch { vm.callStarted.toList(started) }
+        runCurrent()
+        vm.prepareCall(); runCurrent()
+        assertEquals(1, started.size)
+        assertTrue(calls.dialed.isEmpty())
+    }
+
+    @Test fun noCallWhenNotCallable() = runTest(dispatcher) {
+        val calls = Calls(push = false)
+        val vm = callVm(calls, revoked = true)
+        val started = mutableListOf<Unit>()
+        backgroundScope.launch { vm.ui.collect {} }
+        backgroundScope.launch { vm.callStarted.toList(started) }
+        runCurrent()
+        vm.prepareCall(); runCurrent()
+        vm.confirmCall(); runCurrent()
+        assertFalse(vm.callWarning.value)
+        assertTrue(calls.dialed.isEmpty())
+        assertTrue(started.isEmpty())
+    }
+
     @Test fun previewsUsePhotoThumbsAndFileTiles() = runTest(dispatcher) {
         val bmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
         val recent = listOf(
@@ -174,9 +275,8 @@ class ContactProfileTest {
         )
         val file = FileUi("отчёт.pdf", 1000, FileKind.PDF, false, FileState.READY, 1f, false, false, null)
         val vm = vm(Store(direct(), emptyList()), Media(SharedCounts(1, 1, 0, 0), recent), Photos(mapOf(10L to bmp)), Files(mapOf(11L to file)))
-        backgroundScope.launch { vm.previews.collect {} }
-        runCurrent()
-        val p = vm.previews.value
+        // thumbnails are decoded off the main thread (Dispatchers.Default)
+        val p = vm.previews.first { it.size == 2 }
         assertEquals(listOf(10L, 11L), p.map { it.key })
         assertNotNull(p[0].image); assertFalse(p[0].file)
         assertNull(p[1].image); assertTrue(p[1].file)
@@ -225,7 +325,7 @@ class ContactProfileTest {
         compose.onNodeWithText("Ссылки").assertExists()
         compose.onNodeWithText("Места").assertDoesNotExist()
         compose.onNodeWithText("Пока нет вложений").assertDoesNotExist()
-        compose.onNodeWithText("Файлы").performClick()
+        compose.onNodeWithText("Файлы").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).performClick()
         compose.onNodeWithText("Ссылки").performClick()
         compose.onNodeWithText("Фото").performClick()
         assertEquals(listOf(MediaTab.PHOTOS, MediaTab.FILES, MediaTab.LINKS, MediaTab.PHOTOS), opened)

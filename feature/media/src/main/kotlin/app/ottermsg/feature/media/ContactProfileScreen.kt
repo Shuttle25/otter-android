@@ -67,9 +67,6 @@ import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.theme.Dimens
 import kotlinx.coroutines.launch
 
-/** Avatar of the contact profile (mockup 3). */
-private val AvatarProfileLarge = 88.dp
-
 @Composable
 fun ContactProfileRoute(
     onBack: () -> Unit, onOpenMedia: (MediaTab) -> Unit,
@@ -94,6 +91,8 @@ fun ContactProfileRoute(
             }
         }
     }
+    val mutedText = stringResource(R.string.profile_muted_done); val unmutedText = stringResource(R.string.profile_unmuted_done)
+    LaunchedEffect(Unit) { vm.muteEvents.collect { snackbar.showSnackbar(if (it) mutedText else unmutedText) } }
     LaunchedEffect(Unit) { vm.callStarted.collect { onCallStarted() } }
     LaunchedEffect(Unit) { vm.callNotices.collect { if (it == CallNotice.NotAvailable) snackbar.showSnackbar(unavailable) } }
     ContactProfileScreen(ui, previews, onBack,
@@ -127,7 +126,7 @@ fun ContactProfileScreen(
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Dimens.s4)) {
-                OtterAvatar(ui.name, ui.seed, AvatarProfileLarge)
+                OtterAvatar(ui.name, ui.seed, Dimens.avatarContactProfile)
                 Spacer(Modifier.height(Dimens.s4))
                 Text(ui.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() })
@@ -174,10 +173,10 @@ private fun ActionTile(icon: ImageVector, label: String, onClick: () -> Unit, mo
     }
 }
 
-/** «Фото 12» row: min 56 dp, one target. */
+/** «Фото 12» row: min 56 dp, one button. */
 @Composable
 private fun CountRow(icon: ImageVector, title: String, count: Int, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowMin).clickable(onClick = onClick).padding(horizontal = Dimens.s16),
+    Row(Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowMin).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Dimens.s16),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(Dimens.s16))

@@ -18,6 +18,7 @@ import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.database.entity.ConversationType
 import app.ottermsg.core.ui.components.MediaPreview
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -78,16 +80,19 @@ class ContactProfileViewModel @Inject constructor(
                 }
             }
         }) { it.toList() }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val muteLock = Mutex()
+    private val _muteEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+    /** The new mute state after a tap (snackbar, as in the chat). */
+    val muteEvents: SharedFlow<Boolean> = _muteEvents
 
     /** Taps are served one at a time, each from the stored flag after the previous write (as the chat's bell, D146). */
     fun toggleMute() {
         viewModelScope.launch {
             muteLock.withLock {
                 val muted = store.observeConversation(cid).first()?.muted != true
-                store.setMuted(cid, muted)
+                store.setMuted(cid, muted); _muteEvents.tryEmit(muted)
             }
         }
     }

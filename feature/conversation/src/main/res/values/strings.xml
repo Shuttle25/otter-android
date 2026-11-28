@@ -119,4 +119,5 @@
     <string name="risky_text">Этот файл может установить приложение или изменить телефон. Открывайте, только если доверяете отправителю — %1$s. Обновления Otter приходят только через «Новости Выдры».</string>
     <string name="risky_open">Всё равно открыть</string>
     <string name="risky_cancel">Отмена</string>
+    <string name="conv_open_profile">Открыть профиль</string>
 </resources>

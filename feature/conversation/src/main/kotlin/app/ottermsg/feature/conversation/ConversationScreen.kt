@@ -384,6 +384,7 @@ fun ConversationScreen(
             OtterTopBar(title, onBack = onBack, leading = {
                 OtterAvatar(title, ui.seed, Dimens.avatarTopBar, family = ui.family, news = ui.isNews); Spacer(Modifier.width(Dimens.s12))
             }, onTitleClick = when { ui.isGroup -> onOpenGroupInfo; ui.isNews -> null; else -> onOpenProfile },
+                onTitleClickLabel = if (!ui.isGroup && !ui.isNews) stringResource(R.string.conv_open_profile) else null,
                 subtitle = if (ui.isGroup) pluralStringResource(R.plurals.conv_members, ui.memberCount, ui.memberCount) else null,
                 actions = {
                     if (ui.loaded) { // a tap before the chat is read would flip a guessed flag

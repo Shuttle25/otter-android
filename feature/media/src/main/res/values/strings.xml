@@ -16,4 +16,6 @@
     <string name="profile_call_unavailable">Звонки недоступны: сервер не обновлён</string>
     <string name="profile_call_mic">Нужен доступ к микрофону</string>
     <string name="profile_settings">Настройки</string>
+    <string name="profile_muted_done">Уведомления выключены</string>
+    <string name="profile_unmuted_done">Уведомления включены</string>
 </resources>
