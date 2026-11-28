@@ -23,6 +23,7 @@ import app.ottermsg.proto.v1.Record
 import app.ottermsg.proto.v1.RecordBody
 import app.ottermsg.proto.v1.Status
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -182,6 +183,7 @@ class FileFlowTest {
         val cid = a.messages.conversationWith(b.me.userId)
         val local = a.messages.sendFile(cid, picked("a.pdf", 3000), "").second!!
         val second = a.db.attachmentDao().parts(local)[1].blobKey
+        val first = Content.parseFrom(a.db.outboxDao().forMessage(local).single().contentBytes).data
         node.failBlobFor = { k -> if (k.contentEquals(second)) Status.STATUS_QUOTA else null }
         a.online()
         eventually(what = "FAILED") { a.db.messageDao().get(local)!!.status == MessageStatus.FAILED }
@@ -190,16 +192,110 @@ class FileFlowTest {
         assertTrue("outbox row gone", a.db.outboxDao().forMessage(local).isEmpty())
 
         node.failBlobFor = null
+        a.offline() // look at the re-created row before it can go out
         assertTrue(a.messages.retry(local))
         val again = a.db.attachmentDao().parts(local)
+        val resent = Content.parseFrom(a.db.outboxDao().forMessage(local).single().contentBytes).data
+        assertEquals("same message_id", first.messageId, resent.messageId)
+        assertEquals(first.file.partsList.map { it.blobKey }, resent.file.partsList.map { it.blobKey })
+        assertEquals(first.text, resent.text)
         failed.zip(again).forEach { (o, n) ->
             assertArrayEquals("same record id", recordBody(o.metaRecord!!).id.toByteArray(), recordBody(n.metaRecord!!).id.toByteArray())
             assertEquals(FileLimits.PART_TTL_MS, recordBody(n.metaRecord!!).let { it.expiresMs - it.createdMs })
         }
         assertTrue("held again", a.db.outboxDao().forMessage(local).single().held)
+        a.online()
         eventually(what = "every part up") { a.db.attachmentDao().parts(local).all { it.state == AttachmentState.UPLOADED } }
         eventually(what = "B gets it after retry") { b.lastIncoming() != null }
         b.lastIncoming()!!.let { assertEquals(MessageKind.FILE, it.kind); assertEquals("", it.body) } // the fallback text is for apps < 0.15
+    }
+
+    @Test fun retryOfACancelledSendWaitsForItsParts() = runBlocking {
+        family()
+        a.offline()
+        val cid = a.messages.conversationWith(b.me.userId)
+        val local = a.messages.sendFile(cid, picked("a.pdf", 3000), "").second!!
+        a.outbox.cancelAll() // e.g. sign-out: the message is FAILED while its parts are still UPLOADING
+        assertEquals(MessageStatus.FAILED, a.db.messageDao().get(local)!!.status)
+        assertTrue(a.db.attachmentDao().parts(local).all { it.state == AttachmentState.UPLOADING })
+        assertTrue(a.messages.retry(local))
+        assertTrue("held until the parts are up", a.db.outboxDao().forMessage(local).single().held)
+        val third = a.db.attachmentDao().parts(local)[2].blobKey
+        node.failBlobFor = { k -> if (k.contentEquals(third)) Status.STATUS_RETRY_LATER else null }
+        a.online()
+        eventually(what = "two parts up") { a.db.attachmentDao().parts(local).count { it.state == AttachmentState.UPLOADED } == 2 }
+        assertTrue("still held", a.db.outboxDao().forMessage(local).single().held)
+        assertNull(b.lastIncoming())
+        node.failBlobFor = null
+        clock.advance(600_000)
+        a.media.drainOnce(a.session!!)
+        eventually(what = "B gets it") { b.lastIncoming()?.kind == MessageKind.FILE }
+    }
+
+    @Test fun deletingDuringUploadSendsNothing() = runBlocking {
+        family()
+        a.offline()
+        val cid = a.messages.conversationWith(b.me.userId)
+        val local = a.messages.sendFile(cid, picked("a.pdf", 3000), "").second!!
+        val parts = a.db.attachmentDao().parts(local)
+        node.failBlobFor = { k -> if (k.contentEquals(parts[2].blobKey)) Status.STATUS_RETRY_LATER else null }
+        a.online()
+        eventually(what = "two parts up") { a.db.attachmentDao().parts(local).count { it.state == AttachmentState.UPLOADED } == 2 }
+        a.messages.deleteLocal(local)
+        assertTrue("no outbox row", a.db.outboxDao().forMessage(local).isEmpty())
+        parts.forEach { assertFalse(a.files.file(it.file!!).exists()) }
+        node.failBlobFor = null
+        clock.advance(600_000)
+        a.media.drainOnce(a.session!!)
+        a.outbox.kick()
+        kotlinx.coroutines.delay(500)
+        assertTrue("no envelope", node.mailbox(b.me.userId).isEmpty())
+        assertNull(b.lastIncoming())
+    }
+
+    /** Reads [bytes] bytes, calling [onRead] once [at] bytes were read (or at the end when [at] is past it). */
+    private class HookedStream(private val bytes: Int, private val at: Int, private val onRead: () -> Unit) : java.io.InputStream() {
+        private var pos = 0
+        private var fired = false
+        override fun read(): Int {
+            if (!fired && pos >= minOf(at, bytes)) { fired = true; onRead() }
+            return if (pos >= bytes) -1 else { pos++; 7 }
+        }
+    }
+
+    private suspend fun cancelledSend(at: Int) {
+        family()
+        a.offline()
+        val cid = a.messages.conversationWith(b.me.userId)
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            var self: kotlinx.coroutines.Job? = null
+            self = coroutineContext[kotlinx.coroutines.Job]
+            a.messages.sendStream(cid, HookedStream(3000, at) { self!!.cancel() }, "a.pdf", "", null, 0, 0, false)
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertTrue("no part files left", a.files.mediaDir.listFiles().orEmpty().isEmpty())
+        assertTrue("no message", a.db.messageDao().observe(cid).first().isEmpty())
+    }
+
+    @Test fun cancelWhileSealingLeavesNothing() = runBlocking { cancelledSend(at = 1500) }
+    @Test fun cancelAfterSealingLeavesNothing() = runBlocking { cancelledSend(at = 3000) }
+
+    @Test fun ioErrorWithoutSpaceIsNoSpace() = runBlocking {
+        family()
+        a.offline()
+        val cid = a.messages.conversationWith(b.me.userId)
+        val failing = object : java.io.InputStream() {
+            var n = 0
+            override fun read(): Int = if (n++ < 1500) 1 else throw java.io.IOException("ENOSPC")
+        }
+        a.freeBytes = 0
+        assertEquals(SendFileResult.NoSpace to null, a.messages.sendStream(cid, failing, "a.pdf", "", null, 0, 0, false))
+        // unknown size (-1): the early check is skipped, the send itself works when the disk has room
+        assertEquals(SendFileResult.Ok, a.messages.sendFile(cid, picked("a.pdf", 3000, declared = -1), "").first)
+        a.freeBytes = Long.MAX_VALUE
+        failing.n = 0
+        assertEquals(SendFileResult.Unreadable to null, a.messages.sendStream(cid, failing, "a.pdf", "", null, 0, 0, false))
     }
 
     @Test fun deletingRemovesEveryPartFile() = runBlocking {

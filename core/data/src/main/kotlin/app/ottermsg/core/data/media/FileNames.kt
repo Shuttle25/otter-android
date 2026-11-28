@@ -44,13 +44,15 @@ object FileNames {
 
     /** «2,9 КБ», «2,3 МБ», «1 ГБ»: 1024 base, one decimal under 10 (dropped when ,0), comma separator. */
     fun humanSize(bytes: Long): String {
-        if (bytes < 1024) return "$bytes Б"
-        val units = arrayOf("КБ", "МБ", "ГБ")
-        var v = bytes / 1024.0
+        val units = arrayOf("Б", "КБ", "МБ", "ГБ")
+        var v = bytes.toDouble()
         var u = 0
-        while (v >= 1024 && u < units.size - 1) { v /= 1024; u++ }
+        // rounded first, so 1023,96 КБ becomes «1 МБ», not «1024 КБ»
+        fun shown(x: Double): Double = if (x < 10) Math.round(x * 10) / 10.0 else Math.round(x).toDouble()
+        while (u < units.size - 1 && shown(v) >= 1024) { v /= 1024; u++ }
         val tenths = Math.round(v * 10)
-        val text = if (tenths < 100 && tenths % 10 != 0L) "${tenths / 10},${tenths % 10}" else Math.round(v).toString()
+        val text = if (u > 0 && tenths < 100 && tenths % 10 != 0L) "${tenths / 10},${tenths % 10}"
+            else if (tenths < 100) (tenths / 10).toString() else Math.round(v).toString()
         return "$text ${units[u]}"
     }
 }

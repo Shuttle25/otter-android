@@ -20,6 +20,10 @@ import app.ottermsg.core.database.entity.AttachmentEntity
 import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.proto.v1.Record
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import app.ottermsg.core.data.bs
@@ -242,20 +246,26 @@ class MessageRepository @Inject constructor(
     override suspend fun sendFile(conversationId: Long, uri: android.net.Uri, caption: String): Pair<SendFileResult, Long?> {
         val (name, declared) = withContext(Dispatchers.IO) { queryNameAndSize(uri) }
         if (declared > FileLimits.MAX_FILE) return SendFileResult.TooLarge to null
-        if (declared > 0 && freeSpace.bytes() < declared + FileLimits.FREE_SPACE_MARGIN) return SendFileResult.NoSpace to null
+        if (declared > 0 && withContext(Dispatchers.IO) { freeSpace.bytes() } < declared + FileLimits.FREE_SPACE_MARGIN)
+            return SendFileResult.NoSpace to null
         val input = withContext(Dispatchers.IO) { runCatching { files.resolver.openInputStream(uri) }.getOrNull() }
             ?: return SendFileResult.Unreadable to null
-        return input.use { sendStream(conversationId, it, FileNames.sanitize(name), caption, thumb = null, w = 0, h = 0, original = false) }
+        return closing(input) { sendStream(conversationId, it, FileNames.sanitize(name), caption, thumb = null, w = 0, h = 0, original = false) }
     }
+
+    /** Runs [block] and closes [input] on the IO dispatcher, also when cancelled. */
+    private suspend fun <T> closing(input: java.io.InputStream, block: suspend (java.io.InputStream) -> T): T =
+        try { block(input) } finally { withContext(NonCancellable + Dispatchers.IO) { runCatching { input.close() } } }
 
     /** D147: no EXIF cleaning yet (Task 9 adds it); sends [file] as it is with its thumbnail and size. */
     override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String): Pair<SendFileResult, Long?> {
         val t = withContext(Dispatchers.IO) { try { prep.thumb(file) } catch (e: PhotoPrep.Unreadable) { null } }
             ?: return SendFileResult.Unreadable to null
-        if (freeSpace.bytes() < file.length() + FileLimits.FREE_SPACE_MARGIN) return SendFileResult.NoSpace to null
+        if (withContext(Dispatchers.IO) { freeSpace.bytes() < file.length() + FileLimits.FREE_SPACE_MARGIN })
+            return SendFileResult.NoSpace to null
         val input = withContext(Dispatchers.IO) { runCatching { file.inputStream() }.getOrNull() }
             ?: return SendFileResult.Unreadable to null
-        return input.use { sendStream(conversationId, it, FileNames.sanitize(file.name), caption, t.thumb, t.width, t.height, original = true) }
+        return closing(input) { sendStream(conversationId, it, FileNames.sanitize(file.name), caption, t.thumb, t.width, t.height, original = true) }
     }
 
     /** Display name and declared size from the provider; the size is -1 when unknown. */
@@ -273,8 +283,11 @@ class MessageRepository @Inject constructor(
         return uri.lastPathSegment.orEmpty() to -1L
     }
 
-    /** D147: seals [input] into parts (each with its own 7-day BLOB_META) and queues one FILE message. */
-    private suspend fun sendStream(conversationId: Long, input: java.io.InputStream, name: String, caption: String,
+    /**
+     * D147: seals [input] into parts (each with its own 7-day BLOB_META) and queues one FILE message. A cancel or error
+     * before the message is stored deletes every part file written so far.
+     */
+    internal suspend fun sendStream(conversationId: Long, input: java.io.InputStream, name: String, caption: String,
                                    thumb: ByteArray?, w: Int, h: Int, original: Boolean): Pair<SendFileResult, Long?> {
         val me = accounts.require()
         val conv = conversations.get(conversationId) ?: return SendFileResult.NotAllowed to null
@@ -286,33 +299,42 @@ class MessageRepository @Inject constructor(
         } else listOf(checkNotNull(conv.peerUserId))
         if (readers.isEmpty()) return SendFileResult.NotAllowed to null
         val now = clock.now()
-        val sealed = withContext(Dispatchers.IO) {
-            try {
-                sealer.seal(input, { files.file(files.newName()) }, { ByteArray(16).also(rng::nextBytes) },
-                    { BlobMetaBuilder.blobKey(me.userId, it) })
-            } catch (e: java.io.IOException) { null } catch (e: SecurityException) { null }
-        } ?: return SendFileResult.Unreadable to null
-        val ok = when (sealed) {
-            FileSealer.Result.Empty -> return SendFileResult.Empty to null
-            FileSealer.Result.TooLarge -> return SendFileResult.TooLarge to null
-            is FileSealer.Result.Ok -> sealed
-        }
-        val mime = FileNames.mimeFor(name)
-        val parts = try {
-            ok.parts.mapIndexed { i, p ->
+        val job = currentCoroutineContext()[Job]
+        var produced: FileSealer.Result.Ok? = null
+        try {
+            val sealed = withContext(Dispatchers.IO) {
+                try {
+                    // a cancel stops a long seal at the next part (FileSealer deletes what it wrote)
+                    sealer.seal(input, { job?.ensureActive(); files.file(files.newName()) }, { ByteArray(16).also(rng::nextBytes) },
+                        { BlobMetaBuilder.blobKey(me.userId, it) }).also { if (it is FileSealer.Result.Ok) produced = it }
+                } catch (e: java.io.IOException) {
+                    // a full disk shows up as a write error
+                    if (freeSpace.bytes() < FileLimits.FREE_SPACE_MARGIN) SendFileResult.NoSpace else SendFileResult.Unreadable
+                } catch (e: SecurityException) { SendFileResult.Unreadable }
+            }
+            val ok = when (sealed) {
+                is SendFileResult -> return sealed to null
+                FileSealer.Result.Empty -> return SendFileResult.Empty to null
+                FileSealer.Result.TooLarge -> return SendFileResult.TooLarge to null
+                is FileSealer.Result.Ok -> sealed
+                else -> error("unexpected $sealed")
+            }
+            val mime = FileNames.mimeFor(name)
+            val parts = ok.parts.mapIndexed { i, p ->
                 val meta = BlobMetaBuilder.build(p.blobId, me, p.file, readers, now, FileLimits.PART_TTL_MS)
                 AttachmentEntity(messageLocalId = 0, partIndex = i, blobKey = p.blobKey, key = p.key, digest = p.sealed.sha256,
                     size = p.sealed.size, mime = mime, width = 0, height = 0, thumb = null, file = p.file.name,
                     state = AttachmentState.UPLOADING, metaRecord = meta.toByteArray())
             }
-        } catch (e: Exception) {
-            withContext(Dispatchers.IO) { ok.parts.forEach { it.file.delete() } }
+            val share = FileShare.newBuilder().setName(name).setMime(mime).setSize(ok.size).setWidth(w).setHeight(h)
+                .setCaption(caption.trim()).setOriginalPhoto(original).apply { if (thumb != null) setThumbnail(bs(thumb)) }.build()
+            val localId = queueFile(conversationId, gid, readers, share, parts, now)
+            produced = null // stored: the files belong to the message now
+            return SendFileResult.Ok to localId
+        } catch (e: Throwable) {
+            produced?.let { o -> withContext(NonCancellable + Dispatchers.IO) { o.parts.forEach { it.file.delete() } } }
             throw e
         }
-        val share = FileShare.newBuilder().setName(name).setMime(mime).setSize(ok.size).setWidth(w).setHeight(h)
-            .setCaption(caption.trim()).setOriginalPhoto(original).apply { if (thumb != null) setThumbnail(bs(thumb)) }.build()
-        val localId = queueFile(conversationId, gid, readers, share, parts, now)
-        return SendFileResult.Ok to localId
     }
 
     /** Like [queuePhoto] for a FILE: the message keeps [share] without parts; the held envelope carries all [parts]. */
@@ -384,8 +406,10 @@ class MessageRepository @Inject constructor(
                     if (a.state != AttachmentState.UPLOAD_FAILED) return@map a
                     val meta = BlobMetaBuilder.resign(Record.parseFrom(checkNotNull(a.metaRecord)), me, now, FileLimits.PART_TTL_MS)
                     a.copy(state = AttachmentState.UPLOADING, metaRecord = meta.toByteArray(), attempts = 0, nextAttemptMs = 0, doneChunks = 0)
-                        .also { db.attachmentDao().update(it); held = true; upload = true }
+                        .also { db.attachmentDao().update(it); upload = true }
                 }
+                // parts still moving (e.g. a cancelled send) hold the envelope too
+                held = fresh.any { it.state != AttachmentState.UPLOADED }
                 file = share.toBuilder().clearParts().addAllParts(fresh.map(BlobMetaBuilder::attachment)).build()
             }
             if (m.kind == MessageKind.PHOTO) {
@@ -395,9 +419,9 @@ class MessageRepository @Inject constructor(
                     val meta = BlobMetaBuilder.resign(Record.parseFrom(checkNotNull(a.metaRecord)), me, now)
                     att = a.copy(state = AttachmentState.UPLOADING, metaRecord = meta.toByteArray(), attempts = 0, nextAttemptMs = 0, doneChunks = 0)
                     db.attachmentDao().update(att)
-                    held = true
                     upload = true
                 } else att = a
+                held = att.state != AttachmentState.UPLOADED
             }
             // a location message re-sends its original Location (D140)
             // (unreadable bytes, e.g. a damaged restored row, fail quietly instead of crashing «Повторить»)
@@ -426,13 +450,14 @@ class MessageRepository @Inject constructor(
     }
 
     override suspend fun deleteLocal(localId: Long) {
-        val parts = db.attachmentDao().parts(localId)
-        db.withTransaction {
+        val parts = db.withTransaction {
+            val parts = db.attachmentDao().parts(localId)
             db.attachmentDao().deleteForMessage(localId)
             // a photo or file still uploading would leave its held envelope behind forever
             if (parts.any { it.state == AttachmentState.UPLOADING || it.state == AttachmentState.UPLOAD_FAILED })
                 db.outboxDao().deleteForMessage(localId)
             messages.delete(localId)
+            parts
         }
         // D147: every part of a file
         withContext(Dispatchers.IO) { parts.mapNotNull { it.file }.forEach { name -> files.file(name).delete(); files.part(name).delete() } }

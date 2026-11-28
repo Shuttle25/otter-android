@@ -18,6 +18,9 @@ class FileNamesTest {
         assertEquals("2,3 МБ", FileNames.humanSize(2_400_000))
         assertEquals("15 МБ", FileNames.humanSize(15L shl 20))
         assertEquals("1 ГБ", FileNames.humanSize(1_073_741_824))
+        assertEquals("1 МБ", FileNames.humanSize(1_048_575))
+        assertEquals("1023 Б", FileNames.humanSize(1023))
+        assertEquals("10 КБ", FileNames.humanSize(10_200))
     }
     @Test fun pathTraversalRemoved() = assertEquals("x", FileNames.sanitize("../../x"))
     @Test fun backslashAndColonRemoved() = assertEquals("abc.txt", FileNames.sanitize("a\\b:c.txt"))
