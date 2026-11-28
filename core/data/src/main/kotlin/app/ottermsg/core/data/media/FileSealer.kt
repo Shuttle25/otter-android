@@ -5,7 +5,7 @@ import java.io.File
 import java.io.InputStream
 
 /** D147: cuts a plaintext stream into slices and encrypts each into its own blob file with a fresh key. */
-class FileSealer(private val slice: Long = FileLimits.SLICE, private val maxFile: Long = FileLimits.MAX_FILE) {
+open class FileSealer(private val slice: Long = FileLimits.SLICE, private val maxFile: Long = FileLimits.MAX_FILE) {
     class Part(
         val file: File,
         val key: ByteArray,
@@ -22,7 +22,7 @@ class FileSealer(private val slice: Long = FileLimits.SLICE, private val maxFile
     }
 
     /** [newFile] gives a fresh file in filesDir/media; [blobKeyOf] maps a fresh 16-byte id to the blob key (author+id). */
-    fun seal(input: InputStream, newFile: () -> File, newId: () -> ByteArray, blobKeyOf: (ByteArray) -> ByteArray): Result {
+    open fun seal(input: InputStream, newFile: () -> File, newId: () -> ByteArray, blobKeyOf: (ByteArray) -> ByteArray): Result {
         val parts = ArrayList<Part>()
         var total = 0L
         var out: File? = null

@@ -57,6 +57,8 @@ internal object TransferRows {
 /** Records the lease like SyncEngine does (a set: acquire twice, release once frees it). */
 internal class FakeTransferLink : TransferLink {
     var held = false; var acquires = 0; var releases = 0
+    val connected = kotlinx.coroutines.flow.MutableStateFlow(true)
+    override fun online(): Flow<Boolean> = connected
     override fun acquire() { acquires++; held = true }
     override fun release() { releases++; held = false }
 }

@@ -42,13 +42,15 @@ class FileTransferServiceTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    @After fun tearDown() { db.close(); FileTransferService.running.value = false }
+    @After fun tearDown() { db.close(); FileTransferService.running.value = false; FileTransferService.parked.value = false }
 
     /** Types passed to startForeground (null: the no-type call); dataSync refused when [refuseDataSync]. */
     private val fgTypes = mutableListOf<Int?>()
 
-    private fun service(intent: Intent? = null, refuse: Boolean = false, refuseDataSync: Boolean = false): ServiceController<FileTransferService> {
+    private fun service(intent: Intent? = null, refuse: Boolean = false, refuseDataSync: Boolean = false,
+                        offlineStopMs: Long? = null): ServiceController<FileTransferService> {
         val c = Robolectric.buildService(FileTransferService::class.java, intent)
+        if (offlineStopMs != null) c.get().offlineStopMs = offlineStopMs
         if (refuseDataSync) c.get().startForegroundCall = { _, t ->
             fgTypes += t
             if (t == ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) throw IllegalStateException("ForegroundServiceStartNotAllowedException")
@@ -61,6 +63,8 @@ class FileTransferServiceTest {
         if (refuse) shadowOf(c.get()).setThrowInStartForeground(IllegalStateException("ForegroundServiceStartNotAllowedException"))
         return c.create().startCommand(0, 1)
     }
+
+    private val mainLooper get() = shadowOf(android.os.Looper.getMainLooper())
 
     private fun shown(): Notification? = shadowOf(nm).getNotification(FileTransferService.ID)
     private fun title() = shown()?.extras?.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString()
@@ -154,6 +158,37 @@ class FileTransferServiceTest {
         TransferRows.setAttempts(db, id, TransferStall.ATTEMPTS) // offline / node unreachable: deep in backoff
         TransferRows.until(what = "released and stopped") { !link.held && shadowOf(c.get()).isStoppedBySelf }
         assertFalse(FileTransferService.running.value)
+    }
+
+    @Test fun offlineDefaultIsOneMinute() = assertEquals(60_000L, FileTransferService.OFFLINE_STOP_MS)
+
+    /** Owner rule: offline never stalls the parts (no attempts), so the lease must end on its own. */
+    @Test fun connectionDownForTheWholeWindowReleasesAndStops() {
+        TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        link.connected.value = false
+        val c = service(offlineStopMs = 300)
+        assertTrue(link.held)
+        TransferRows.until(what = "watching the connection") { true }
+        mainLooper.idleFor(java.time.Duration.ofMillis(200))
+        assertTrue("not yet", link.held)
+        mainLooper.idleFor(java.time.Duration.ofMillis(200))
+        TransferRows.until(what = "released and stopped") { !link.held && shadowOf(c.get()).isStoppedBySelf }
+        assertFalse(FileTransferService.running.value)
+        assertTrue("watcher must not restart it at once", FileTransferService.parked.value)
+    }
+
+    @Test fun shortDropKeepsTheLease() {
+        TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        val c = service(offlineStopMs = 400)
+        link.connected.value = false
+        TransferRows.until(what = "dropped") { true }
+        mainLooper.idleFor(java.time.Duration.ofMillis(300))
+        link.connected.value = true
+        TransferRows.until(what = "back") { true }
+        mainLooper.idleFor(java.time.Duration.ofMillis(1000))
+        assertTrue(link.held)
+        assertFalse(shadowOf(c.get()).isStoppedBySelf)
+        assertFalse(FileTransferService.parked.value)
     }
 
     @Test fun nothingIsPostedAfterStop() {

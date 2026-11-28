@@ -31,10 +31,12 @@ class TransferWatcherTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val starts = AtomicInteger()
 
-    @After fun tearDown() { scope.cancel(); db.close(); FileTransferService.running.value = false }
+    private val link = FakeTransferLink()
+
+    @After fun tearDown() { scope.cancel(); db.close(); FileTransferService.running.value = false; FileTransferService.parked.value = false }
 
     private fun watch(start: (Context) -> Unit = { starts.incrementAndGet() }): TransferWatcher {
-        val w = TransferWatcher(app, db).also { it.start = start; it.lifecycle = { null } }
+        val w = TransferWatcher(app, db, link).also { it.start = start; it.lifecycle = { null } }
         scope.launch { w.run() }
         return w
     }
@@ -126,5 +128,29 @@ class TransferWatcherTest {
         assertEquals(1, starts.get())
         FileTransferService.running.value = false // e.g. it saw the list empty just before the new part arrived
         TransferRows.until(what = "restarted") { starts.get() == 2 }
+    }
+
+    /** A service that stopped because the connection stayed down isn't restarted while it is still down. */
+    @Test fun parkedServiceWaitsForTheForeground() {
+        link.connected.value = false
+        FileTransferService.parked.value = true
+        val w = watch()
+        TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        Thread.sleep(600)
+        assertEquals(0, starts.get())
+        w.onForeground()
+        TransferRows.until(what = "started on foreground") { starts.get() == 1 }
+        assertEquals(false, FileTransferService.parked.value)
+    }
+
+    @Test fun parkedServiceStartsAgainWhenTheConnectionIsBack() {
+        link.connected.value = false
+        FileTransferService.parked.value = true
+        watch()
+        TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        Thread.sleep(600)
+        assertEquals(0, starts.get())
+        link.connected.value = true // e.g. a push woke the engine
+        TransferRows.until(what = "started when online") { starts.get() == 1 }
     }
 }

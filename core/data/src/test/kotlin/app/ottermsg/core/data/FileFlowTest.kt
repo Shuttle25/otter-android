@@ -25,6 +25,7 @@ import app.ottermsg.proto.v1.FileShare
 import app.ottermsg.proto.v1.Record
 import app.ottermsg.proto.v1.RecordBody
 import app.ottermsg.proto.v1.Status
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -145,6 +146,41 @@ class FileFlowTest {
         assertTrue(a.db.attachmentDao().parts(local).all { it.state == AttachmentState.UPLOADED })
         eventually(what = "B gets the envelope") { b.lastIncoming() != null }
         b.lastIncoming()!!.let { assertEquals(MessageKind.FILE, it.kind); assertEquals("", it.body) } // the fallback text is for apps < 0.15
+    }
+
+    /** D147: BLOB_META hashes come from the seal (off the caller's thread); the parts aren't read a second time. */
+    @Test fun partHashesComeFromTheSealNotASecondRead() = runBlocking {
+        family()
+        a.offline()
+        val cid = a.messages.conversationWith(b.me.userId)
+        val sealedOn = mutableListOf<String>()
+        val sealedHashes = mutableListOf<List<List<Byte>>>()
+        val spy = object : app.ottermsg.core.data.media.FileSealer(slice = 1024) {
+            override fun seal(input: java.io.InputStream, newFile: () -> File, newId: () -> ByteArray,
+                              blobKeyOf: (ByteArray) -> ByteArray): Result = super.seal(input, newFile, newId, blobKeyOf).also { r ->
+                sealedOn += Thread.currentThread().name
+                // a second read of a part would now hash zeros
+                (r as Result.Ok).parts.forEach { p ->
+                    sealedHashes += p.sealed.chunkSha256.map { it.toList() }
+                    p.file.writeBytes(ByteArray(p.file.length().toInt()))
+                }
+            }
+        }
+        val repo = app.ottermsg.core.data.messaging.MessageRepository(a.db, a.accounts, a.outbox, clock, a.files,
+            app.ottermsg.core.data.media.PhotoPrep(), a.media, sealer = spy)
+        val caller = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "caller") }
+        val (r, local) = try {
+            kotlinx.coroutines.withContext(caller.asCoroutineDispatcher()) {
+                repo.sendStream(cid, ByteArray(3000) { 7 }.inputStream(), "a.pdf", "", null, 0, 0, false)
+            }
+        } finally { caller.shutdown() }
+        assertEquals(SendFileResult.Ok, r)
+        assertEquals(1, sealedOn.size)
+        assertFalse("sealed on the caller's thread", sealedOn.single() == "caller")
+        val metas = a.db.attachmentDao().parts(local!!).map {
+            app.ottermsg.proto.v1.BlobMeta.parseFrom(recordBody(it.metaRecord!!).payload).chunkSha256List.map { h -> h.toByteArray().toList() }
+        }
+        assertEquals(sealedHashes, metas)
     }
 
     @Test fun captionFollowsTheFallbackLine() = runBlocking {

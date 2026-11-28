@@ -205,7 +205,7 @@ class MessageRepository @Inject constructor(
             val blobKey = BlobMetaBuilder.blobKey(me.userId, id)
             val key = BlobCipher.newKey()
             val sealed = BlobCipher.encrypt(p.jpeg.inputStream(), files.file(name), key, blobKey)
-            val meta = BlobMetaBuilder.build(id, me, files.file(name), readers, now)
+            val meta = BlobMetaBuilder.build(id, me, sealed, readers, now)
             AttachmentEntity(messageLocalId = 0, blobKey = blobKey, key = key, digest = sealed.sha256, size = sealed.size,
                 mime = "image/jpeg", width = p.width, height = p.height, thumb = p.thumb, file = name,
                 state = AttachmentState.UPLOADING, metaRecord = meta.toByteArray())
@@ -266,11 +266,12 @@ class MessageRepository @Inject constructor(
      * [asIs] (then it goes unchanged).
      */
     override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> {
-        if (withContext(Dispatchers.IO) { file.length() } > FileLimits.MAX_FILE) return SendFileResult.TooLarge to null
+        val length = withContext(Dispatchers.IO) { file.length() }
+        if (length > FileLimits.MAX_FILE) return SendFileResult.TooLarge to null
         val mime = withContext(Dispatchers.IO) { ExifStripper.mimeOf(file) } ?: return SendFileResult.Unreadable to null
         if (!asIs && !ExifStripper.cleanable(mime)) return SendFileResult.NeedsChoice to null
-        val copy = !asIs && !files.owns(file)
-        val need = file.length() * (if (asIs) 1 else if (copy) 3 else 2) + FileLimits.FREE_SPACE_MARGIN
+        val copy = !asIs && !withContext(Dispatchers.IO) { files.owns(file) }
+        val need = length * (if (asIs) 1 else if (copy) 3 else 2) + FileLimits.FREE_SPACE_MARGIN
         if (withContext(Dispatchers.IO) { freeSpace.bytes() < need }) return SendFileResult.NoSpace to null
         val work = if (copy) File(files.tempDir("strip"), files.newName()) else file
         try {
@@ -359,11 +360,14 @@ class MessageRepository @Inject constructor(
                 else -> error("unexpected $sealed")
             }
             val mime = FileNames.mimeFor(name)
-            val parts = ok.parts.mapIndexed { i, p ->
-                val meta = BlobMetaBuilder.build(p.blobId, me, p.file, readers, now, FileLimits.PART_TTL_MS)
-                AttachmentEntity(messageLocalId = 0, partIndex = i, blobKey = p.blobKey, key = p.key, digest = p.sealed.sha256,
-                    size = p.sealed.size, mime = mime, width = 0, height = 0, thumb = null, file = p.file.name,
-                    state = AttachmentState.UPLOADING, metaRecord = meta.toByteArray())
+            // D147: hashes from the seal (the parts aren't read again); signing stays off the caller's thread too
+            val parts = withContext(Dispatchers.IO) {
+                ok.parts.mapIndexed { i, p ->
+                    val meta = BlobMetaBuilder.build(p.blobId, me, p.sealed, readers, now, FileLimits.PART_TTL_MS)
+                    AttachmentEntity(messageLocalId = 0, partIndex = i, blobKey = p.blobKey, key = p.key, digest = p.sealed.sha256,
+                        size = p.sealed.size, mime = mime, width = 0, height = 0, thumb = null, file = p.file.name,
+                        state = AttachmentState.UPLOADING, metaRecord = meta.toByteArray())
+                }
             }
             val share = FileShare.newBuilder().setName(name).setMime(mime).setSize(ok.size).setWidth(w).setHeight(h)
                 .setCaption(caption.trim()).setOriginalPhoto(original).apply { if (thumb != null) setThumbnail(bs(thumb)) }.build()

@@ -25,10 +25,13 @@ import javax.inject.Singleton
 /**
  * D148: starts [FileTransferService] whenever FILE parts move (photos and stalled parts never count) and no service
  * holds the lease: when they begin to move, when a service stopped while they still move, and when the app comes to
- * the foreground after Android refused a background start. The service stops itself.
+ * the foreground after Android refused a background start. The service stops itself. A service parked because the
+ * connection stayed down ([FileTransferService.parked]) is started again only on the next app foreground or once the
+ * connection is Online again (e.g. a push woke the engine).
  */
 @Singleton
-class TransferWatcher @Inject constructor(@ApplicationContext private val context: Context, private val db: OtterDatabase) {
+class TransferWatcher @Inject constructor(@ApplicationContext private val context: Context, private val db: OtterDatabase,
+                                          private val link: app.ottermsg.core.data.media.TransferLink) {
     /** Test seams. */
     internal var start: (Context) -> Unit = FileTransferService::start
     internal var lifecycle: () -> Lifecycle? = { ProcessLifecycleOwner.get().lifecycle }
@@ -36,16 +39,17 @@ class TransferWatcher @Inject constructor(@ApplicationContext private val contex
     /** Bumped on every app foreground: a start refused before may now go through. */
     private val foregrounds = MutableStateFlow(0)
 
-    fun onForeground() { foregrounds.value++ }
+    fun onForeground() { FileTransferService.parked.value = false; foregrounds.value++ }
 
     @OptIn(FlowPreview::class)
     suspend fun run() = coroutineScope {
         launch(Dispatchers.Main) {
             lifecycle()?.addObserver(object : DefaultLifecycleObserver { override fun onStart(owner: LifecycleOwner) = onForeground() })
         }
+        launch { link.online().collect { if (it) FileTransferService.parked.value = false } }
         val moving = db.attachmentDao().observeActiveFileTransfers().map { it.isNotEmpty() }
-        // a start is wanted (keyed by the foreground count) only while parts move without a running service
-        combine(moving, FileTransferService.running, foregrounds) { m, r, f -> if (m && !r) f else null }
+        // a start is wanted (keyed by the foreground count) only while parts move without a running or parked service
+        combine(moving, FileTransferService.running, foregrounds, FileTransferService.parked) { m, r, f, p -> if (m && !r && !p) f else null }
             .debounce(DEBOUNCE_MS).distinctUntilChanged().filterNotNull().collect { tryStart() }
     }
 

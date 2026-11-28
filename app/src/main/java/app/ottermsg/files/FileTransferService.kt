@@ -27,7 +27,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -40,6 +42,8 @@ import kotlin.math.roundToInt
 /**
  * D148: a `dataSync` foreground service while FILE parts upload or download: «Отправка файла · 35 %» with the name and
  * «Отменить». It holds the `transfer` lease only while a part moves and stops as soon as none does (no keep-alive).
+ * Offline parts never stall (no attempts), so a connection down for [OFFLINE_STOP_MS] also stops it and [parked] keeps
+ * [TransferWatcher] from starting it again until the app comes to the foreground or the connection is back.
  * Started by [TransferWatcher]; not sticky.
  */
 class FileTransferService : Service() {
@@ -64,6 +68,11 @@ class FileTransferService : Service() {
     /** stopSelf went out: nothing is posted any more. */
     private var stopping = false
 
+    /** Test seam: how long the connection may stay down. */
+    internal var offlineStopMs = OFFLINE_STOP_MS
+    /** The connection stayed down for [offlineStopMs]: starts on their way finish at once. */
+    private var downTooLong = false
+
     /** Test seam: startForeground with a type, or the no-type call (null). */
     internal var startForegroundCall: (Notification, Int?) -> Unit = { n, type ->
         if (type == null) startForeground(ID, n) else ServiceCompat.startForeground(this, ID, n, type)
@@ -74,6 +83,7 @@ class FileTransferService : Service() {
     override fun onCreate() {
         super.onCreate()
         scope.launch { observe() }
+        scope.launch { watchConnection() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -88,6 +98,7 @@ class FileTransferService : Service() {
         when {
             !foreground -> finish() // refused: transfers go on under the existing leases
             known && current == null -> finish()
+            downTooLong -> finish()
             !holding -> { d.transferLink().acquire(); holding = true; running.value = true }
         }
         return START_NOT_STICKY
@@ -105,6 +116,20 @@ class FileTransferService : Service() {
         running.value = false
         scope.cancel()
         super.onDestroy()
+    }
+
+    /** Not Online for [offlineStopMs] in a row: let the lease go and stay parked (owner rule: no phone keep-alive). */
+    private suspend fun watchConnection() {
+        d.transferLink().online().distinctUntilChanged().collectLatest { on ->
+            downTooLong = false
+            if (on) return@collectLatest
+            delay(offlineStopMs)
+            if (stopping) return@collectLatest
+            log.info("connection down for $offlineStopMs ms: transfer lease released")
+            downTooLong = true
+            parked.value = true
+            finish()
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -177,6 +202,11 @@ class FileTransferService : Service() {
 
     companion object {
         const val ID = Int.MAX_VALUE - 6
+        /** D148: how long the connection may stay down before the service lets the lease go. */
+        const val OFFLINE_STOP_MS = 60_000L
+
+        /** Stopped because the connection stayed down; cleared on app foreground or when the connection is back. */
+        internal val parked = MutableStateFlow(false)
         const val ACTION_CANCEL = "app.ottermsg.files.CANCEL"
         const val EXTRA_LOCAL_ID = "local_id"
         private val log = Logger.getLogger("FileTransferService")

@@ -28,6 +28,8 @@ class BlobCipherTest {
         val hashes = BlobCipher.chunkHashes(f)
         assertEquals(((f.length() + BlobCipher.CHUNK - 1) / BlobCipher.CHUNK).toInt(), hashes.size)
         assertArrayEquals(MessageDigest.getInstance("SHA-256").digest(f.readBytes().copyOfRange(0, minOf(BlobCipher.CHUNK, f.length().toInt()))), hashes[0])
+        // the seal's own chunk hashes (D147: parts aren't read again for BLOB_META)
+        assertEquals(hashes.map { it.toList() }, sealed.chunkSha256.map { it.toList() })
     }
 
     @Test fun ciphertextSizeMatchesEncryption() {
