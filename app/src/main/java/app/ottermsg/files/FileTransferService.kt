@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -60,6 +61,13 @@ class FileTransferService : Service() {
     /** The database answered at least once; [current] null then means nothing moves. */
     private var known = false
     private var current: Shown? = null
+    /** stopSelf went out: nothing is posted any more. */
+    private var stopping = false
+
+    /** Test seam: startForeground with a type, or the no-type call (null). */
+    internal var startForegroundCall: (Notification, Int?) -> Unit = { n, type ->
+        if (type == null) startForeground(ID, n) else ServiceCompat.startForeground(this, ID, n, type)
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -80,7 +88,7 @@ class FileTransferService : Service() {
         when {
             !foreground -> finish() // refused: transfers go on under the existing leases
             known && current == null -> finish()
-            !holding -> { d.transferLink().acquire(); holding = true }
+            !holding -> { d.transferLink().acquire(); holding = true; running.value = true }
         }
         return START_NOT_STICKY
     }
@@ -94,6 +102,7 @@ class FileTransferService : Service() {
 
     override fun onDestroy() {
         release()
+        running.value = false
         scope.cancel()
         super.onDestroy()
     }
@@ -114,6 +123,7 @@ class FileTransferService : Service() {
     }
 
     private fun show(s: Shown?) {
+        if (stopping) return
         known = true
         current = s
         if (s == null) { finish(); return }
@@ -122,22 +132,22 @@ class FileTransferService : Service() {
 
     /**
      * Every start via startForegroundService must reach startForeground, or stopping the service crashes the app. When
-     * Android refuses dataSync (Android 15 time limit), the permission-free shortService type satisfies the start and
-     * the service stops at once. True only when the dataSync type was accepted.
+     * Android refuses dataSync (Android 15 time limit), the start is satisfied without it and the service stops at once:
+     * Android 14+ with the permission-free shortService type, Android 8–13 with the no-type call. True only when the
+     * dataSync type was accepted.
      */
     private fun enterForeground(): Boolean {
         val n = notification(this, current)
         val dataSync = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         try {
-            ServiceCompat.startForeground(this, ID, n, dataSync)
+            startForegroundCall(n, dataSync)
             return true
         } catch (e: Exception) {
             log.log(Level.WARNING, "dataSync foreground refused", e)
         }
-        if (Build.VERSION.SDK_INT >= 34) {
-            try { ServiceCompat.startForeground(this, ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE) }
-            catch (e: Exception) { log.log(Level.WARNING, "shortService foreground refused", e) }
-        }
+        val fallback = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE else null
+        try { startForegroundCall(n, fallback) }
+        catch (e: Exception) { log.log(Level.WARNING, "fallback foreground refused", e) }
         return false
     }
 
@@ -150,11 +160,17 @@ class FileTransferService : Service() {
     /** Nothing moves (or no foreground): drop the lease; a start still on its way keeps the service and re-checks. */
     private fun finish() {
         release()
-        if (stopSelfResult(lastStartId)) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        running.value = false
+        if (stopSelfResult(lastStartId)) {
+            stopping = true; foreground = false
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
     }
 
     private fun stopEverything() {
         release()
+        running.value = false
+        stopping = true; foreground = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -164,6 +180,9 @@ class FileTransferService : Service() {
         const val ACTION_CANCEL = "app.ottermsg.files.CANCEL"
         const val EXTRA_LOCAL_ID = "local_id"
         private val log = Logger.getLogger("FileTransferService")
+
+        /** True while a service holds the lease; [TransferWatcher] starts one again when parts move without it. */
+        internal val running = MutableStateFlow(false)
 
         /** Called by [TransferWatcher]; throws when Android refuses a background start. */
         fun start(c: Context) { ContextCompat.startForegroundService(c, Intent(c, FileTransferService::class.java)) }

@@ -102,7 +102,7 @@ class MediaTransfers @Inject constructor(
                         sem.withPermit {
                             val data = withContext(Dispatchers.IO) { readChunk(file, idx) }
                             api.blobPut(a.blobKey, idx, data)
-                            dao.progress(a.id, done.incrementAndGet())
+                            dao.chunkUploaded(a.id, done.incrementAndGet())
                         }
                     }
                 }.awaitAll()
@@ -169,7 +169,7 @@ class MediaTransfers @Inject constructor(
                 // D147: cancelled meanwhile (back to REMOTE, .part deleted): stop without recreating it
                 if (dao.get(a.id)?.state != AttachmentState.QUEUED) { withContext(Dispatchers.IO) { part.delete() }; return }
                 withContext(Dispatchers.IO) { part.appendBytes(data) }
-                if (dao.downloadProgress(a.id, idx + 1) == 0) { withContext(Dispatchers.IO) { part.delete() }; return }
+                if (dao.chunkDownloaded(a.id, idx + 1) == 0) { withContext(Dispatchers.IO) { part.delete() }; return }
             }
             beforeVerify?.invoke()
             val ok = withContext(Dispatchers.IO) { part.length() == a.size && BlobCipher.sha256(part).contentEquals(a.digest) }

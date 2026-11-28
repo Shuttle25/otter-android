@@ -1,32 +1,62 @@
 package app.ottermsg.files
 
 import android.content.Context
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import app.ottermsg.core.database.OtterDatabase
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.util.logging.Level
 import java.util.logging.Logger
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * D148: starts [FileTransferService] when FILE parts begin to move (photos never do); the service stops itself. A start
- * Android refuses (app in the background) leaves the transfers to the leases already held.
+ * D148: starts [FileTransferService] whenever FILE parts move (photos and stalled parts never count) and no service
+ * holds the lease: when they begin to move, when a service stopped while they still move, and when the app comes to
+ * the foreground after Android refused a background start. The service stops itself.
  */
 @Singleton
 class TransferWatcher @Inject constructor(@ApplicationContext private val context: Context, private val db: OtterDatabase) {
-    /** Test seam. */
+    /** Test seams. */
     internal var start: (Context) -> Unit = FileTransferService::start
+    internal var lifecycle: () -> Lifecycle? = { ProcessLifecycleOwner.get().lifecycle }
 
-    suspend fun run() {
-        db.attachmentDao().observeActiveFileTransfers().map { it.isNotEmpty() }.distinctUntilChanged().collect { moving ->
-            if (!moving) return@collect
-            try { start(context) }
-            catch (e: IllegalStateException) { log.log(Level.WARNING, "transfer service not started", e) } // ForegroundServiceStartNotAllowedException is one
-            catch (e: SecurityException) { log.log(Level.WARNING, "transfer service not started", e) }
+    /** Bumped on every app foreground: a start refused before may now go through. */
+    private val foregrounds = MutableStateFlow(0)
+
+    fun onForeground() { foregrounds.value++ }
+
+    @OptIn(FlowPreview::class)
+    suspend fun run() = coroutineScope {
+        launch(Dispatchers.Main) {
+            lifecycle()?.addObserver(object : DefaultLifecycleObserver { override fun onStart(owner: LifecycleOwner) = onForeground() })
         }
+        val moving = db.attachmentDao().observeActiveFileTransfers().map { it.isNotEmpty() }
+        // a start is wanted (keyed by the foreground count) only while parts move without a running service
+        combine(moving, FileTransferService.running, foregrounds) { m, r, f -> if (m && !r) f else null }
+            .debounce(DEBOUNCE_MS).distinctUntilChanged().filterNotNull().collect { tryStart() }
     }
 
-    private companion object { val log: Logger = Logger.getLogger("TransferWatcher") }
+    private fun tryStart() {
+        try { start(context) }
+        catch (e: IllegalStateException) { log.log(Level.WARNING, "transfer service not started", e) } // ForegroundServiceStartNotAllowedException is one
+        catch (e: SecurityException) { log.log(Level.WARNING, "transfer service not started", e) }
+    }
+
+    private companion object {
+        const val DEBOUNCE_MS = 250L
+        val log: Logger = Logger.getLogger("TransferWatcher")
+    }
 }

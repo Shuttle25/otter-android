@@ -36,10 +36,14 @@ internal object TransferRows {
         db.attachmentDao().parts(localId).forEach { db.attachmentDao().update(it.copy(state = state)) }
     }
 
+    fun setAttempts(db: OtterDatabase, localId: Long, attempts: Int) = runBlocking {
+        db.attachmentDao().parts(localId).forEach { db.attachmentDao().update(it.copy(attempts = attempts)) }
+    }
+
     fun file(db: OtterDatabase, outgoing: Boolean, vararg states: Int) = insert(db, MessageKind.FILE, outgoing, *states)
 
     /** Runs the main looper until [cond] holds, at most [ms]. */
-    fun until(ms: Long = 1_000, what: String, cond: () -> Boolean) {
+    fun until(ms: Long = 2_000, what: String, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) {
             shadowOf(Looper.getMainLooper()).idle()

@@ -5,11 +5,13 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.model.AttachmentState
+import app.ottermsg.core.database.model.TransferStall
 import app.ottermsg.notify.Channels
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -40,10 +42,17 @@ class FileTransferServiceTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    @After fun tearDown() { db.close() }
+    @After fun tearDown() { db.close(); FileTransferService.running.value = false }
 
-    private fun service(intent: Intent? = null, refuse: Boolean = false): ServiceController<FileTransferService> {
+    /** Types passed to startForeground (null: the no-type call); dataSync refused when [refuseDataSync]. */
+    private val fgTypes = mutableListOf<Int?>()
+
+    private fun service(intent: Intent? = null, refuse: Boolean = false, refuseDataSync: Boolean = false): ServiceController<FileTransferService> {
         val c = Robolectric.buildService(FileTransferService::class.java, intent)
+        if (refuseDataSync) c.get().startForegroundCall = { _, t ->
+            fgTypes += t
+            if (t == ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) throw IllegalStateException("ForegroundServiceStartNotAllowedException")
+        }
         c.get().deps = object : FileTransferService.Deps {
             override fun db() = this@FileTransferServiceTest.db
             override fun fileStore() = store
@@ -135,6 +144,58 @@ class FileTransferServiceTest {
         assertTrue(shadowOf(c.get()).isStoppedBySelf)
         c.destroy()
         assertFalse(link.held)
+    }
+
+    @Test fun stalledPartReleasesTheLease() {
+        val id = TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        val c = service()
+        assertTrue(link.held)
+        assertTrue(FileTransferService.running.value)
+        TransferRows.setAttempts(db, id, TransferStall.ATTEMPTS) // offline / node unreachable: deep in backoff
+        TransferRows.until(what = "released and stopped") { !link.held && shadowOf(c.get()).isStoppedBySelf }
+        assertFalse(FileTransferService.running.value)
+    }
+
+    @Test fun nothingIsPostedAfterStop() {
+        val id = TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        val c = service()
+        TransferRows.until(what = "shown") { title() == "Отправка файла · 35 %" }
+        TransferRows.setState(db, id, AttachmentState.UPLOADED)
+        TransferRows.until(what = "stopped") { shadowOf(c.get()).isStoppedBySelf }
+        nm.cancelAll()
+        TransferRows.file(db, outgoing = false, AttachmentState.QUEUED) // the dying service still sees this
+        val end = System.currentTimeMillis() + 300
+        while (System.currentTimeMillis() < end) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        assertEquals(null, shown())
+        assertFalse(link.held)
+    }
+
+    @Test fun oneArgumentTimeoutStopsCleanly() {
+        TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        val c = service()
+        assertTrue(link.held)
+        @Suppress("DEPRECATION") c.get().onTimeout(1)
+        assertFalse(link.held)
+        assertTrue(shadowOf(c.get()).isStoppedBySelf)
+        assertFalse(FileTransferService.running.value)
+    }
+
+    @Test fun shortServiceFallbackTakesNoLease() {
+        TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        val c = service(refuseDataSync = true)
+        assertEquals(listOf<Int?>(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE), fgTypes)
+        TransferRows.until(what = "stopped") { shadowOf(c.get()).isStoppedBySelf }
+        assertEquals(0, link.acquires)
+        assertFalse(FileTransferService.running.value)
+    }
+
+    @Config(sdk = [33])
+    @Test fun beforeAndroid14TheNoTypeCallSatisfiesTheStart() {
+        TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        val c = service(refuseDataSync = true)
+        assertEquals(listOf<Int?>(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, null), fgTypes)
+        TransferRows.until(what = "stopped") { shadowOf(c.get()).isStoppedBySelf }
+        assertEquals(0, link.acquires)
     }
 
     @Test fun channelIsQuiet() {

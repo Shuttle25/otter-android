@@ -28,3 +28,9 @@ object AttachmentState {
     const val GONE = 7          // incoming, the node no longer has it: «Фото недоступно»
     const val NOT_IN_BACKUP = 8 // restored from a backup: thumbnail only (D55)
 }
+
+/**
+ * D148: a part this many backoffs deep (offline, node unreachable) no longer counts as moving, so the transfer service
+ * lets the lease go; a chunk that goes through resets its attempts and it counts again.
+ */
+object TransferStall { const val ATTEMPTS = 3 }

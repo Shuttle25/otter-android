@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.core.database.model.MessageKind
+import app.ottermsg.core.database.model.TransferStall
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,11 +31,12 @@ class TransferWatcherTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val starts = AtomicInteger()
 
-    @After fun tearDown() { scope.cancel(); db.close() }
+    @After fun tearDown() { scope.cancel(); db.close(); FileTransferService.running.value = false }
 
-    private fun watch(start: (Context) -> Unit = { starts.incrementAndGet() }) {
-        val w = TransferWatcher(app, db).also { it.start = start }
+    private fun watch(start: (Context) -> Unit = { starts.incrementAndGet() }): TransferWatcher {
+        val w = TransferWatcher(app, db).also { it.start = start; it.lifecycle = { null } }
         scope.launch { w.run() }
+        return w
     }
 
     @Test fun movingFilePartStartsTheService() {
@@ -56,10 +58,10 @@ class TransferWatcherTest {
         TransferRows.until(what = "first start") { starts.get() == 1 }
         val b = TransferRows.file(db, outgoing = false, AttachmentState.QUEUED)
         TransferRows.setState(db, a, AttachmentState.UPLOADED)
-        Thread.sleep(200)
+        Thread.sleep(600)
         assertEquals("still moving: no second start", 1, starts.get())
         TransferRows.setState(db, b, AttachmentState.DOWNLOADED)
-        Thread.sleep(200)
+        Thread.sleep(600)
         TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
         TransferRows.until(what = "second start") { starts.get() == 2 }
     }
@@ -71,7 +73,7 @@ class TransferWatcherTest {
         Thread.sleep(300)
         assertEquals(0, starts.get())
         TransferRows.file(db, outgoing = true, AttachmentState.UPLOADED)
-        Thread.sleep(200)
+        Thread.sleep(600)
         assertEquals(0, starts.get())
     }
 
@@ -81,8 +83,48 @@ class TransferWatcherTest {
         val a = TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
         TransferRows.until(what = "first try") { tries.get() == 1 }
         TransferRows.setState(db, a, AttachmentState.UPLOADED)
-        Thread.sleep(200)
+        Thread.sleep(600)
         TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
         TransferRows.until(what = "second try") { tries.get() == 2 }
+    }
+
+    @Test fun stalledPartsDoNotStartTheService() {
+        watch()
+        val id = TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        TransferRows.until(what = "started") { starts.get() == 1 }
+        TransferRows.setAttempts(db, id, TransferStall.ATTEMPTS)
+        Thread.sleep(600)
+        val other = TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        TransferRows.setAttempts(db, other, TransferStall.ATTEMPTS)
+        Thread.sleep(600)
+        assertEquals("stalled parts never count as moving", 1, starts.get())
+        TransferRows.setAttempts(db, id, 0) // a chunk went through
+        TransferRows.until(what = "started again") { starts.get() == 2 }
+    }
+
+    @Test fun refusedStartIsRetriedWhenTheAppComesToTheForeground() {
+        val tries = AtomicInteger()
+        var refuse = true
+        val w = watch(start = { tries.incrementAndGet(); if (refuse) throw IllegalStateException("ForegroundServiceStartNotAllowedException") })
+        TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        TransferRows.until(what = "refused") { tries.get() == 1 }
+        refuse = false
+        Thread.sleep(600)
+        assertEquals(1, tries.get())
+        w.onForeground()
+        TransferRows.until(what = "started on foreground") { tries.get() == 2 }
+    }
+
+    @Test fun runningServiceIsNotStartedAgainButRestartedIfItStopsWhileMoving() {
+        watch()
+        TransferRows.file(db, outgoing = true, AttachmentState.UPLOADING)
+        TransferRows.until(what = "started") { starts.get() == 1 }
+        FileTransferService.running.value = true
+        Thread.sleep(300)
+        TransferRows.file(db, outgoing = false, AttachmentState.QUEUED)
+        Thread.sleep(600)
+        assertEquals(1, starts.get())
+        FileTransferService.running.value = false // e.g. it saw the list empty just before the new part arrived
+        TransferRows.until(what = "restarted") { starts.get() == 2 }
     }
 }
