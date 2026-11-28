@@ -41,4 +41,16 @@ object FileNames {
     /** For «Открыть в…»: from the extension; unknown → octet-stream. */
     fun mimeFor(name: String): String =
         android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension(name)) ?: "application/octet-stream"
+
+    /** «2,9 КБ», «2,3 МБ», «1 ГБ»: 1024 base, one decimal under 10 (dropped when ,0), comma separator. */
+    fun humanSize(bytes: Long): String {
+        if (bytes < 1024) return "$bytes Б"
+        val units = arrayOf("КБ", "МБ", "ГБ")
+        var v = bytes / 1024.0
+        var u = 0
+        while (v >= 1024 && u < units.size - 1) { v /= 1024; u++ }
+        val tenths = Math.round(v * 10)
+        val text = if (tenths < 100 && tenths % 10 != 0L) "${tenths / 10},${tenths % 10}" else Math.round(v).toString()
+        return "$text ${units[u]}"
+    }
 }

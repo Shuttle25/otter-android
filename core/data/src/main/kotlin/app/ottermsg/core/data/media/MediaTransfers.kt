@@ -86,6 +86,8 @@ class MediaTransfers @Inject constructor(
     }
 
     private suspend fun upload(api: NodeApi, a: AttachmentEntity) {
+        // a sibling part's failure (or a delete) earlier in this pass already settled this one
+        if (dao.get(a.id)?.state != AttachmentState.UPLOADING) return
         val name = a.file ?: return
         val file = files.file(name)
         try {
@@ -104,18 +106,26 @@ class MediaTransfers @Inject constructor(
                     }
                 }.awaitAll()
             }
-            db.withTransaction {
-                dao.update(a.copy(state = AttachmentState.UPLOADED, doneChunks = st.chunks, attempts = 0))
-                db.outboxDao().release(a.messageLocalId, clock.now())
+            val released = db.withTransaction {
+                // checked inside the transaction: parts may finish concurrently, and a failed sibling wins
+                val fresh = dao.get(a.id)
+                if (fresh?.state != AttachmentState.UPLOADING) return@withTransaction false
+                dao.update(fresh.copy(state = AttachmentState.UPLOADED, doneChunks = st.chunks, attempts = 0))
+                // D147: a file's envelope waits for every part (photos have one part)
+                dao.notUploaded(a.messageLocalId) == 0 && db.outboxDao().release(a.messageLocalId, clock.now()) > 0
             }
-            outbox.kick()
+            if (released) outbox.kick()
         } catch (e: CancellationException) {
             throw e
         } catch (e: RpcException) {
             if (e.status == Status.STATUS_QUOTA || e.status == Status.STATUS_INVALID ||
                 (e.status == Status.STATUS_NOT_FOUND && a.doneChunks == 0)) {
                 db.withTransaction {
-                    dao.update(a.copy(state = AttachmentState.UPLOAD_FAILED))
+                    // D147: one refused part fails the whole file; «Повторить» re-signs every part
+                    for (p in dao.parts(a.messageLocalId)) {
+                        if (p.state == AttachmentState.UPLOADING || p.state == AttachmentState.UPLOADED)
+                            dao.update(p.copy(state = AttachmentState.UPLOAD_FAILED))
+                    }
                     db.messageDao().markFailed(a.messageLocalId)
                     db.outboxDao().deleteForMessage(a.messageLocalId)
                 }

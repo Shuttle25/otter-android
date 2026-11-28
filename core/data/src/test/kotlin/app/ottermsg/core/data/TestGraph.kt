@@ -63,6 +63,8 @@ class TestGraph(
     val alerts: app.ottermsg.core.data.push.MessageAlerts = app.ottermsg.core.data.push.MessageAlerts.NONE,
     /** Call content from the receiver (D78); tests record it. */
     val calls: app.ottermsg.core.data.calls.CallInbox = app.ottermsg.core.data.calls.CallInbox.NONE,
+    /** Plaintext bytes per file part (D147); tests use KiB slices. */
+    private val fileSlice: Long = app.ottermsg.core.data.media.FileLimits.SLICE,
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings = Settings(db.settingsDao())
@@ -91,7 +93,10 @@ class TestGraph(
     val backups = app.ottermsg.core.data.backup.BackupManager(ApplicationProvider.getApplicationContext(), db, accounts, settings,
         SeedVault(XorWrapper), { app.ottermsg.core.data.invite.OnlineApi { session } }, clock)
         .apply { derive = { pw, salt, _ -> app.ottermsg.core.crypto.BackupKeys.derive(pw, salt, mKib = 1024, t = 1, p = 1) } }
-    val messages = MessageRepository(db, accounts, outbox, clock, files, PhotoPrep(), media, alerts)
+    /** Free bytes on the data partition as the repository sees them. */
+    @Volatile var freeBytes = Long.MAX_VALUE
+    val messages = MessageRepository(db, accounts, outbox, clock, files, PhotoPrep(), media, alerts,
+        sealer = app.ottermsg.core.data.media.FileSealer(slice = fileSlice), freeSpace = { freeBytes })
     /** Counts SendTrigger.now() calls (the app wakes WakeScheduler there). */
     val sendTriggers = java.util.concurrent.atomic.AtomicInteger()
     val location = app.ottermsg.core.data.location.LocationSender(db, outbox, messages, accounts, clock,
@@ -161,7 +166,7 @@ class TestGraph(
     /** Simulates an app restart: this graph stops (database kept), a new graph opens on the same database. */
     suspend fun restart(): TestGraph {
         offline(); engine.stop(); scope.cancel(); closeDb = false
-        return TestGraph(node, clock, db, graphId, alerts, calls).also { it.accounts.load() }
+        return TestGraph(node, clock, db, graphId, alerts, calls, fileSlice).also { it.accounts.load() }
     }
 
     fun close() { offline(); engine.stop(); scope.cancel(); if (closeDb) db.close() }

@@ -61,6 +61,10 @@ object DataModule {
     @Provides fun groupStore(r: GroupRepository): GroupStore = r
     @Provides fun networkInfo(n: AndroidNetworkInfo): NetworkInfo = n
     @Provides fun photoStore(r: MediaRepository): PhotoStore = r
+    @Provides fun fileSender(r: MessageRepository): app.ottermsg.core.data.media.FileSender = r
+    @Provides fun fileSealer(): app.ottermsg.core.data.media.FileSealer = app.ottermsg.core.data.media.FileSealer()
+    @Provides fun freeSpace(@dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context): app.ottermsg.core.data.media.FreeSpace =
+        app.ottermsg.core.data.media.FreeSpace { android.os.StatFs(context.filesDir.path).availableBytes }
     @Provides @CacheDir fun cacheDir(@dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context): java.io.File =
         context.cacheDir
     @Provides fun updateDownloader(u: app.ottermsg.core.data.news.ApkUpdater): app.ottermsg.core.data.news.UpdateDownloader = u

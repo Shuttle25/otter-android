@@ -32,6 +32,23 @@ class PhotoPrep @Inject constructor() {
         return Prepared(compress(scaled, QUALITY), scaled.width, scaled.height, thumbnail(scaled))
     }
 
+    /** D147: an original-quality photo's 64 px thumbnail and its displayed (oriented) size; the file is not changed. */
+    class Thumb(val width: Int, val height: Int, val thumb: ByteArray)
+
+    fun thumb(source: File): Thumb {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(source.path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw Unreadable()
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= THUMB_EDGE * 4) sample *= 2
+        val raw = BitmapFactory.decodeFile(source.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: throw Unreadable()
+        val degrees = runCatching { ExifInterface(source).rotationDegrees }.getOrDefault(0)
+        val turned = degrees == 90 || degrees == 270
+        return Thumb(if (turned) bounds.outHeight else bounds.outWidth, if (turned) bounds.outWidth else bounds.outHeight,
+            thumbnail(rotate(raw, degrees)))
+    }
+
     private fun rotate(b: Bitmap, degrees: Int): Bitmap {
         if (degrees == 0) return b
         val m = Matrix().apply { postRotate(degrees.toFloat()) }

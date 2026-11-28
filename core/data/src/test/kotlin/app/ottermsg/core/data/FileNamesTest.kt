@@ -11,6 +11,14 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class FileNamesTest {
+    @Test fun humanSizes() {
+        assertEquals("0 Б", FileNames.humanSize(0))
+        assertEquals("900 Б", FileNames.humanSize(900))
+        assertEquals("2,9 КБ", FileNames.humanSize(3000))
+        assertEquals("2,3 МБ", FileNames.humanSize(2_400_000))
+        assertEquals("15 МБ", FileNames.humanSize(15L shl 20))
+        assertEquals("1 ГБ", FileNames.humanSize(1_073_741_824))
+    }
     @Test fun pathTraversalRemoved() = assertEquals("x", FileNames.sanitize("../../x"))
     @Test fun backslashAndColonRemoved() = assertEquals("abc.txt", FileNames.sanitize("a\\b:c.txt"))
     @Test fun bidiOverrideRemoved() {
