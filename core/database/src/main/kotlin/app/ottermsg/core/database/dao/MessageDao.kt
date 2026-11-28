@@ -39,4 +39,15 @@ import kotlinx.coroutines.flow.Flow
     @Query("SELECT * FROM messages WHERE conversation_id = :cid ORDER BY sent_ms, local_id") suspend fun forConversation(cid: Long): List<MessageEntity>
     /** A re-key (D111): the messages of chat [from] join chat [to]. */
     @Query("UPDATE messages SET conversation_id = :to WHERE conversation_id = :from") suspend fun moveConversation(from: Long, to: Long)
+
+    /** D149 shared media, newest first (a deleted message's row is gone). Photo/file split is decided from system_data. */
+    @Query("""SELECT * FROM messages WHERE conversation_id = :cid AND kind IN (${MessageKind.PHOTO}, ${MessageKind.FILE})
+              ORDER BY sent_ms DESC, local_id DESC""")
+    fun observeMediaAndFiles(cid: Long): Flow<List<MessageEntity>>
+    @Query("SELECT * FROM messages WHERE conversation_id = :cid AND kind = ${MessageKind.LOCATION} ORDER BY sent_ms DESC, local_id DESC")
+    fun observePlaces(cid: Long): Flow<List<MessageEntity>>
+    /** Bodies that may hold a link or `@username`; the links themselves are found in Kotlin. */
+    @Query("""SELECT * FROM messages WHERE conversation_id = :cid AND kind IN (${MessageKind.TEXT}, ${MessageKind.PHOTO}, ${MessageKind.FILE})
+              AND (body LIKE '%http://%' OR body LIKE '%https://%' OR body LIKE '%@%') ORDER BY sent_ms DESC, local_id DESC""")
+    fun observeLinkCandidates(cid: Long): Flow<List<MessageEntity>>
 }
