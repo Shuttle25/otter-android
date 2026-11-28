@@ -140,4 +140,23 @@ class MigrationTest {
             }
         }
     }
+
+    @Test fun migrate12To13AddsPartIndex() {
+        helper.createDatabase("m13.db", 12).use {
+            it.execSQL("INSERT INTO conversations(id, peer_user_id, title, last_activity_ms, unread, draft, type, muted) VALUES (1, x'02', 'A', 1, 0, '', 0, 0)")
+            it.execSQL("""INSERT INTO messages(local_id, message_id, conversation_id, sender_id, outgoing, sent_ms, received_ms, body, status, kind, read_receipt_sent, call_outcome, call_duration_s)
+                          VALUES (1, x'01', 1, x'02', 0, 5, 6, '', 2, 3, 0, 0, 0)""")
+            it.execSQL("""INSERT INTO attachments(id, message_local_id, blob_key, key, digest, size, mime, width, height, state, done_chunks, auto, ack_pending, attempts, next_attempt_ms)
+                          VALUES (1, 1, x'03', x'04', x'05', 10, 'image/jpeg', 1, 1, 3, 0, 0, 0, 0, 0)""")
+        }
+        helper.runMigrationsAndValidate("m13.db", 13, true).use { db ->
+            db.query("SELECT part_index FROM attachments WHERE id = 1").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+            db.execSQL("""INSERT INTO attachments(message_local_id, part_index, blob_key, key, digest, size, mime, width, height, state, done_chunks, auto, ack_pending, attempts, next_attempt_ms)
+                          VALUES (1, 1, x'06', x'04', x'05', 10, 'application/octet-stream', 0, 0, 3, 0, 0, 0, 0, 0)""")
+            org.junit.Assert.assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+                db.execSQL("""INSERT INTO attachments(message_local_id, part_index, blob_key, key, digest, size, mime, width, height, state, done_chunks, auto, ack_pending, attempts, next_attempt_ms)
+                              VALUES (1, 1, x'07', x'04', x'05', 10, 'x', 0, 0, 3, 0, 0, 0, 0, 0)""")
+            }
+        }
+    }
 }

@@ -12,8 +12,11 @@ import kotlinx.coroutines.flow.Flow
     @Insert suspend fun insert(a: AttachmentEntity): Long
     @Update suspend fun update(a: AttachmentEntity)
     @Query("SELECT * FROM attachments WHERE id = :id") suspend fun get(id: Long): AttachmentEntity?
-    @Query("SELECT * FROM attachments WHERE message_local_id = :m") suspend fun forMessage(m: Long): AttachmentEntity?
-    @Query("SELECT * FROM attachments WHERE message_local_id = :m") fun observeMessage(m: Long): Flow<AttachmentEntity?>
+    @Query("SELECT * FROM attachments WHERE message_local_id = :m ORDER BY part_index LIMIT 1") suspend fun forMessage(m: Long): AttachmentEntity?
+    @Query("SELECT * FROM attachments WHERE message_local_id = :m ORDER BY part_index LIMIT 1") fun observeMessage(m: Long): Flow<AttachmentEntity?>
+    @Query("SELECT * FROM attachments WHERE message_local_id = :m ORDER BY part_index") suspend fun parts(m: Long): List<AttachmentEntity>
+    @Query("SELECT * FROM attachments WHERE message_local_id = :m ORDER BY part_index") fun observeParts(m: Long): Flow<List<AttachmentEntity>>
+    @Query("SELECT COUNT(*) FROM attachments WHERE message_local_id = :m AND state != ${AttachmentState.UPLOADED}") suspend fun notUploaded(m: Long): Int
     @Query("SELECT * FROM attachments WHERE message_local_id IN (SELECT local_id FROM messages WHERE conversation_id = :cid)")
     fun observeConversation(cid: Long): Flow<List<AttachmentEntity>>
     /** Uploads and wanted downloads that are due. */

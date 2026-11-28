@@ -12,7 +12,9 @@ object MessageKind { const val TEXT = 0; const val SYSTEM_UNDECRYPTABLE = 1; con
     /** M9.3 (D111): a contact's account was re-keyed (lost phone); sender = the new account. Local only, never sent. */
     const val SYSTEM_KEY_CHANGED = 8
     /** M11 (D140): a location pin or the start of a live share; body = fallback text, system_data = Location bytes. */
-    const val LOCATION = 9 }
+    const val LOCATION = 9
+    /** D147: a file in 1-11 parts; system_data = FileShare without part keys. */
+    const val FILE = 10 }
 
 /** attachments.state (D48). */
 object AttachmentState {

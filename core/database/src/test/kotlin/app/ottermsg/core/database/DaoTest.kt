@@ -74,4 +74,18 @@ class DaoTest {
         db.conversationDao().setMuted(id, false)
         assertFalse(db.conversationDao().get(id)!!.muted)
     }
+
+    @Test fun attachmentPartsAreOrdered() = runTest {
+        val cid = db.conversationDao().insert(ConversationEntity(peerUserId = ByteArray(16) { 3 }, title = "chat", lastActivityMs = 1))
+        val m = db.messageDao().insert(app.ottermsg.core.database.entity.MessageEntity(
+            messageId = ByteArray(16) { 1 }, conversationId = cid, senderId = ByteArray(16) { 3 }, outgoing = false,
+            sentMs = 1, receivedMs = 1, body = "", status = 0))
+        for (i in listOf(2, 0, 1)) db.attachmentDao().insert(app.ottermsg.core.database.entity.AttachmentEntity(
+            messageLocalId = m, partIndex = i, blobKey = byteArrayOf(i.toByte()), key = byteArrayOf(1), digest = byteArrayOf(2),
+            size = 10, mime = "x", width = 0, height = 0, thumb = null, file = null, state = 0))
+        assertEquals(listOf(0, 1, 2), db.attachmentDao().parts(m).map { it.partIndex })
+        assertEquals(listOf(0, 1, 2), db.attachmentDao().observeParts(m).first().map { it.partIndex })
+        assertEquals(0, db.attachmentDao().forMessage(m)!!.partIndex)
+        assertEquals(0, db.attachmentDao().observeMessage(m).first()!!.partIndex)
+    }
 }
