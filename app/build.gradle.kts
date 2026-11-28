@@ -106,7 +106,7 @@ val coreDataReleaseTestJar = coreDataTestJar("Release")
 dependencies {
     implementation(project(":core:ui")); implementation(project(":core:database")); implementation(project(":core:crypto"))
     implementation(project(":core:data"))
-    implementation(project(":feature:onboarding")); implementation(project(":feature:chats")); implementation(project(":feature:conversation")); implementation(project(":feature:groups")); implementation(project(":feature:settings")); implementation(project(":feature:calls")); implementation(project(":feature:location"))
+    implementation(project(":feature:onboarding")); implementation(project(":feature:chats")); implementation(project(":feature:conversation")); implementation(project(":feature:groups")); implementation(project(":feature:settings")); implementation(project(":feature:calls")); implementation(project(":feature:location")); implementation(project(":feature:media"))
     implementation(libs.libsignal.android)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.core.ktx); implementation(libs.androidx.activity.compose)

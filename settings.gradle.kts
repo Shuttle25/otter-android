@@ -17,5 +17,5 @@ include(
     ":app",
     ":core:proto", ":core:crypto", ":core:signal", ":core:network", ":core:database", ":core:data", ":core:ui",
     ":feature:onboarding", ":feature:chats", ":feature:conversation", ":feature:groups",
-    ":feature:settings", ":feature:calls", ":feature:location",
+    ":feature:settings", ":feature:calls", ":feature:location", ":feature:media",
 )
