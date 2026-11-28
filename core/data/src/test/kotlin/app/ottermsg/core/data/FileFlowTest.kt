@@ -9,9 +9,11 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
 import app.ottermsg.core.data.media.BlobMetaBuilder
 import app.ottermsg.core.data.media.FileLimits
+import app.ottermsg.core.data.media.FileReaders
 import app.ottermsg.core.data.media.SendFileResult
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.database.model.AttachmentState
@@ -175,6 +177,62 @@ class FileFlowTest {
         val share = FileShare.parseFrom(a.db.messageDao().get(local!!)!!.systemData)
         assertTrue(share.originalPhoto); assertEquals("IMG_1.jpg", share.name); assertEquals(src.length(), share.size)
         assertEquals(80, share.width); assertEquals(60, share.height); assertTrue(share.thumbnail.size() > 0)
+    }
+
+    private fun gpsJpeg(dir: File, name: String): File {
+        val bmp = Bitmap.createBitmap(80, 60, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(30, 140, 120)) }
+        return File(dir, name).also { f ->
+            f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            ExifInterface(f).apply { setLatLong(55.75, 37.62); setAttribute(ExifInterface.TAG_MAKE, "Otterphone"); saveAttributes() }
+        }
+    }
+
+    /** The plaintext of a stored FILE message, read back through its parts. */
+    private suspend fun sentBytes(local: Long): ByteArray =
+        FileReaders.open(a.db, a.files, local, slice = 1024)!!.use { r -> ByteArray(r.size.toInt()).also { r.read(0, it) } }
+
+    @Test fun originalPhotoLosesLocationInOwnCopy() = runBlocking {
+        family()
+        a.offline()
+        val src = gpsJpeg(File(ctx.cacheDir, "pick").apply { mkdirs() }, "IMG_2.jpg")
+        val (r, local) = a.messages.sendOriginalPhoto(a.messages.conversationWith(b.me.userId), src, "")
+        assertEquals(SendFileResult.Ok, r)
+        ExifInterface(src).let { assertNull(it.latLong); assertNull(it.getAttribute(ExifInterface.TAG_MAKE)) }
+        val share = FileShare.parseFrom(a.db.messageDao().get(local!!)!!.systemData)
+        assertTrue(share.originalPhoto); assertEquals(src.length(), share.size)
+        assertEquals(80, share.width); assertEquals(60, share.height); assertTrue(share.thumbnail.size() > 0)
+        assertArrayEquals(src.readBytes(), sentBytes(local))
+    }
+
+    @Test fun originalPhotoOutsideAppStorageIsCopiedNotChanged() = runBlocking {
+        family()
+        a.offline()
+        val outside = java.nio.file.Files.createTempDirectory("gallery").toFile()
+        try {
+            val src = gpsJpeg(outside, "IMG_3.jpg")
+            val before = src.readBytes()
+            val (r, local) = a.messages.sendOriginalPhoto(a.messages.conversationWith(b.me.userId), src, "")
+            assertEquals(SendFileResult.Ok, r)
+            assertArrayEquals("the user's file is untouched", before, src.readBytes())
+            val sent = File(ctx.cacheDir, "sent.jpg").apply { writeBytes(sentBytes(local!!)) }
+            ExifInterface(sent).let { assertNull(it.latLong); assertNull(it.getAttribute(ExifInterface.TAG_MAKE)) }
+            assertEquals("IMG_3.jpg", FileShare.parseFrom(a.db.messageDao().get(local!!)!!.systemData).name)
+            assertTrue("temp copy deleted", a.files.tempDir("strip").listFiles().isNullOrEmpty())
+        } finally { outside.deleteRecursively() }
+    }
+
+    @Test fun originalPhotoInAFormatThatCantBeCleanedAsks() = runBlocking {
+        family()
+        a.offline()
+        val cid = a.messages.conversationWith(b.me.userId)
+        val src = File(ctx.cacheDir, "IMG_4.jpg").apply { writeBytes(ExifStripperTest.bmp()) } // the header says BMP
+        val before = a.db.messageDao().observe(cid).first().size
+        assertEquals(SendFileResult.NeedsChoice to null, a.messages.sendOriginalPhoto(cid, src, ""))
+        assertEquals("nothing queued", before, a.db.messageDao().observe(cid).first().size)
+        val (r, local) = a.messages.sendOriginalPhoto(cid, src, "", asIs = true)
+        assertEquals(SendFileResult.Ok, r)
+        assertTrue(FileShare.parseFrom(a.db.messageDao().get(local!!)!!.systemData).originalPhoto)
+        assertArrayEquals(ExifStripperTest.bmp(), sentBytes(local))
     }
 
     @Test fun quotaOnPartTwoFailsEveryPartAndRetryResendsAll() = runBlocking {

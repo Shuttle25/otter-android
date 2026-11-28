@@ -5,6 +5,7 @@ import app.ottermsg.core.data.Clock
 import app.ottermsg.core.crypto.BlobCipher
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.media.BlobMetaBuilder
+import app.ottermsg.core.data.media.ExifStripper
 import app.ottermsg.core.data.media.FileLimits
 import app.ottermsg.core.data.media.FileNames
 import app.ottermsg.core.data.media.FileSealer
@@ -257,15 +258,35 @@ class MessageRepository @Inject constructor(
     private suspend fun <T> closing(input: java.io.InputStream, block: suspend (java.io.InputStream) -> T): T =
         try { block(input) } finally { withContext(NonCancellable + Dispatchers.IO) { runCatching { input.close() } } }
 
-    /** D147: no EXIF cleaning yet (Task 9 adds it); sends [file] as it is with its thumbnail and size. */
-    override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String): Pair<SendFileResult, Long?> {
-        val t = withContext(Dispatchers.IO) { try { prep.thumb(file) } catch (e: PhotoPrep.Unreadable) { null } }
-            ?: return SendFileResult.Unreadable to null
-        if (withContext(Dispatchers.IO) { freeSpace.bytes() < file.length() + FileLimits.FREE_SPACE_MARGIN })
-            return SendFileResult.NoSpace to null
-        val input = withContext(Dispatchers.IO) { runCatching { file.inputStream() }.getOrNull() }
-            ?: return SendFileResult.Unreadable to null
-        return closing(input) { sendStream(conversationId, it, FileNames.sanitize(file.name), caption, t.thumb, t.width, t.height, original = true) }
+    /**
+     * D147: the photo at [file] as an original-quality file without location or camera details. A file Otter does not
+     * own is copied into cacheDir/strip first (deleted after sealing); a type that can't be cleaned returns NeedsChoice unless
+     * [asIs] (then it goes unchanged).
+     */
+    override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> {
+        val mime = withContext(Dispatchers.IO) { ExifStripper.mimeOf(file) } ?: return SendFileResult.Unreadable to null
+        if (!asIs && !ExifStripper.cleanable(mime)) return SendFileResult.NeedsChoice to null
+        val copy = !asIs && !files.owns(file)
+        val need = file.length() * (if (copy) 2 else 1) + FileLimits.FREE_SPACE_MARGIN
+        if (withContext(Dispatchers.IO) { freeSpace.bytes() < need }) return SendFileResult.NoSpace to null
+        val work = if (copy) File(files.tempDir("strip"), files.newName()) else file
+        try {
+            val cleaned = withContext(Dispatchers.IO) {
+                try {
+                    if (copy) file.copyTo(work, overwrite = true)
+                    if (!asIs) ExifStripper.strip(work, mime)
+                    true
+                } catch (e: java.io.IOException) { false } catch (e: SecurityException) { false }
+            }
+            if (!cleaned) return SendFileResult.Unreadable to null
+            val t = withContext(Dispatchers.IO) { try { prep.thumb(work) } catch (e: PhotoPrep.Unreadable) { null } }
+                ?: return SendFileResult.Unreadable to null
+            val input = withContext(Dispatchers.IO) { runCatching { work.inputStream() }.getOrNull() }
+                ?: return SendFileResult.Unreadable to null
+            return closing(input) { sendStream(conversationId, it, FileNames.sanitize(file.name), caption, t.thumb, t.width, t.height, original = true) }
+        } finally {
+            if (copy) withContext(NonCancellable + Dispatchers.IO) { work.delete() }
+        }
     }
 
     /** Display name and declared size from the provider; the size is -1 when unknown. */

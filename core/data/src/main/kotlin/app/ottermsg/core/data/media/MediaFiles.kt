@@ -24,6 +24,12 @@ open class MediaFiles @Inject constructor(@ApplicationContext private val contex
     /** Scratch directory under cacheDir: "pick" (gallery copies), "camera" (FileProvider). */
     fun tempDir(kind: String): File = File(context.cacheDir, kind).also { it.mkdirs() }
 
+    /** D147: under the app's own cacheDir or filesDir, so Otter may change it in place (never a user's original). */
+    fun owns(f: File): Boolean {
+        val p = runCatching { f.canonicalPath }.getOrNull() ?: return false
+        return listOf(context.cacheDir, context.filesDir).any { p.startsWith(it.canonicalPath + File.separator) }
+    }
+
     fun cacheBytes(): Long = size(context.cacheDir)
     fun mediaBytes(): Long = size(mediaDir)
 

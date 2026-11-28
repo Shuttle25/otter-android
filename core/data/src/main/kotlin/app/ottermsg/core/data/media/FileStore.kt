@@ -8,14 +8,19 @@ import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.proto.v1.FileShare
 
-enum class SendFileResult { Ok, Empty, TooLarge, NoSpace, Unreadable, NotAllowed }
+/** NeedsChoice (D147): an original photo whose format can't be cleaned; the UI asks «Сжать» / «Отправить как есть». */
+enum class SendFileResult { Ok, Empty, TooLarge, NoSpace, Unreadable, NotAllowed, NeedsChoice }
 
 /** D147: what the conversation and media screens need for files (a fake in UI tests). */
 interface FileSender {
     /** Seals [uri] into parts and queues the message; returns the local id on Ok. */
     suspend fun sendFile(conversationId: Long, uri: Uri, caption: String): Pair<SendFileResult, Long?>
-    /** Sends the photo at [file] in original quality as a file (`original_photo`); the caller owns [file]. */
-    suspend fun sendOriginalPhoto(conversationId: Long, file: java.io.File, caption: String): Pair<SendFileResult, Long?>
+    /**
+     * Sends the photo at [file] in original quality as a file (`original_photo`), without location and camera details
+     * (D147). An Otter-owned [file] (app cache/files) is cleaned in place, any other is copied first and left untouched.
+     * A format that can't be cleaned returns NeedsChoice unless [asIs].
+     */
+    suspend fun sendOriginalPhoto(conversationId: Long, file: java.io.File, caption: String, asIs: Boolean = false): Pair<SendFileResult, Long?>
 }
 
 /** Free bytes on the data partition (fake in tests). */
