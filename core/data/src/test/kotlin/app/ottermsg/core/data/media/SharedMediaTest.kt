@@ -9,6 +9,7 @@ import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.proto.v1.FileShare
 import app.ottermsg.proto.v1.Location
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -79,7 +80,7 @@ class SharedMediaTest {
         assertEquals(listOf(file, photo, photo, trimmed, text, text), links.map { it.localId })
         assertEquals(listOf("@vera_k", "HTTPS://Example.org/P", "https://example.org/a?b=1", "http://x.y/z",
             "https://example.org/a?b=1", "@boris_m"), links.map { it.text })
-        assertEquals(listOf(null, "HTTPS://Example.org/P", "https://example.org/a?b=1", "http://x.y/z", "https://example.org/a?b=1", null),
+        assertEquals(listOf(null, "https://Example.org/P", "https://example.org/a?b=1", "http://x.y/z", "https://example.org/a?b=1", null),
             links.map { it.url })
         assertEquals(listOf("@vera_k", null, null, null, null, "@boris_m"), links.map { it.username })
         assertEquals("см. https://example.org/a?b=1 и @boris_m", links.last().snippet)
@@ -91,6 +92,10 @@ class SharedMediaTest {
         assertEquals(listOf("https://example.org/a?b=1", "@boris_m"), TextLinks.find("см. https://example.org/a?b=1 и @boris_m"))
         assertEquals(listOf("@anna_b", "https://x.org/q"), TextLinks.find("@anna_b, https://x.org/q!"))
         assertEquals(listOf("https://x.org/@user"), TextLinks.find("https://x.org/@user")) // a path, not a mention
+        assertEquals(listOf("https://en.wikipedia.org/wiki/Foo_(bar)"), TextLinks.find("https://en.wikipedia.org/wiki/Foo_(bar)"))
+        assertEquals(listOf("https://en.wikipedia.org/wiki/Foo_(bar)"), TextLinks.find("(https://en.wikipedia.org/wiki/Foo_(bar))."))
+        assertEquals(listOf("http://x.y/z"), TextLinks.find("(see http://x.y/z)."))
+        assertEquals(listOf("https://пример.рф/путь"), TextLinks.find("https://пример.рф/путь,"))
     }
 
     @Test fun countsAndRecent() = runBlocking<Unit> {
@@ -108,6 +113,35 @@ class SharedMediaTest {
         assertTrue(media.observeRecent(7, 4).first()[0] is MediaItem)
         val p2 = msg(7, MessageKind.PHOTO); val p3 = msg(7, MessageKind.FILE, data = share(true)); val p4 = msg(7, MessageKind.PHOTO)
         assertEquals(listOf(p4, p3, p2, p1), media.observeRecent(7, 4).first().map { it.localId })
+    }
+
+    @Test fun flowsFollowInsertsAndDeletes() = runBlocking<Unit> {
+        val photo = msg(7, MessageKind.PHOTO, "https://a.example")
+        val photos = media.observePhotos(7)
+        val counts = media.observeCounts(7)
+        assertEquals(listOf(photo), photos.first().map { it.localId })
+        val file = msg(7, MessageKind.FILE, data = share(false))
+        val place = msg(7, MessageKind.LOCATION, data = loc(0))
+        assertEquals(SharedCounts(1, 1, 1, 1), counts.first())
+        assertEquals(listOf(file), media.observeFiles(7).first().map { it.localId })
+        assertEquals(listOf(place), media.observePlaces(7).first().map { it.localId })
+        db.messageDao().delete(photo)
+        assertEquals(emptyList<Long>(), photos.first().map { it.localId })
+        assertEquals(SharedCounts(0, 1, 0, 1), counts.first())
+        assertEquals(listOf(file), media.observeRecent(7, 4).first().map { it.localId })
+        assertEquals(emptyList<LinkItem>(), media.observeLinks(7).first())
+    }
+
+    /** One collector sees every change: an insert and a delete each give a new emission. */
+    @Test fun aCollectorSeesInsertAndDelete() = runBlocking<Unit> {
+        val seen = java.util.concurrent.LinkedBlockingQueue<SharedCounts>()
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) { media.observeCounts(7).collect { seen.put(it) } }
+        assertEquals(SharedCounts(0, 0, 0, 0), seen.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        val p = msg(7, MessageKind.PHOTO)
+        assertEquals(SharedCounts(1, 0, 0, 0), seen.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        db.messageDao().delete(p)
+        assertEquals(SharedCounts(0, 0, 0, 0), seen.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        job.cancel()
     }
 
     @Test fun byMonthMakesCapitalisedStandaloneSections() {

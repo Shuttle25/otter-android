@@ -5,8 +5,11 @@ import app.ottermsg.core.database.entity.MessageEntity
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.proto.v1.FileShare
 import app.ottermsg.proto.v1.Location
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.time.Instant
@@ -29,7 +32,7 @@ data class MediaItem(override val localId: Long, override val sentMs: Long, over
 data class FileItem(override val localId: Long, override val sentMs: Long, override val senderId: ByteArray,
                     override val outgoing: Boolean) : SharedItem
 
-/** One link occurrence: [text] as written, exactly one of [url] / [username] set; [snippet] = the message text. */
+/** One link occurrence: [text] as written, exactly one of [url] (scheme in lower case) / [username] set; [snippet] = the message text. */
 data class LinkItem(override val localId: Long, override val sentMs: Long, override val senderId: ByteArray,
                     override val outgoing: Boolean, val text: String, val url: String?, val username: String?,
                     val snippet: String) : SharedItem
@@ -76,7 +79,7 @@ class SharedMedia @Inject constructor(private val db: OtterDatabase) : SharedMed
             else -> files += FileItem(m.localId, m.sentMs, m.senderId, m.outgoing)
         }
         photos to files
-    }
+    }.flowOn(Dispatchers.Default)
 
     override fun observePhotos(cid: Long) = split(cid).map { it.first }
     override fun observeFiles(cid: Long) = split(cid).map { it.second }
@@ -84,23 +87,25 @@ class SharedMedia @Inject constructor(private val db: OtterDatabase) : SharedMed
     override fun observeLinks(cid: Long): Flow<List<LinkItem>> = db.messageDao().observeLinkCandidates(cid).map { rows ->
         rows.flatMap { m ->
             TextLinks.findAll(m.body).map { f ->
-                LinkItem(m.localId, m.sentMs, m.senderId, m.outgoing, f.value, f.value.takeIf { f.isUrl },
+                LinkItem(m.localId, m.sentMs, m.senderId, m.outgoing, f.value, if (f.isUrl) TextLinks.normalizeUrl(f.value) else null,
                     f.value.takeUnless { f.isUrl }, m.body)
             }
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
     override fun observePlaces(cid: Long): Flow<List<PlaceItem>> = db.messageDao().observePlaces(cid).map { rows ->
         rows.mapNotNull { m ->
             val loc = m.systemData?.let { runCatching { Location.parseFrom(it) }.getOrNull() } ?: return@mapNotNull null
             PlaceItem(m.localId, m.sentMs, m.senderId, m.outgoing, loc.latE7, loc.lonE7, loc.livePeriodS != 0)
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
+    /** One photo/file query (split once), plus the link and place queries. */
     override fun observeCounts(cid: Long): Flow<SharedCounts> =
         combine(split(cid), observeLinks(cid), observePlaces(cid)) { (p, f), l, pl -> SharedCounts(p.size, f.size, l.size, pl.size) }
+            .distinctUntilChanged()
 
-    override fun observeRecent(cid: Long, n: Int): Flow<List<SharedItem>> = split(cid).map { (p, f) -> (p + f).take(n) }
+    override fun observeRecent(cid: Long, n: Int): Flow<List<SharedItem>> = split(cid).map { (p, f) -> (p + f).take(n) }.distinctUntilChanged()
 
     private fun isOriginalPhoto(m: MessageEntity) =
         m.systemData?.let { runCatching { FileShare.parseFrom(it).originalPhoto }.getOrNull() } == true
