@@ -1,0 +1,112 @@
+# Changelog — Otter app
+
+All notable changes to the Android app. Versions are `versionName (versionCode)`; dates are build dates (UTC).
+Design decisions are numbered `Dnnn` in [otter-docs](https://github.com/Shuttle25/otter-docs) `00-decisions.md`;
+milestones are in `09-roadmap.md`. The matching node changes are in
+[otter-server/CHANGELOG.md](https://github.com/Shuttle25/otter-server/blob/main/CHANGELOG.md).
+
+## 0.14.0 (18) — 2026-11-26 — M12 per-chat mute
+
+- Any chat can be muted: 1:1, group and «Новости Выдры» (D146).
+- Bell button in every chat's top bar, with a snackbar.
+- Chat list: 🔕 after the title, grey unread badge, long-press «Без звука» / «Включить уведомления».
+- A muted chat makes no sound and shows no notification (a shown one is cleared); unread still counts.
+- Calls and missed calls from a muted chat still ring and show.
+- Room v12 (`conversations.muted`); backups keep mutes (`BackupConversation.muted`, `BackupSnapshot.news_muted`).
+- Nodes are never told which chats are muted; no server change.
+
+## 0.13.0 (17) — 2026-11-26 — M11 location sharing
+
+- 📎 menu «Фото» / «Местоположение» (D143).
+- Send a pin, or share live for 15 min / 30 min / 1 h / 8 h / until stopped, in 1:1 and group chats.
+- `LiveLocationService` (location foreground service, no open connection, D142).
+- MapLibre 11.13.5; map pieces load only through Otter nodes (`tiles.get`), never from outside services (D144).
+- Location bubble with a map snapshot, live map, sharing strip; Room v11 (`live_locations`).
+- Group outbox expiry fixed (D140).
+- Release APKs are 64-bit only (arm64-v8a, D145): 53.5 MB → 49.9 MB.
+- Needs nodes 0.13.0.
+
+## 0.12.0 (16) — 2026-11-26 — M10 video calls
+
+- Camera on/off at any time in a 1:1 call; only the user's tap turns it on (D125).
+- 720p ≤ 1.5 Mbit/s with automatic downgrade; «Экономить трафик» (360p ≤ 500 kbit/s).
+- Front/back camera switch, picture-in-picture.
+- On a weak link video pauses and the call continues with voice, resuming by itself.
+- Older apps (0.11) still get audio: the first offer is audio-only, video is added by a re-offer.
+
+## 0.11.0 (15) — 2026-11-19 — M9.5 member privacy
+
+- «Написать» and the group pickers show only related, chat and group contacts and members who opted in (D136); Room v10.
+- Exact `@username` search with a person card; tappable `@username` in messages; «Поделиться именем пользователя».
+- «Показывать меня в каталоге сети», off by default.
+- Unknown senders and group members fetched by id.
+- Network code on the join screen and in «Состояние сети», with each node's version; «Сеть изменилась» warning (D139).
+- Includes everything from 0.10.1.
+
+## 0.10.1 (14) — 2026-11-18 — M9.4 operations hardening
+
+- App lock with PIN or biometrics; private notifications while locked; calls still answer (D121).
+- «Запрет скриншотов».
+- «Состояние сети» with per-node history and the battery-optimization helper (D123).
+- «Оформление» (light / dark / system); «Фраза восстановления» viewable again after unlocking the phone (D124).
+- Settings as one list in the guide's order; ticks design B (teal read badge); news without the sender line.
+
+## 0.10.0 (13) — 2026-11-16 — M9.3 lost phones and network-bound signatures
+
+- Record signatures v2, bound to the network id (D109, D110).
+- Lost-phone re-key: the chat moves to the new account, «ключ безопасности изменился»; «Код аккаунта» in Профиль (D111, D112).
+- Room v9 (`rekeys`); group states of revoked or re-keyed signers refused (D134).
+- Restore through a `no_backups` node's tunnel with TLS pinned to the target (D114).
+
+## 0.9.1 (12) — 2026-11-15 — M9.2 membership checked by every phone
+
+- Phones verify invite chains, revocations and invite rights themselves (D104).
+- «Участник удалён»: revoked contacts can't message or call; groups drop them and rotate keys.
+- Invite links carry the signed invite; old links stop working.
+- Restore of a clashed name tries `name#tag`; restore attempts are throttled, not locked (D105).
+- Bounded TURN answers; revoked or future-dated callers don't ring (D108).
+
+## 0.9.0 (11) — 2026-11-15 — M9.1 the phone trusts no node
+
+- Client-owned KDF profiles; restore verifies signed backup metas and directory entries.
+- «Этот телефон снова главный».
+- Envelopes are used only after verification; receive limits and bounded picture decoding.
+- Secure screens for secrets; redacted shared log; release signing key required.
+- «Пробуждение через Google» switch (off = 15-minute saver check, no own keep-alive connection).
+
+## 0.8.2 (10) — 2026-11-14
+
+- Asks once for full-screen call notifications on Android 14+.
+
+## 0.8.1 (9) — 2026-11-13
+
+- Calls crashed in release builds: WebRTC and jni_zero classes kept from R8.
+
+## 0.8.0 (8) — 2026-11-13 — M8 audio calls
+
+- 1:1 audio calls over WebRTC (Opus), signaling inside Signal-encrypted messages (D76–D81).
+- «Звонки только через сервер» (default on, hides IP addresses).
+- Full-screen ringing, Telecom `ConnectionService`, call screen, missed-call entries.
+- Call lines in the connection log.
+
+## 0.7.0 (7) — 2026-11-13 — M7 DPI transports
+
+- «Журнал подключений» with «Поделиться» (D74).
+- Failure classes and endpoint demotion on throttling.
+
+## 0.6.0 (6) — 2026-11-12 — M6.5 Otter news
+
+- Read-only «Новости Выдры» chat with notifications.
+- «Обновить» button: the APK is downloaded from the nodes and checked by SHA-256 (D68).
+- Release signing; app version and build hash at the bottom of Settings.
+
+## Before 0.6.0 — 2026-11-10 … 2026-11-12 — M0–M6
+
+- M0: multi-module project, Hilt, Room + SQLCipher, BIP-39 seed, Ed25519; manifests verified on the phone.
+- M1: onboarding by invite, libsignal 1:1 chats, outbox, chat list, ✓/✓✓/read.
+- M1.5: profile editing, pinned TLS.
+- M2: mesh — node selection race, manifest updates, 24 h resend.
+- M3: groups with sender keys.
+- M4: photos (gallery/camera, preview with caption, viewer, save to gallery).
+- M5: FCM wake-up with a battery-saver fallback, notifications with reply and read.
+- M6: password backup and restore.
