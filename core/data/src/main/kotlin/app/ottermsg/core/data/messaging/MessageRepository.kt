@@ -259,34 +259,52 @@ class MessageRepository @Inject constructor(
         try { block(input) } finally { withContext(NonCancellable + Dispatchers.IO) { runCatching { input.close() } } }
 
     /**
-     * D147: the photo at [file] as an original-quality file without location or camera details. A file Otter does not
-     * own is copied into cacheDir/strip first (deleted after sealing); a type that can't be cleaned returns NeedsChoice unless
+     * D147: the photo at [file] as an original-quality file without location or camera details, named
+     * IMG_<local date>_<time>.<type from the header> (gallery copies are "<uuid>.img"). An Otter-owned file is cleaned
+     * in place (needs 2× its size free: temp + parts); any other is copied into cacheDir/strip first (3×) and the copy
+     * deleted after sealing. A type that can't be cleaned, or a file that doesn't parse, returns NeedsChoice unless
      * [asIs] (then it goes unchanged).
      */
     override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> {
+        if (withContext(Dispatchers.IO) { file.length() } > FileLimits.MAX_FILE) return SendFileResult.TooLarge to null
         val mime = withContext(Dispatchers.IO) { ExifStripper.mimeOf(file) } ?: return SendFileResult.Unreadable to null
         if (!asIs && !ExifStripper.cleanable(mime)) return SendFileResult.NeedsChoice to null
         val copy = !asIs && !files.owns(file)
-        val need = file.length() * (if (copy) 2 else 1) + FileLimits.FREE_SPACE_MARGIN
+        val need = file.length() * (if (asIs) 1 else if (copy) 3 else 2) + FileLimits.FREE_SPACE_MARGIN
         if (withContext(Dispatchers.IO) { freeSpace.bytes() < need }) return SendFileResult.NoSpace to null
         val work = if (copy) File(files.tempDir("strip"), files.newName()) else file
         try {
-            val cleaned = withContext(Dispatchers.IO) {
+            val cleaned: Any = withContext(Dispatchers.IO) {
                 try {
                     if (copy) file.copyTo(work, overwrite = true)
-                    if (!asIs) ExifStripper.strip(work, mime)
-                    true
-                } catch (e: java.io.IOException) { false } catch (e: SecurityException) { false }
+                    if (asIs) ExifStripper.Result.Stripped else ExifStripper.strip(work, mime)
+                } catch (e: java.io.IOException) {
+                    if (e.message.orEmpty().contains("ENOSPC") || freeSpace.bytes() < FileLimits.FREE_SPACE_MARGIN) SendFileResult.NoSpace
+                    else SendFileResult.Unreadable
+                } catch (e: SecurityException) { SendFileResult.Unreadable }
             }
-            if (!cleaned) return SendFileResult.Unreadable to null
+            when (cleaned) {
+                is SendFileResult -> return cleaned to null
+                ExifStripper.Result.Unsupported -> return SendFileResult.NeedsChoice to null
+            }
             val t = withContext(Dispatchers.IO) { try { prep.thumb(work) } catch (e: PhotoPrep.Unreadable) { null } }
                 ?: return SendFileResult.Unreadable to null
             val input = withContext(Dispatchers.IO) { runCatching { work.inputStream() }.getOrNull() }
                 ?: return SendFileResult.Unreadable to null
-            return closing(input) { sendStream(conversationId, it, FileNames.sanitize(file.name), caption, t.thumb, t.width, t.height, original = true) }
+            return closing(input) { sendStream(conversationId, it, originalName(mime), caption, t.thumb, t.width, t.height, original = true) }
         } finally {
             if (copy) withContext(NonCancellable + Dispatchers.IO) { work.delete() }
         }
+    }
+
+    private fun originalName(mime: String): String {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date(clock.now()))
+        val ext = when (mime) {
+            "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; "image/heic" -> "heic"; "image/heif" -> "heif"
+            "image/gif" -> "gif"; "image/bmp" -> "bmp"; "image/x-adobe-dng" -> "dng"; "image/avif" -> "avif"
+            else -> "img"
+        }
+        return "IMG_$stamp.$ext"
     }
 
     /** Display name and declared size from the provider; the size is -1 when unknown. */

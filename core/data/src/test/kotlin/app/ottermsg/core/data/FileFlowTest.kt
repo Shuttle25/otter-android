@@ -12,6 +12,7 @@ import android.provider.OpenableColumns
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
 import app.ottermsg.core.data.media.BlobMetaBuilder
+import app.ottermsg.core.data.media.ExifStripper
 import app.ottermsg.core.data.media.FileLimits
 import app.ottermsg.core.data.media.FileReaders
 import app.ottermsg.core.data.media.SendFileResult
@@ -175,7 +176,7 @@ class FileFlowTest {
         val (r, local) = a.messages.sendOriginalPhoto(a.messages.conversationWith(b.me.userId), src, "")
         assertEquals(SendFileResult.Ok, r)
         val share = FileShare.parseFrom(a.db.messageDao().get(local!!)!!.systemData)
-        assertTrue(share.originalPhoto); assertEquals("IMG_1.jpg", share.name); assertEquals(src.length(), share.size)
+        assertTrue(share.originalPhoto); assertOriginalName("jpg", share.name); assertEquals(src.length(), share.size)
         assertEquals(80, share.width); assertEquals(60, share.height); assertTrue(share.thumbnail.size() > 0)
     }
 
@@ -216,7 +217,7 @@ class FileFlowTest {
             assertArrayEquals("the user's file is untouched", before, src.readBytes())
             val sent = File(ctx.cacheDir, "sent.jpg").apply { writeBytes(sentBytes(local!!)) }
             ExifInterface(sent).let { assertNull(it.latLong); assertNull(it.getAttribute(ExifInterface.TAG_MAKE)) }
-            assertEquals("IMG_3.jpg", FileShare.parseFrom(a.db.messageDao().get(local!!)!!.systemData).name)
+            assertOriginalName("jpg", FileShare.parseFrom(a.db.messageDao().get(local!!)!!.systemData).name)
             assertTrue("temp copy deleted", a.files.tempDir("strip").listFiles().isNullOrEmpty())
         } finally { outside.deleteRecursively() }
     }
@@ -231,8 +232,58 @@ class FileFlowTest {
         assertEquals("nothing queued", before, a.db.messageDao().observe(cid).first().size)
         val (r, local) = a.messages.sendOriginalPhoto(cid, src, "", asIs = true)
         assertEquals(SendFileResult.Ok, r)
-        assertTrue(FileShare.parseFrom(a.db.messageDao().get(local!!)!!.systemData).originalPhoto)
+        FileShare.parseFrom(a.db.messageDao().get(local!!)!!.systemData).let { assertTrue(it.originalPhoto); assertOriginalName("bmp", it.name) }
         assertArrayEquals(ExifStripperTest.bmp(), sentBytes(local))
+    }
+
+    /** Gallery copies are named "<uuid>.img": originals get IMG_<local date>_<time>.<type from the header>. */
+    private fun assertOriginalName(ext: String, name: String) {
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(clock.now()))
+        assertTrue(name, Regex("IMG_${day}_\\d{6}\\.$ext").matches(name))
+    }
+
+    @Test fun originalPhotoNameComesFromTheClockAndHeader() = runBlocking {
+        family()
+        a.offline()
+        val bmp = Bitmap.createBitmap(20, 10, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(30, 140, 120)) }
+        val src = File(ctx.cacheDir, "3f2a-uuid.img").also { f -> f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val local = a.messages.sendOriginalPhoto(a.messages.conversationWith(b.me.userId), src, "").second!!
+        assertOriginalName("png", FileShare.parseFrom(a.db.messageDao().get(local)!!.systemData).name)
+    }
+
+    @Test fun originalPhotoChecksSizeAndFreeSpace() = runBlocking {
+        family()
+        a.offline()
+        val cid = a.messages.conversationWith(b.me.userId)
+        val huge = File(ctx.cacheDir, "huge.jpg")
+        java.io.RandomAccessFile(huge, "rw").use { it.setLength(FileLimits.MAX_FILE + 1) } // sparse
+        try { assertEquals(SendFileResult.TooLarge to null, a.messages.sendOriginalPhoto(cid, huge, "")) } finally { huge.delete() }
+
+        val own = gpsJpeg(ctx.cacheDir, "own.jpg")
+        a.freeBytes = 2 * own.length() + FileLimits.FREE_SPACE_MARGIN - 1
+        assertEquals(SendFileResult.NoSpace to null, a.messages.sendOriginalPhoto(cid, own, ""))
+        a.freeBytes = 2 * own.length() + FileLimits.FREE_SPACE_MARGIN
+        assertEquals(SendFileResult.Ok, a.messages.sendOriginalPhoto(cid, own, "").first)
+
+        val outside = java.nio.file.Files.createTempDirectory("gallery").toFile()
+        try {
+            val src = gpsJpeg(outside, "IMG_5.jpg")
+            a.freeBytes = 3 * src.length() + FileLimits.FREE_SPACE_MARGIN - 1
+            assertEquals(SendFileResult.NoSpace to null, a.messages.sendOriginalPhoto(cid, src, ""))
+            a.freeBytes = 3 * src.length() + FileLimits.FREE_SPACE_MARGIN
+            assertEquals(SendFileResult.Ok, a.messages.sendOriginalPhoto(cid, src, "").first)
+        } finally { outside.deleteRecursively(); a.freeBytes = Long.MAX_VALUE }
+    }
+
+    @Test fun originalPhotoThatCantBeParsedAsks() = runBlocking {
+        family()
+        a.offline()
+        val cid = a.messages.conversationWith(b.me.userId)
+        val whole = gpsJpeg(ctx.cacheDir, "cut.jpg").readBytes()
+        val src = File(ctx.cacheDir, "cut.jpg").apply { writeBytes(whole.copyOfRange(0, whole.size - 2)) } // no end of image
+        assertEquals("image/jpeg", ExifStripper.mimeOf(src))
+        assertEquals(SendFileResult.NeedsChoice to null, a.messages.sendOriginalPhoto(cid, src, ""))
+        assertArrayEquals(whole.copyOfRange(0, whole.size - 2), src.readBytes())
     }
 
     @Test fun quotaOnPartTwoFailsEveryPartAndRetryResendsAll() = runBlocking {
