@@ -19,6 +19,7 @@ import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.data.sync.ForegroundSync
 import app.ottermsg.files.FileContentProvider
+import app.ottermsg.files.TransferWatcher
 import app.ottermsg.notify.Channels
 import app.ottermsg.notify.MessageNotifier
 import app.ottermsg.push.PushAvailability
@@ -47,6 +48,7 @@ class OtterApp : Application(), Configuration.Provider {
     @Inject lateinit var notifier: dagger.Lazy<MessageNotifier>
     @Inject lateinit var liveShares: dagger.Lazy<LiveShares>
     @Inject lateinit var online: dagger.Lazy<OnlineApi>
+    @Inject lateinit var transfers: dagger.Lazy<TransferWatcher>
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -82,6 +84,8 @@ class OtterApp : Application(), Configuration.Provider {
             accounts.account.filterNotNull().first() // loaded below (or right after registration)
             liveShares.get().stopOrphans()
         }
+        // D148: the transfer notification (and its lease) only while file parts move.
+        appScope.launch { accounts.account.filterNotNull().first(); transfers.get().run() }
         appScope.launch {
             val available = PushAvailability.check(this@OtterApp)
             settings.setPushAvailable(available)

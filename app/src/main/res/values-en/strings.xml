@@ -47,4 +47,9 @@
     <string name="notif_channel_location">Location</string>
     <string name="location_sharing_title">You are sharing your location</string>
     <string name="location_stop">Stop</string>
+    <!-- file transfers (D148) -->
+    <string name="notif_channel_transfers">File transfers</string>
+    <string name="transfer_upload">Sending file · %1$d %%</string>
+    <string name="transfer_download">Downloading file · %1$d %%</string>
+    <string name="transfer_cancel">Cancel</string>
 </resources>

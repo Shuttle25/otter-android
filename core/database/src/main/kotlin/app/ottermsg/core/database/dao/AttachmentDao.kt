@@ -6,6 +6,7 @@ import androidx.room.Query
 import androidx.room.Update
 import app.ottermsg.core.database.entity.AttachmentEntity
 import app.ottermsg.core.database.model.AttachmentState
+import app.ottermsg.core.database.model.MessageKind
 import kotlinx.coroutines.flow.Flow
 
 @Dao interface AttachmentDao {
@@ -25,6 +26,11 @@ import kotlinx.coroutines.flow.Flow
     suspend fun due(now: Long): List<AttachmentEntity>
     @Query("SELECT MIN(next_attempt_ms) FROM attachments WHERE state IN (${AttachmentState.UPLOADING}, ${AttachmentState.QUEUED})")
     suspend fun nextAttemptAt(): Long?
+    /** D148: file parts that still move (photos excluded): drives the transfer notification. */
+    @Query("""SELECT a.* FROM attachments a JOIN messages m ON m.local_id = a.message_local_id
+              WHERE m.kind = ${MessageKind.FILE} AND a.state IN (${AttachmentState.UPLOADING}, ${AttachmentState.QUEUED})
+              ORDER BY a.message_local_id, a.part_index""")
+    fun observeActiveFileTransfers(): Flow<List<AttachmentEntity>>
     @Query("SELECT * FROM attachments WHERE state = ${AttachmentState.REMOTE} AND auto = 1") suspend fun autoRemote(): List<AttachmentEntity>
     @Query("SELECT * FROM attachments WHERE ack_pending = 1 LIMIT 32") suspend fun acksPending(): List<AttachmentEntity>
     @Query("UPDATE attachments SET done_chunks = :n WHERE id = :id") suspend fun progress(id: Long, n: Int)
