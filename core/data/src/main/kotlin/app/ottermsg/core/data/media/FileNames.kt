@@ -1,0 +1,36 @@
+package app.ottermsg.core.data.media
+
+enum class FileKind { DOCUMENT, PDF, TABLE, ARCHIVE, AUDIO, VIDEO, APP, IMAGE, OTHER }
+
+/** D147: everything the UI shows or decides about a received file comes from its sanitized name, never its mime. */
+object FileNames {
+    private val REMOVE = Regex("[\\u0000-\\u001F\\u007F-\\u009F/\\\\:\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]")
+    private val RISKY = setOf("apk", "apks", "xapk", "exe", "msi", "bat", "cmd", "sh", "js", "jar", "vbs", "scr", "com", "ps1", "reg")
+    private val KINDS = mapOf(
+        FileKind.PDF to setOf("pdf"),
+        FileKind.DOCUMENT to setOf("doc", "docx", "odt", "rtf", "txt", "md", "pages", "epub", "fb2"),
+        FileKind.TABLE to setOf("xls", "xlsx", "ods", "csv", "numbers"),
+        FileKind.ARCHIVE to setOf("zip", "rar", "7z", "tar", "gz", "xz", "bz2"),
+        FileKind.AUDIO to setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "amr"),
+        FileKind.VIDEO to setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "avi"),
+        FileKind.APP to setOf("apk", "apks", "xapk", "exe", "msi"),
+        FileKind.IMAGE to setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "dng", "bmp"),
+    )
+
+    fun sanitize(raw: String): String {
+        var s = REMOVE.replace(raw, "").trim().trimStart('.')
+        if (s.length > FileLimits.MAX_NAME) {
+            val ext = extension(s).let { if (it.isEmpty() || it.length > 10) "" else ".$it" }
+            s = s.take(FileLimits.MAX_NAME - ext.length) + ext
+        }
+        return s.ifBlank { "файл" }
+    }
+
+    fun extension(name: String): String = name.substringAfterLast('.', "").lowercase()
+    fun kind(name: String): FileKind = extension(name).let { e -> KINDS.entries.firstOrNull { e in it.value }?.key ?: FileKind.OTHER }
+    fun risky(name: String): Boolean = extension(name) in RISKY
+
+    /** For «Открыть в…»: from the extension; unknown → octet-stream. */
+    fun mimeFor(name: String): String =
+        android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension(name)) ?: "application/octet-stream"
+}

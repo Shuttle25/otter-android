@@ -22,6 +22,9 @@ object BlobCipher {
 
     private fun aead(key: ByteArray) = AesGcmHkdfStreaming(key, "HmacSha256", 32, SEGMENT, 0)
 
+    /** Exact ciphertext bytes Tink produces for [plaintext] bytes with this blob setup (D147 receiver checks). */
+    fun ciphertextSize(plaintext: Long): Long = aead(ByteArray(32)).expectedCiphertextSize(plaintext)
+
     /** Encrypts [input] into [out]; returns the ciphertext size and SHA-256. */
     fun encrypt(input: InputStream, out: File, key: ByteArray, aad: ByteArray): Sealed {
         val md = MessageDigest.getInstance("SHA-256")

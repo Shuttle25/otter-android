@@ -30,6 +30,14 @@ class BlobCipherTest {
         assertArrayEquals(MessageDigest.getInstance("SHA-256").digest(f.readBytes().copyOfRange(0, minOf(BlobCipher.CHUNK, f.length().toInt()))), hashes[0])
     }
 
+    @Test fun ciphertextSizeMatchesEncryption() {
+        for (n in listOf(0L, 1L, BlobCipher.SEGMENT - 1L, BlobCipher.SEGMENT.toLong(), 3L * BlobCipher.SEGMENT + 5)) {
+            val f = tmp.newFile()
+            BlobCipher.encrypt(Random.nextBytes(n.toInt()).inputStream(), f, BlobCipher.newKey(), aad)
+            assertEquals("plain $n", f.length(), BlobCipher.ciphertextSize(n))
+        }
+    }
+
     @Test fun oneByte() = roundtrip(1)
     @Test fun exactlyOneSegment() = roundtrip(1 shl 20)
     @Test fun twoAndAHalfMiB() = roundtrip(5 shl 19)

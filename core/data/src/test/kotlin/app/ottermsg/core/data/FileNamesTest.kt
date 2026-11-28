@@ -1,0 +1,54 @@
+package app.ottermsg.core.data
+
+import app.ottermsg.core.data.media.FileKind
+import app.ottermsg.core.data.media.FileNames
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class FileNamesTest {
+    @Test fun pathTraversalRemoved() = assertEquals("x", FileNames.sanitize("../../x"))
+    @Test fun backslashAndColonRemoved() = assertEquals("abc.txt", FileNames.sanitize("a\\b:c.txt"))
+    @Test fun bidiOverrideRemoved() {
+        val raw = "счёт‮fdp.exe"
+        assertTrue(raw.contains('‮'))
+        assertEquals("счётfdp.exe", FileNames.sanitize(raw))
+    }
+    @Test fun isolatesAndZeroWidthRemoved() =
+        assertEquals("abc", FileNames.sanitize("⁦a⁩​b‏﻿c"))
+    @Test fun controlsOnlyBecomesDefault() = assertEquals("файл", FileNames.sanitize("\u0000\u0001"))
+    @Test fun c1ControlsRemoved() = assertEquals("ab", FileNames.sanitize("a\u0085b\u007F"))
+    @Test fun leadingDotsRemoved() = assertEquals("a.pdf", FileNames.sanitize("...a.pdf"))
+    @Test fun emptyBecomesDefault() = assertEquals("файл", FileNames.sanitize(""))
+    @Test fun longNameKeepsExtension() {
+        FileNames.sanitize("я".repeat(500) + ".docx").let { assertEquals(120, it.length); assertTrue(it.endsWith(".docx")) }
+    }
+    @Test fun longNameWithoutExtensionCut() = assertEquals(120, FileNames.sanitize("я".repeat(500)).length)
+    @Test fun kinds() {
+        assertEquals(FileKind.APP, FileNames.kind("Setup.APK"))
+        assertEquals(FileKind.PDF, FileNames.kind("отчёт.pdf"))
+        assertEquals(FileKind.DOCUMENT, FileNames.kind("a.docx"))
+        assertEquals(FileKind.TABLE, FileNames.kind("a.xlsx"))
+        assertEquals(FileKind.ARCHIVE, FileNames.kind("a.zip"))
+        assertEquals(FileKind.AUDIO, FileNames.kind("a.mp3"))
+        assertEquals(FileKind.VIDEO, FileNames.kind("a.mp4"))
+        assertEquals(FileKind.IMAGE, FileNames.kind("a.heic"))
+        assertEquals(FileKind.OTHER, FileNames.kind("a.unknownext"))
+        assertEquals(FileKind.OTHER, FileNames.kind("noext"))
+    }
+    @Test fun risky() {
+        for (e in listOf("apk", "apks", "xapk", "exe", "msi", "bat", "cmd", "sh", "js", "jar", "vbs", "scr", "com", "ps1", "reg")) {
+            assertTrue(e, FileNames.risky("x.$e")); assertTrue(e, FileNames.risky("x.${e.uppercase()}"))
+        }
+        assertFalse(FileNames.risky("отчёт.pdf"))
+        assertFalse(FileNames.risky("noext"))
+    }
+    @Test fun mime() {
+        assertEquals("application/pdf", FileNames.mimeFor("a.pdf"))
+        assertEquals("application/octet-stream", FileNames.mimeFor("a.unknownext"))
+    }
+}
