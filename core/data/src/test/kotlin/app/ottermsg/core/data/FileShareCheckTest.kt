@@ -85,7 +85,7 @@ class FileShareCheckTest {
         assertEquals(10, (check.check(share(1, listOf(1), thumb = ByteArray(10))) as Result.Valid).share.thumbnail.size())
     }
     @Test fun nameSanitizedAndCaptionCut() {
-        val f = good(1).toBuilder().setName("../../x‮exe").setCaption("c".repeat(5000)).build()
+        val f = good(1).toBuilder().setName("../../x\u202Eexe").setCaption("c".repeat(5000)).build()
         val v = (check.check(f) as Result.Valid).share
         assertEquals("xexe", v.name); assertEquals(4096, v.caption.length)
     }

@@ -14,12 +14,12 @@ class FileNamesTest {
     @Test fun pathTraversalRemoved() = assertEquals("x", FileNames.sanitize("../../x"))
     @Test fun backslashAndColonRemoved() = assertEquals("abc.txt", FileNames.sanitize("a\\b:c.txt"))
     @Test fun bidiOverrideRemoved() {
-        val raw = "счёт‮fdp.exe"
-        assertTrue(raw.contains('‮'))
+        val raw = "счёт\u202Efdp.exe"
+        assertTrue(raw.contains('\u202E'))
         assertEquals("счётfdp.exe", FileNames.sanitize(raw))
     }
     @Test fun isolatesAndZeroWidthRemoved() =
-        assertEquals("abc", FileNames.sanitize("⁦a⁩​b‏﻿c"))
+        assertEquals("abc", FileNames.sanitize("\u2066a\u2069\u200Bb\u200F\uFEFFc"))
     @Test fun controlsOnlyBecomesDefault() = assertEquals("файл", FileNames.sanitize("\u0000\u0001"))
     @Test fun c1ControlsRemoved() = assertEquals("ab", FileNames.sanitize("a\u0085b\u007F"))
     @Test fun leadingDotsRemoved() = assertEquals("a.pdf", FileNames.sanitize("...a.pdf"))
