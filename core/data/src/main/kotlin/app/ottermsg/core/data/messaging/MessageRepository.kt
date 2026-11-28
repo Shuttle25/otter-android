@@ -444,7 +444,7 @@ class MessageRepository @Inject constructor(
                 if (parts.isEmpty() || parts.any { it.state == AttachmentState.NOT_IN_BACKUP }) return@withTransaction false
                 // D147: every failed part is re-signed with its own id (the blob key is its ciphertext's aad)
                 val fresh = parts.map { a ->
-                    if (a.state != AttachmentState.UPLOAD_FAILED) return@map a
+                    if (!AttachmentState.uploadFailed(a.state)) return@map a
                     val meta = BlobMetaBuilder.resign(Record.parseFrom(checkNotNull(a.metaRecord)), me, now, FileLimits.PART_TTL_MS)
                     a.copy(state = AttachmentState.UPLOADING, metaRecord = meta.toByteArray(), attempts = 0, nextAttemptMs = 0, doneChunks = 0)
                         .also { db.attachmentDao().update(it); upload = true }
@@ -456,7 +456,7 @@ class MessageRepository @Inject constructor(
             if (m.kind == MessageKind.PHOTO) {
                 val a = db.attachmentDao().forMessage(localId) ?: return@withTransaction false
                 if (a.state == AttachmentState.NOT_IN_BACKUP) return@withTransaction false // restored (D55): nothing to send
-                if (a.state == AttachmentState.UPLOAD_FAILED) {
+                if (AttachmentState.uploadFailed(a.state)) {
                     // same record id: the blob key is the ciphertext's aad (D48)
                     val meta = BlobMetaBuilder.resign(Record.parseFrom(checkNotNull(a.metaRecord)), me, now)
                     att = a.copy(state = AttachmentState.UPLOADING, metaRecord = meta.toByteArray(), attempts = 0, nextAttemptMs = 0, doneChunks = 0)
@@ -496,7 +496,7 @@ class MessageRepository @Inject constructor(
             val parts = db.attachmentDao().parts(localId)
             db.attachmentDao().deleteForMessage(localId)
             // a photo or file still uploading would leave its held envelope behind forever
-            if (parts.any { it.state == AttachmentState.UPLOADING || it.state == AttachmentState.UPLOAD_FAILED })
+            if (parts.any { it.state == AttachmentState.UPLOADING || AttachmentState.uploadFailed(it.state) })
                 db.outboxDao().deleteForMessage(localId)
             db.outboxDao().deleteHeldForMessage(localId) // a held envelope is never sent without its message
             messages.delete(localId)

@@ -123,9 +123,10 @@ class MediaTransfers @Inject constructor(
                 (e.status == Status.STATUS_NOT_FOUND && a.doneChunks == 0)) {
                 db.withTransaction {
                     // D147: one refused part fails the whole file; «Повторить» re-signs every part
+                    val failed = if (e.status == Status.STATUS_QUOTA) AttachmentState.UPLOAD_QUOTA else AttachmentState.UPLOAD_FAILED
                     for (p in dao.parts(a.messageLocalId)) {
                         if (p.state == AttachmentState.UPLOADING || p.state == AttachmentState.UPLOADED)
-                            dao.update(p.copy(state = AttachmentState.UPLOAD_FAILED))
+                            dao.update(p.copy(state = failed))
                     }
                     db.messageDao().markFailed(a.messageLocalId)
                     db.outboxDao().deleteForMessage(a.messageLocalId)
@@ -175,13 +176,16 @@ class MediaTransfers @Inject constructor(
             val ok = withContext(Dispatchers.IO) { part.length() == a.size && BlobCipher.sha256(part).contentEquals(a.digest) }
             if (!ok) {
                 withContext(Dispatchers.IO) { part.delete() }
-                db.withTransaction {
-                    val fresh = dao.get(a.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return@withTransaction
+                val stopped = db.withTransaction {
+                    val fresh = dao.get(a.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return@withTransaction emptyList()
                     val attempts = fresh.attempts + 1
+                    val gaveUp = attempts >= MAX_DIGEST_FAILURES
                     dao.update(fresh.copy(file = name, doneChunks = 0, attempts = attempts,
-                        state = if (attempts >= MAX_DIGEST_FAILURES) AttachmentState.FAILED else AttachmentState.QUEUED,
+                        state = if (gaveUp) AttachmentState.FAILED else AttachmentState.QUEUED,
                         nextAttemptMs = clock.now() + 1000L * attempts))
+                    if (gaveUp) stopSiblings(fresh) else emptyList()
                 }
+                deleteParts(stopped)
                 return
             }
             withContext(Dispatchers.IO) { check(part.renameTo(files.file(name))) { "rename failed" } }
@@ -198,14 +202,31 @@ class MediaTransfers @Inject constructor(
             throw e
         } catch (e: RpcException) {
             if (e.status == Status.STATUS_NOT_FOUND || e.status == Status.STATUS_UNAUTHORIZED) {
-                part.delete()
-                dao.update(a.copy(state = AttachmentState.GONE))
+                withContext(Dispatchers.IO) { part.delete() }
+                val stopped = db.withTransaction {
+                    val fresh = dao.get(a.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return@withTransaction emptyList()
+                    dao.update(fresh.copy(state = AttachmentState.GONE))
+                    stopSiblings(fresh)
+                }
+                deleteParts(stopped)
             } else backoff(a)
         } catch (e: Exception) {
             log.log(Level.INFO, "download failed; retrying", e)
             backoff(a)
         }
     }
+
+    /**
+     * D147: a file can't open without every part, so a part that is GONE or FAILED sends its QUEUED siblings back to
+     * REMOTE like «Отменить» (call inside the transaction); returns their file names for [deleteParts].
+     */
+    private suspend fun stopSiblings(lost: AttachmentEntity): List<String> =
+        dao.parts(lost.messageLocalId).filter { it.id != lost.id && it.state == AttachmentState.QUEUED }.mapNotNull { p ->
+            dao.update(p.copy(state = AttachmentState.REMOTE, doneChunks = 0, attempts = 0, nextAttemptMs = 0))
+            p.file
+        }
+
+    private suspend fun deleteParts(names: List<String>) = withContext(Dispatchers.IO) { names.forEach { files.part(it).delete() } }
 
     private suspend fun ack(api: NodeApi, a: AttachmentEntity) {
         val me = accounts.require()

@@ -42,7 +42,8 @@ enum class FileState { REMOTE, MOVING, READY, FAILED, GONE, NOT_IN_BACKUP, INVAL
 
 /** One file message as the bubble and the media screens show it (all parts combined). */
 data class FileUi(val name: String, val size: Long, val kind: FileKind, val risky: Boolean, val state: FileState,
-                  val progress: Float, val outgoing: Boolean, val original: Boolean, val thumb: ByteArray?)
+                  val progress: Float, val outgoing: Boolean, val original: Boolean, val thumb: ByteArray?,
+                  val quota: Boolean = false, val caption: String = "")
 
 /** D147: download, cancel, open, save (a fake in UI tests). */
 interface FileStore {

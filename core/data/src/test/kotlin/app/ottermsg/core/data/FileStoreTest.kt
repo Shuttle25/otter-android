@@ -22,12 +22,14 @@ import app.ottermsg.core.data.media.FileReaders
 import app.ottermsg.core.data.media.FileSealer
 import app.ottermsg.core.data.media.FileState
 import app.ottermsg.core.data.media.MultiPartReader
+import app.ottermsg.core.data.media.MediaTransfers
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.database.entity.AttachmentEntity
 import app.ottermsg.core.database.entity.MessageEntity
 import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.model.MessageStatus
+import app.ottermsg.core.data.media.FileNames
 import app.ottermsg.proto.v1.FileShare
 import app.ottermsg.proto.v1.Status
 import app.ottermsg.core.network.RpcException
@@ -201,14 +203,44 @@ class FileStoreTest {
         val share = FileShare.newBuilder().setName("b.pdf").setSize(10).build().toByteArray()
         val invalid = b.db.messageDao().insert(row(MessageKind.FILE, null))
         assertEquals(FileState.INVALID, b.photos.observeFile(invalid).first()!!.state)
+        // a share without rows: a 0.14 app restored a 0.15 backup, then was upgraded
         val noRows = b.db.messageDao().insert(row(MessageKind.FILE, share))
-        assertEquals(FileState.INVALID, b.photos.observeFile(noRows).first()!!.state)
+        assertEquals(FileState.NOT_IN_BACKUP, b.photos.observeFile(noRows).first()!!.state)
         val restored = b.db.messageDao().insert(row(MessageKind.FILE, share))
         dao.insert(AttachmentEntity(messageLocalId = restored, blobKey = ByteArray(32), key = ByteArray(32), digest = ByteArray(32), size = 0,
             mime = "application/pdf", width = 0, height = 0, thumb = null, file = null, state = AttachmentState.NOT_IN_BACKUP))
         assertEquals(FileState.NOT_IN_BACKUP, b.photos.observeFile(restored).first()!!.state)
         assertNull(b.photos.observeFile(b.db.messageDao().insert(row(MessageKind.TEXT, null))).first())
         assertNull(b.photos.observeFile(999_999).first())
+    }
+
+    /** The bubble's caption: the body, or the share's caption when the body is the fallback line an old app stored. */
+    @Test fun captionComesFromTheShareWhenTheBodyIsTheFallbackLine() = runBlocking {
+        family()
+        val m = received("a.pdf", Random.nextBytes(100))
+        fun row(body: String, caption: String) = MessageEntity(messageId = Random.nextBytes(16), conversationId = m.conversationId,
+            senderId = a.me.userId, outgoing = false, sentMs = clock.now(), receivedMs = clock.now(), body = body,
+            status = MessageStatus.DELIVERED, kind = MessageKind.FILE,
+            systemData = FileShare.newBuilder().setName("b.pdf").setSize(3000).setCaption(caption).build().toByteArray())
+        val old = b.db.messageDao().insert(row(FileNames.fallbackText("b.pdf", 3000, "Договор"), "Договор"))
+        assertEquals("Договор", b.photos.observeFile(old).first()!!.caption)
+        val bare = b.db.messageDao().insert(row(FileNames.fallbackText("b.pdf", 3000, ""), ""))
+        assertEquals("", b.photos.observeFile(bare).first()!!.caption)
+        val normal = b.db.messageDao().insert(row("Договор", "Договор"))
+        assertEquals("Договор", b.photos.observeFile(normal).first()!!.caption)
+    }
+
+    /** STATUS_QUOTA is a failed upload the bubble explains («Слишком много неполученных файлов»). */
+    @Test fun quotaIsAFailureWithItsReason() = runBlocking {
+        family()
+        a.offline()
+        val cid = a.messages.conversationWith(b.me.userId)
+        val local = a.messages.sendFile(cid, picked("a.pdf", Random.nextBytes(2500)), "").second!!
+        val dao = a.db.attachmentDao()
+        dao.parts(local).forEach { dao.update(it.copy(state = AttachmentState.UPLOAD_QUOTA)) }
+        a.photos.observeFile(local).first()!!.let { assertEquals(FileState.FAILED, it.state); assertTrue(it.quota) }
+        dao.parts(local).forEach { dao.update(it.copy(state = AttachmentState.UPLOAD_FAILED)) }
+        a.photos.observeFile(local).first()!!.let { assertEquals(FileState.FAILED, it.state); assertFalse(it.quota) }
     }
 
     @Test fun cancelIncomingGoesBackToRemote() = runBlocking {
@@ -331,6 +363,40 @@ class FileStoreTest {
         assertTrue(parts.map { it.state }.toString(), parts.all { it.state == AttachmentState.REMOTE && it.doneChunks == 0 })
         assertTrue(parts.none { b.files.part(it.file!!).exists() || b.files.file(it.file!!).exists() })
         assertEquals(0, FakeMediaStore.rows.size)
+    }
+
+    /** A part the node no longer has (or that keeps failing) stops its queued siblings like «Отменить». */
+    @Test fun lostPartStopsItsQueuedSiblings() = runBlocking {
+        family()
+        val m = received("a.zip", Random.nextBytes(3000))
+        b.offline()
+        b.photos.downloadFile(m.localId)
+        val parts = b.db.attachmentDao().parts(m.localId)
+        parts.drop(1).forEach { b.files.part(it.file!!).writeBytes(ByteArray(10)) }
+        node.blobGetHook = { key, _, data -> if (key.contentEquals(parts[0].blobKey)) throw RpcException(Status.STATUS_NOT_FOUND, "gone"); data }
+        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey) })
+        val after = b.db.attachmentDao().parts(m.localId)
+        assertEquals(AttachmentState.GONE, after[0].state)
+        assertTrue(after.map { it.state }.toString(), after.drop(1).all { it.state == AttachmentState.REMOTE && it.doneChunks == 0 })
+        assertTrue("partial ciphertext deleted", after.drop(1).none { b.files.part(it.file!!).exists() })
+
+        // digest failures: the third one gives up (FAILED) and stops the rest the same way
+        node.blobGetHook = null
+        b.online()
+        val n = received("b.zip", Random.nextBytes(3000))
+        b.offline()
+        b.photos.downloadFile(n.localId)
+        val ps = b.db.attachmentDao().parts(n.localId)
+        node.blobGetHook = { key, _, data -> if (key.contentEquals(ps[0].blobKey)) data.copyOf().also { it[0] = (it[0] + 1).toByte() } else data }
+        val dao = b.db.attachmentDao()
+        dao.update(dao.get(ps[0].id)!!.copy(attempts = MediaTransfers.MAX_DIGEST_FAILURES - 1))
+        // only the first part is due this pass: the others wait
+        ps.drop(1).forEach { dao.update(dao.get(it.id)!!.copy(nextAttemptMs = Long.MAX_VALUE)); b.files.part(it.file!!).writeBytes(ByteArray(10)) }
+        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey) })
+        val failed = dao.parts(n.localId)
+        assertEquals(AttachmentState.FAILED, failed[0].state)
+        assertTrue(failed.map { it.state }.toString(), failed.drop(1).all { it.state == AttachmentState.REMOTE })
+        assertTrue(failed.drop(1).none { b.files.part(it.file!!).exists() })
     }
 
     /** Cancel after the last chunk, while the digest is checked (and fails): still REMOTE, not re-queued. */

@@ -333,7 +333,8 @@ class FileFlowTest {
         a.online()
         eventually(what = "FAILED") { a.db.messageDao().get(local)!!.status == MessageStatus.FAILED }
         val failed = a.db.attachmentDao().parts(local)
-        assertTrue(failed.map { it.state }.toString(), failed.all { it.state == AttachmentState.UPLOAD_FAILED })
+        assertTrue(failed.map { it.state }.toString(), failed.all { it.state == AttachmentState.UPLOAD_QUOTA })
+        assertTrue("quota reason shown", a.photos.observeFile(local).first()!!.quota)
         assertTrue("outbox row gone", a.db.outboxDao().forMessage(local).isEmpty())
 
         node.failBlobFor = null

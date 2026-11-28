@@ -131,7 +131,10 @@ class MediaRepository @Inject constructor(
 
 /**
  * D147: the combined state of a file's parts. Any FAILED → FAILED, any GONE → GONE, all done → READY, nothing moving
- * (e.g. a cancelled download with some parts finished) → REMOTE, else MOVING with Σ done chunks / Σ chunks.
+ * (e.g. a cancelled download with some parts finished) → REMOTE, else MOVING with Σ done chunks / Σ chunks. A share
+ * without rows (a 0.14 app restored a 0.15 backup, then was upgraded) is NOT_IN_BACKUP; [FileUi.quota] when the node
+ * refused an upload with STATUS_QUOTA. [FileUi.caption] is the body, or the share's caption when the body is the
+ * fallback line an older app stored.
  */
 internal fun fileUi(m: MessageEntity, parts: List<AttachmentEntity>): FileUi? {
     if (m.kind != MessageKind.FILE) return null
@@ -140,9 +143,8 @@ internal fun fileUi(m: MessageEntity, parts: List<AttachmentEntity>): FileUi? {
     fun done(p: AttachmentEntity) = p.state == AttachmentState.DOWNLOADED || p.state == AttachmentState.UPLOADED
     val state = when {
         share == null -> FileState.INVALID
-        parts.any { it.state == AttachmentState.NOT_IN_BACKUP } -> FileState.NOT_IN_BACKUP
-        parts.isEmpty() -> FileState.INVALID
-        parts.any { it.state == AttachmentState.FAILED || it.state == AttachmentState.UPLOAD_FAILED } -> FileState.FAILED
+        parts.isEmpty() || parts.any { it.state == AttachmentState.NOT_IN_BACKUP } -> FileState.NOT_IN_BACKUP
+        parts.any { it.state == AttachmentState.FAILED || AttachmentState.uploadFailed(it.state) } -> FileState.FAILED
         parts.any { it.state == AttachmentState.GONE } -> FileState.GONE
         parts.all(::done) -> FileState.READY
         parts.none { it.state == AttachmentState.QUEUED || it.state == AttachmentState.UPLOADING } -> FileState.REMOTE
@@ -156,6 +158,8 @@ internal fun fileUi(m: MessageEntity, parts: List<AttachmentEntity>): FileUi? {
         total <= 0 -> 0f
         else -> (moved.toDouble() / total).toFloat()
     }
+    val caption = if (share != null && m.body == FileNames.fallbackText(share.name, share.size, share.caption)) share.caption else m.body
     return FileUi(name, share?.size ?: 0, FileNames.kind(name), FileNames.risky(name), state, progress, m.outgoing,
-        share?.originalPhoto ?: false, parts.firstOrNull()?.thumb ?: share?.thumbnail?.takeIf { !it.isEmpty }?.toByteArray())
+        share?.originalPhoto ?: false, parts.firstOrNull()?.thumb ?: share?.thumbnail?.takeIf { !it.isEmpty }?.toByteArray(),
+        quota = state == FileState.FAILED && parts.any { it.state == AttachmentState.UPLOAD_QUOTA }, caption = caption)
 }

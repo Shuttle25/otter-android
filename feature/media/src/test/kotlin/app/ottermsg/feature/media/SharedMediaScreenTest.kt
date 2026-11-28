@@ -319,6 +319,7 @@ class SharedMediaScreenTest {
 
     @Test fun failedPhotosRetryTheSendOrTheDownload() = runTest(dispatcher) {
         assertEquals(FileState.FAILED, photoState(att(1, AttachmentState.UPLOAD_FAILED)))
+        assertEquals(FileState.FAILED, photoState(att(1, AttachmentState.UPLOAD_QUOTA)))
         assertEquals(FileState.FAILED, photoState(att(1, AttachmentState.FAILED)))
         assertEquals(FileState.READY, photoState(att(1, AttachmentState.UPLOADING)))
     }

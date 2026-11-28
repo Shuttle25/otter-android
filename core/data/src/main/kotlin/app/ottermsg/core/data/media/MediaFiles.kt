@@ -30,6 +30,9 @@ open class MediaFiles @Inject constructor(@ApplicationContext private val contex
         return listOf(context.cacheDir, context.filesDir).any { p.startsWith(it.canonicalPath + File.separator) }
     }
 
+    /** The app's cacheDir and filesDir: where [ExifStripper] temps of Otter-owned files can be left. */
+    val ownedRoots: List<File> get() = listOf(context.cacheDir, context.filesDir)
+
     fun cacheBytes(): Long = size(context.cacheDir)
     fun mediaBytes(): Long = size(mediaDir)
 

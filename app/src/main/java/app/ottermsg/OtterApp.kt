@@ -50,6 +50,7 @@ class OtterApp : Application(), Configuration.Provider {
     @Inject lateinit var liveShares: dagger.Lazy<LiveShares>
     @Inject lateinit var online: dagger.Lazy<OnlineApi>
     @Inject lateinit var transfers: dagger.Lazy<TransferWatcher>
+    @Inject lateinit var sweeper: dagger.Lazy<app.ottermsg.core.data.media.MediaSweeper>
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -88,6 +89,8 @@ class OtterApp : Application(), Configuration.Provider {
         }
         // D148: the transfer notification (and its lease) only while file parts move.
         appScope.launch { accounts.account.filterNotNull().first(); transfers.get().run() }
+        // D147: leftovers of a killed send (strip copies, unreferenced parts), once per process
+        appScope.launch { accounts.account.filterNotNull().first(); sweeper.get().sweep() }
         appScope.launch {
             val available = PushAvailability.check(this@OtterApp)
             settings.setPushAvailable(available)

@@ -231,7 +231,7 @@ internal fun photoState(a: AttachmentEntity?): FileState = when (a?.state) {
     null -> FileState.GONE
     AttachmentState.REMOTE -> FileState.REMOTE
     AttachmentState.QUEUED -> FileState.MOVING
-    AttachmentState.FAILED, AttachmentState.UPLOAD_FAILED -> FileState.FAILED // the tile retries as the bubble
+    AttachmentState.FAILED, AttachmentState.UPLOAD_FAILED, AttachmentState.UPLOAD_QUOTA -> FileState.FAILED // the tile retries as the bubble
     AttachmentState.GONE -> FileState.GONE
     AttachmentState.NOT_IN_BACKUP -> FileState.NOT_IN_BACKUP
     else -> FileState.READY

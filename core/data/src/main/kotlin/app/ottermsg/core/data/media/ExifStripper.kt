@@ -13,7 +13,7 @@ import java.nio.ByteOrder
 /**
  * D147: removes location and camera identity from an original photo in place; pixels untouched. Clearing tags with
  * ExifInterface 1.3.7 keeps the embedded thumbnail and leaves XMP alone (it lives outside EXIF), so the file is
- * streamed through an allow-list at the container level (JPEG: APP0, ICC, Adobe and image segments up to EOI; PNG:
+ * streamed through an allow-list at the container level (JPEG: JFIF without its thumbnail, ICC, Adobe and image segments up to EOI; PNG:
  * all but eXIf and text chunks; WebP: all but `EXIF`/`XMP `) and only the harmless tags in [KEEP] (orientation first)
  * are written back with ExifInterface. Never reads the whole file into memory.
  */
@@ -119,12 +119,18 @@ object ExifStripper {
 
     private fun ByteArray.startsWith(p: ByteArray) = size >= p.size && p.indices.all { this[it] == p[it] }
 
-    /** JPEG allow-list: APP0, APP2 ICC_PROFILE, APP14 (Adobe) and non-APP markers; other APPn (EXIF, XMP, MPF, IPTC…) and COM go. */
-    private fun jpegKeeps(marker: Int, body: ByteArray): Boolean = when (marker) {
-        0xE0, 0xEE -> true
-        0xE2 -> body.startsWith(ICC)
-        in 0xE1..0xEF, 0xFE -> false
-        else -> true
+    private val JFIF = "JFIF\u0000".toByteArray(Charsets.ISO_8859_1)
+
+    /**
+     * JPEG allow-list: the segment body to write, or null to drop it. APP0 only as a JFIF header, its thumbnail cut
+     * (0×0); APP2 ICC_PROFILE, APP14 (Adobe) and non-APP markers; other APPn (EXIF, XMP, MPF, IPTC, JFXX…) and COM go.
+     */
+    private fun jpegKept(marker: Int, body: ByteArray): ByteArray? = when (marker) {
+        0xE0 -> if (body.size >= 14 && body.startsWith(JFIF)) body.copyOf(14).also { it[12] = 0; it[13] = 0 } else null
+        0xEE -> body
+        0xE2 -> body.takeIf { it.startsWith(ICC) }
+        in 0xE1..0xEF, 0xFE -> null
+        else -> body
     }
 
     /**
@@ -158,7 +164,10 @@ object ExifStripper {
             val len = (src.u8() shl 8) or src.u8()
             if (len < 2) throw Malformed()
             val body = src.bytes(len - 2) // at most 64 KiB
-            if (jpegKeeps(m, body)) { out.write(0xFF); out.write(m); out.write(len shr 8); out.write(len and 0xFF); out.write(body) }
+            jpegKept(m, body)?.let { k ->
+                val n = k.size + 2
+                out.write(0xFF); out.write(m); out.write(n shr 8); out.write(n and 0xFF); out.write(k)
+            }
             if (m == 0xDA) inScan = true
         }
     }

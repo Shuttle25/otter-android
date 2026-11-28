@@ -27,6 +27,10 @@ object AttachmentState {
     const val FAILED = 6        // incoming, gave up after 3 digest/IO failures; tap retries
     const val GONE = 7          // incoming, the node no longer has it: «Фото недоступно»
     const val NOT_IN_BACKUP = 8 // restored from a backup: thumbnail only (D55)
+    const val UPLOAD_QUOTA = 9  // like UPLOAD_FAILED, refused with STATUS_QUOTA (too many undelivered files, D147)
+
+    /** UPLOAD_FAILED or UPLOAD_QUOTA: the message is FAILED, «Повторить» re-signs and uploads again. */
+    fun uploadFailed(state: Int) = state == UPLOAD_FAILED || state == UPLOAD_QUOTA
 }
 
 /**

@@ -201,7 +201,7 @@ class ExifStripperTest {
 
     /** A hand-made JPEG (not decoded): which segments survive, including markers between progressive scans. */
     @Test fun jpegKeepsOnlyAllowedSegments() {
-        val app0 = seg(0xE0, latin("JFIF\u0000xx"))
+        val app0 = seg(0xE0, latin("JFIF\u0000") + hex("01 02 01 00 48 00 48 00 00"))
         val icc = seg(0xE2, latin("ICC_PROFILE\u0000\u0001\u0001profile"))
         val mpf = seg(0xE2, latin("MPF\u0000MM\u0000*"))
         val app3 = seg(0xE3, latin("secret3"))
@@ -221,6 +221,21 @@ class ExifStripperTest {
         val want = hex("FF D8") + app0 + icc + app14 + dqt + sof + dht + sos + scan1 + dht + sos + scan2 + hex("FF D9")
         assertArrayEquals(want, f.readBytes())
         noTemps()
+    }
+
+    /** APP0: only a JFIF header goes, and without its thumbnail; JFXX (thumbnail extension) and other APP0 go. */
+    @Test fun jfifThumbnailIsDropped() {
+        val head = latin("JFIF\u0000") + hex("01 02 01 00 48 00 48")
+        val withThumb = seg(0xE0, head + hex("02 01") + ByteArray(6) { 0x7F })
+        val jfxx = seg(0xE0, latin("JFXX\u0000") + hex("10") + latin("thumbjpeg"))
+        val other = seg(0xE0, latin("AVI1\u0000secret"))
+        val short = seg(0xE0, latin("JFIF\u0000x"))
+        val sos = seg(0xDA, ByteArray(6) { 4 })
+        val f = File(ctx.cacheDir, "jfif.jpg").apply {
+            writeBytes(hex("FF D8") + withThumb + jfxx + other + short + sos + hex("01 FF D9"))
+        }
+        assertEquals(ExifStripper.Result.Stripped, ExifStripper.strip(f, "image/jpeg"))
+        assertArrayEquals(hex("FF D8") + seg(0xE0, head + hex("00 00")) + sos + hex("01 FF D9"), f.readBytes())
     }
 
     @Test fun malformedJpegIsUnsupportedAndUntouched() {
