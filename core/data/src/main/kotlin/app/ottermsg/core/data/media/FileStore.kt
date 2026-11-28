@@ -21,6 +21,15 @@ interface FileSender {
      * A format that can't be cleaned returns NeedsChoice unless [asIs].
      */
     suspend fun sendOriginalPhoto(conversationId: Long, file: java.io.File, caption: String, asIs: Boolean = false): Pair<SendFileResult, Long?>
+
+    companion object {
+        /** Default for screens and tests without files: nothing is sent. */
+        val NONE: FileSender = object : FileSender {
+            override suspend fun sendFile(conversationId: Long, uri: Uri, caption: String) = SendFileResult.NotAllowed to null
+            override suspend fun sendOriginalPhoto(conversationId: Long, file: java.io.File, caption: String, asIs: Boolean) =
+                SendFileResult.NotAllowed to null
+        }
+    }
 }
 
 /** Free bytes on the data partition (fake in tests). */
@@ -46,6 +55,18 @@ interface FileStore {
     suspend fun contentUri(localId: Long): Uri?
     fun downloadsNeedPermission(): Boolean
     suspend fun saveToDownloads(localId: Long): Boolean
+
+    companion object {
+        /** Default for screens and tests without files: no file is known. */
+        val NONE: FileStore = object : FileStore {
+            override fun observeFile(localId: Long) = kotlinx.coroutines.flow.flowOf<FileUi?>(null)
+            override suspend fun downloadFile(localId: Long) = DownloadResult.NotAvailable
+            override suspend fun cancel(localId: Long) {}
+            override suspend fun contentUri(localId: Long): Uri? = null
+            override fun downloadsNeedPermission() = false
+            override suspend fun saveToDownloads(localId: Long) = false
+        }
+    }
 }
 
 /** D147: plaintext of stored files, decrypted on demand (FileContentProvider, Downloads); never written to app storage. */

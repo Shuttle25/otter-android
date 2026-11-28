@@ -1,6 +1,7 @@
 package app.ottermsg.feature.conversation
 
 import android.Manifest
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -40,6 +41,9 @@ import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarResult
 import app.ottermsg.core.data.calls.CallNotice
+import app.ottermsg.core.data.media.FileNames
+import app.ottermsg.core.data.media.FileState
+import app.ottermsg.core.data.media.FileUi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -96,6 +100,18 @@ class PhotoActions(
     val onPick: () -> Unit = {}, val onCamera: () -> Unit = {}, val onOpen: (Long) -> Unit = {},
     val onDownload: (Long) -> Unit = {}, val onSave: (Long) -> Unit = {},
 )
+
+/** File callbacks of the conversation screen (D147). [onOpen] and [onShare] get the local id and the file name. */
+class FileActions(
+    val onPick: () -> Unit = {},
+    val observe: (Long) -> kotlinx.coroutines.flow.Flow<FileUi?> = { kotlinx.coroutines.flow.flowOf(null) },
+    val onDownload: (Long) -> Unit = {}, val onCancel: (Long) -> Unit = {},
+    val onOpen: (Long, String) -> Unit = { _, _ -> }, val onSave: (Long) -> Unit = {},
+    val onShare: (Long, String) -> Unit = { _, _ -> },
+)
+
+/** A risky file waiting for «Всё равно открыть» (D147). */
+private data class RiskyOpen(val localId: Long, val name: String, val sender: String)
 
 /** Location callbacks of the conversation screen (M11). */
 class LocationActions(
@@ -188,6 +204,56 @@ fun ConversationRoute(
         }
     }
     val pickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    // ---- files (D147) ----
+    val pendingFile by vm.pendingFile.collectAsStateWithLifecycle()
+    val fileSending by vm.fileSending.collectAsStateWithLifecycle()
+    val photoOriginal by vm.photoOriginal.collectAsStateWithLifecycle()
+    val stripChoice by vm.stripChoice.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { vm.onFilePicked(it) }
+    var saveFileAfterPermission by remember { mutableStateOf<Long?>(null) }
+    val fileStoragePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val id = saveFileAfterPermission
+        saveFileAfterPermission = null
+        if (granted && id != null) vm.saveFile(id)
+    }
+    val fileTexts = mapOf(
+        FileEvent.TooLarge to stringResource(R.string.file_too_large), FileEvent.NoSpace to stringResource(R.string.file_no_space),
+        FileEvent.Unreadable to stringResource(R.string.file_unreadable), FileEvent.NotMember to stringResource(R.string.file_not_member),
+        FileEvent.Saved to stringResource(R.string.file_saved), FileEvent.SaveFailed to stringResource(R.string.conv_photo_save_failed),
+    )
+    LaunchedEffect(Unit) { vm.fileEvents.collect { snackbar.showSnackbar(fileTexts.getValue(it)) } }
+    val openWith = stringResource(R.string.file_open_with)
+    val noApp = stringResource(R.string.file_no_app)
+    val shareTitle = stringResource(R.string.file_share)
+    val fileActions = FileActions(
+        onPick = { runCatching { documentPicker.launch(arrayOf("*/*")) } },
+        observe = vm::observeFile,
+        onDownload = { vm.downloadFile(it) }, onCancel = { vm.cancelFile(it) },
+        onOpen = { id, name ->
+            scope.launch {
+                val uri = vm.openFile(id) ?: run { snackbar.showSnackbar(fileTexts.getValue(FileEvent.Unreadable)); return@launch }
+                // the type always comes from the sanitized name, never from the sender's mime (D147)
+                val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, FileNames.mimeFor(name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val started = context.packageManager.queryIntentActivities(view, 0).isNotEmpty() &&
+                    runCatching { context.startActivity(Intent.createChooser(view, openWith)) }.isSuccess
+                if (!started) snackbar.showSnackbar(noApp)
+            }
+        },
+        onSave = { id ->
+            if (vm.downloadsNeedPermission()) { saveFileAfterPermission = id; fileStoragePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) }
+            else vm.saveFile(id)
+        },
+        onShare = { id, name ->
+            scope.launch {
+                val uri = vm.openFile(id) ?: run { snackbar.showSnackbar(fileTexts.getValue(FileEvent.Unreadable)); return@launch }
+                val send = Intent(Intent.ACTION_SEND).setType(FileNames.mimeFor(name)).putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = ClipData.newRawUri(name, uri)
+                if (runCatching { context.startActivity(Intent.createChooser(send, shareTitle)) }.isFailure) snackbar.showSnackbar(noApp)
+            }
+        },
+    )
     val actions = PhotoActions(
         onPick = pickImage,
         onCamera = {
@@ -208,7 +274,7 @@ fun ConversationRoute(
             update = NewsUpdate(vm.installedCode, updateState, vm::startUpdate),
             onCall = startCall, onCallBack = { if (ui.canCall) startCall() }, onUsername = vm::openUsername,
             location = LocationActions(onPick = onPickLocation, onOpen = onOpenLocation, onStopSharing = { vm.stopSharing() }),
-            onToggleMute = vm::toggleMute)
+            onToggleMute = vm::toggleMute, files = fileActions)
     }
     person?.let { p ->
         ModalBottomSheet(onDismissRequest = vm::dismissPerson) {
@@ -224,7 +290,21 @@ fun ConversationRoute(
             dismissButton = { TextButton(onClick = vm::dismissCallWarning) { Text(stringResource(R.string.conv_cancel)) } },
         )
     }
-    pending?.let { path -> PhotoPreview(path, text, photoSending, onCancel = vm::cancelPhoto, onSend = vm::sendPhoto) }
+    pending?.let { path ->
+        PhotoPreview(path, text, photoSending, onCancel = vm::cancelPhoto, onSend = { vm.sendPhoto(it) },
+            original = photoOriginal, onOriginal = vm::setPhotoOriginal)
+    }
+    // above the preview: an original photo whose format can't be cleaned
+    if (stripChoice != null) StripChoiceDialog(onCompress = vm::compressInstead, onAsIs = vm::sendAsIs, onCancel = vm::dismissStripChoice)
+    pendingFile?.let { uri ->
+        // name and size from the provider; a lost grant (process death) shows «файл» and sending says it can't be read
+        val info by androidx.compose.runtime.produceState<Pair<String, Long>?>(null, uri) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pickedNameAndSize(context, uri) }
+        }
+        info?.let { (name, size) ->
+            FilePreviewSheet(name, size, text, fileSending, onCancel = vm::closeFileSheet, onSend = vm::sendFile)
+        }
+    }
     if (cameraDenied) {
         AlertDialog(
             onDismissRequest = { cameraDenied = false },
@@ -258,6 +338,7 @@ fun ConversationScreen(
     location: LocationActions = LocationActions(),
     /** D146: bell in the top bar. */
     onToggleMute: () -> Unit = {},
+    files: FileActions = FileActions(),
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -268,6 +349,7 @@ fun ConversationScreen(
     var lastSeenIncoming by remember { mutableStateOf(ui.lastIncomingId) }
     var menuFor by remember { mutableStateOf<MessageUi?>(null) }
     var confirmDelete by remember { mutableStateOf<MessageUi?>(null) }
+    var riskyOpen by remember { mutableStateOf<RiskyOpen?>(null) }
 
     LaunchedEffect(ui.lastIncomingId) {
         if (ui.lastIncomingId != lastSeenIncoming) {
@@ -283,6 +365,9 @@ fun ConversationScreen(
     val retryLabel = stringResource(R.string.conv_retry)
     val infoLabel = stringResource(R.string.conv_info)
     val saveLabel = stringResource(R.string.conv_photo_save)
+    val saveDownloadsLabel = stringResource(R.string.file_save_downloads)
+    val shareLabel = stringResource(R.string.file_share)
+    val cancelFileLabel = stringResource(R.string.file_cancel)
     val language = LocalConfiguration.current.locales[0].language
     val res = LocalContext.current.resources
 
@@ -307,7 +392,8 @@ fun ConversationScreen(
         },
         bottomBar = {
             if (ui.canWrite) MessageComposer(text, sending, onText, onSend, Modifier.navigationBarsPadding().imePadding(),
-                onPickPhoto = photoActions.onPick, onTakePhoto = photoActions.onCamera, onPickLocation = location.onPick)
+                onPickPhoto = photoActions.onPick, onTakePhoto = photoActions.onCamera, onPickLocation = location.onPick,
+                onPickFile = files.onPick)
             else if (ui.peerRemoved) PeerRemovedNotice(Modifier.navigationBarsPadding())
             else if (ui.peerRekeying) ComposerNotice(R.string.conv_peer_rekeying, Modifier.navigationBarsPadding())
             else if (!ui.isNews) NotMemberNotice(Modifier.navigationBarsPadding())
@@ -360,12 +446,34 @@ fun ConversationScreen(
                             val failed = m.outgoing && m.status == DeliveryStatus.FAILED
                             val photoReady = m.photo?.state == PhotoState.Ready
                             val canCopy = !m.system && m.text.isNotEmpty()
+                            // D147: every FILE message is a file bubble, fed by its parts
+                            val file = if (m.file != null) androidx.compose.runtime.produceState<FileUi?>(null, m.localId) {
+                                files.observe(m.localId).collect { value = it }
+                            }.value else null
+                            val fileReady = file?.state == FileState.READY
+                            val openFile = {
+                                if (file != null) {
+                                    if (file.risky && !m.outgoing) riskyOpen = RiskyOpen(m.localId, file.name, m.authorName)
+                                    else files.onOpen(m.localId, file.name)
+                                }
+                            }
+                            val retryFile = { if (m.outgoing) onRetry(m.localId) else files.onDownload(m.localId) }
                             MessageBubble(
                                 m, item.firstInGroup,
                                 onLongPress = { menuFor = m },
+                                file = file,
+                                fileButtons = FileButtons(onDownload = { files.onDownload(m.localId) }, onCancel = { files.onCancel(m.localId) },
+                                    onRetry = retryFile),
                                 onTap = {
                                     when {
                                         failed -> menuFor = m
+                                        file != null -> when (file.state) {
+                                            FileState.READY -> openFile()
+                                            FileState.REMOTE -> files.onDownload(m.localId)
+                                            FileState.MOVING -> files.onCancel(m.localId)
+                                            FileState.FAILED -> retryFile()
+                                            else -> {}
+                                        }
                                         m.location?.known == true -> location.onOpen(m.location.id)
                                         photoReady -> photoActions.onOpen(m.localId)
                                         m.photo?.state == PhotoState.Remote || m.photo?.state == PhotoState.Failed -> photoActions.onDownload(m.localId)
@@ -376,6 +484,11 @@ fun ConversationScreen(
                                 actions = buildList {
                                     if (failed) add(CustomAccessibilityAction(retryLabel) { onRetry(m.localId); true })
                                     if (photoReady) add(CustomAccessibilityAction(saveLabel) { photoActions.onSave(m.localId); true })
+                                    if (file?.state == FileState.MOVING) add(CustomAccessibilityAction(cancelFileLabel) { files.onCancel(m.localId); true })
+                                    if (fileReady && file != null) {
+                                        add(CustomAccessibilityAction(saveDownloadsLabel) { files.onSave(m.localId); true })
+                                        add(CustomAccessibilityAction(shareLabel) { files.onShare(m.localId, file.name); true })
+                                    }
                                     if (canCopy) add(CustomAccessibilityAction(copyLabel) { clipboard.setText(AnnotatedString(m.text)); true })
                                     if (ui.isGroup && m.outgoing) add(CustomAccessibilityAction(infoLabel) { onMessageInfo(m.localId); true })
                                     add(CustomAccessibilityAction(deleteLabel) { confirmDelete = m; true })
@@ -386,6 +499,10 @@ fun ConversationScreen(
                                         actions = buildList {
                                             if (failed) add(MenuAction(retryLabel) { onRetry(m.localId) })
                                             if (photoReady) add(MenuAction(saveLabel) { photoActions.onSave(m.localId) })
+                                            if (fileReady && file != null) {
+                                                add(MenuAction(saveDownloadsLabel) { files.onSave(m.localId) })
+                                                add(MenuAction(shareLabel) { files.onShare(m.localId, file.name) })
+                                            }
                                             if (canCopy) add(MenuAction(copyLabel) { clipboard.setText(AnnotatedString(m.text)) })
                                             if (ui.isGroup && m.outgoing) add(MenuAction(infoLabel) { onMessageInfo(m.localId) })
                                             add(MenuAction(deleteLabel) { confirmDelete = m })
@@ -413,6 +530,9 @@ fun ConversationScreen(
         }
     }
 
+    riskyOpen?.let { r ->
+        RiskyFileDialog(r.sender, onOpen = { riskyOpen = null; files.onOpen(r.localId, r.name) }, onCancel = { riskyOpen = null })
+    }
     confirmDelete?.let { m ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
@@ -436,4 +556,16 @@ private fun ComposerNotice(@androidx.annotation.StringRes text: Int, modifier: M
     Box(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(Dimens.screenGutter), contentAlignment = Alignment.Center) {
         Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** Display name (sanitized) and size of a picked document; («файл», -1) when the provider can't say (D147). */
+internal fun pickedNameAndSize(context: android.content.Context, uri: Uri): Pair<String, Long> {
+    val cols = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE)
+    val (name, size) = runCatching {
+        context.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) null
+            else (if (c.isNull(0)) null else c.getString(0)) to (if (c.isNull(1)) -1L else c.getLong(1))
+        }
+    }.getOrNull() ?: (null to -1L)
+    return FileNames.sanitize(name ?: "") to size
 }

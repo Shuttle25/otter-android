@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -73,6 +74,9 @@ fun MessageBubble(
     onPhotoDownload: () -> Unit = {},
     /** A tap on an `@username` mention (M9.5): the mention as written, e.g. "@Vera". */
     onUsername: (String) -> Unit = {},
+    /** kind = FILE ([MessageUi.file] set, D147): the combined state of its parts, null until read. */
+    file: app.ottermsg.core.data.media.FileUi? = null,
+    fileButtons: FileButtons = FileButtons(),
 ) {
     val extra = OtterTheme.extraColors
     val container = if (m.system) MaterialTheme.colorScheme.surfaceVariant else if (m.outgoing) extra.outgoingContainer else MaterialTheme.colorScheme.surface
@@ -93,7 +97,8 @@ fun MessageBubble(
         else -> stringResource(R.string.conv_photo_label)
     }
     val locationLabel = m.location?.let { locationDescription(it) }
-    val description = listOfNotNull(author.ifEmpty { null }, photoLabel, locationLabel, text.ifEmpty { null }, time, statusLabel, failedHint)
+    val fileLabel = if (m.file != null) fileDescription(file) else null
+    val description = listOfNotNull(author.ifEmpty { null }, photoLabel, locationLabel, fileLabel, text.ifEmpty { null }, time, statusLabel, failedHint)
         .joinToString(", ")
     val large = LocalDensity.current.fontScale >= 1.3f
     val showAuthor = m.inGroup && firstInGroup && !m.system
@@ -129,6 +134,19 @@ fun MessageBubble(
                             if (showAuthor) Text(m.authorName, style = AuthorStyle, color = onContainer,
                                 modifier = Modifier.padding(start = Dimens.s12, end = Dimens.s12, top = Dimens.s8))
                         })
+                    else if (m.file != null) Column(Modifier.width(IntrinsicSize.Max)) {
+                        if (showAuthor) Text(m.authorName, style = AuthorStyle, color = onContainer,
+                            modifier = Modifier.padding(start = Dimens.s12, end = Dimens.s12, top = Dimens.s8))
+                        FileContent(file, maxW, onContainer, metaColor, fileButtons)
+                        Column(Modifier.fillMaxWidth().padding(start = Dimens.s12, end = Dimens.s12, bottom = Dimens.s8, top = Dimens.s4)) {
+                            if (text.isNotEmpty()) {
+                                if (mentions.isEmpty()) Text(text, style = MaterialTheme.typography.bodyLarge, color = onContainer)
+                                else UsernameText(text, mentions, MaterialTheme.typography.bodyLarge, onContainer, FontStyle.Normal, linkColor,
+                                    spots, onUsername)
+                            }
+                            MessageMeta(time, status, color = metaColor, modifier = Modifier.align(Alignment.End))
+                        }
+                    }
                     else if (photo != null) Column {
                         if (showAuthor) Text(m.authorName, style = AuthorStyle, color = onContainer,
                             modifier = Modifier.padding(start = Dimens.s12, end = Dimens.s12, top = Dimens.s8))
