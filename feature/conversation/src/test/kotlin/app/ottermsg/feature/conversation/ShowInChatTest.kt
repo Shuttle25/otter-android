@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.SavedStateHandle
 import app.ottermsg.core.data.media.PhotoStore
 import app.ottermsg.core.data.messaging.ConversationStore
@@ -113,5 +114,22 @@ class ShowInChatTest {
         compose.onNodeWithContentDescription("Сообщение 10,", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Сообщение 80,", substring = true).assertDoesNotExist()
         assertEquals(1, shown)
+    }
+
+    /** A focus on a message no longer in the chat is dropped: new messages count in the pill again. */
+    @Test fun missingFocusIsDroppedAndNewMessagesStillCount() {
+        fun bubble(i: Long) =
+            ConversationItem.Bubble(MessageUi(i, false, "Сообщение $i", i * 1000, DeliveryStatus.DELIVERED, false, "Анна"), true, true)
+        var ui by mutableStateOf(ConversationUi(loaded = true, title = "Анна", items = (1..80L).map(::bubble), lastIncomingId = 80))
+        var focus by mutableStateOf(999L)
+        compose.setContent {
+            OtterTheme { ConversationScreen(ui, "", false, {}, {}, {}, {}, {}, focus = focus, onFocusShown = { focus = -1L }) }
+        }
+        compose.waitForIdle()
+        assertEquals(-1L, focus)
+        compose.onNode(androidx.compose.ui.test.hasScrollToIndexAction()).performScrollToIndex(60)
+        ui = ui.copy(items = (1..81L).map(::bubble), lastIncomingId = 81)
+        compose.waitForIdle()
+        compose.onNodeWithText("1", useUnmergedTree = true).assertExists() // the new-messages pill
     }
 }

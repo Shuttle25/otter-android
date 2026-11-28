@@ -366,10 +366,11 @@ fun ConversationScreen(
             lastSeenIncoming = ui.lastIncomingId
         }
     }
-    LaunchedEffect(focus, reversed) {
+    LaunchedEffect(focus, reversed, ui.loaded) {
         if (focus < 0) return@LaunchedEffect
         val i = reversed.indexOfFirst { it is ConversationItem.Bubble && it.message.localId == focus }
         if (i >= 0) { listState.scrollToItem(i + 1); onFocusShown() } // + 1: the bottom spacer item
+        else if (ui.loaded) onFocusShown() // deleted meanwhile: drop it, so new messages scroll and count again
     }
     LaunchedEffect(atBottom) { if (atBottom) newWhileAway = 0 }
     LaunchedEffect(Unit) { sentEvents.collect { listState.scrollToItem(0) } }

@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -302,6 +303,37 @@ class SharedMediaScreenTest {
         assertEquals(listOf("Борис", "Борис", null), rows.map { it.sender })
     }
 
+    @Test fun liveLabelTicksWhileAShareIsLive() = runTest(dispatcher) {
+        var t = ms(11, 20)
+        val id = ByteArray(16) { 0x0a }
+        val row = LiveLocationEntity(id, 7, boris, false, 1, 1, 10, fixMs = 1, liveUntilMs = t + 60_000, updatedMs = 1)
+        val store = Store(group, emptyList(), live = listOf(row))
+        val media = Media(places = listOf(PlaceItem(1, t, boris, false, 1, 1, live = true, messageId = id)))
+        val vm = vm(media, store = store).apply { now = { t } }
+        backgroundScope.launch { vm.places.collect {} }
+        vm.places.first { it?.firstOrNull()?.items?.firstOrNull()?.status == PlaceStatus.LIVE }
+        t += 61_000 // the share ran out; no new row arrives
+        advanceTimeBy(SharedMediaViewModel.LIVE_TICK_MS + 1); runCurrent()
+        vm.places.first { it?.firstOrNull()?.items?.firstOrNull()?.status == PlaceStatus.ENDED }
+    }
+
+    @Test fun failedPhotosRetryTheSendOrTheDownload() = runTest(dispatcher) {
+        assertEquals(FileState.FAILED, photoState(att(1, AttachmentState.UPLOAD_FAILED)))
+        assertEquals(FileState.FAILED, photoState(att(1, AttachmentState.FAILED)))
+        assertEquals(FileState.READY, photoState(att(1, AttachmentState.UPLOADING)))
+    }
+
+    @Test fun onlyHttpLinksAreBrowsable() {
+        assertEquals("https://example.org/a?b=1", browsableUri("https://example.org/a?b=1").toString())
+        assertNotNull(browsableUri("http://x.y/z"))
+        assertNull(browsableUri("intent://x#Intent;scheme=http;package=evil;end"))
+        assertNull(browsableUri("intent:#Intent;action=android.intent.action.VIEW;end"))
+        assertNull(browsableUri("javascript:alert(1)"))
+        assertNull(browsableUri("file:///etc/passwd"))
+        assertNull(browsableUri("content://x/y"))
+        assertNull(browsableUri("@vera_k"))
+    }
+
     @Test fun usernameOpensThePersonCardOrSaysWhyNot() = runTest(dispatcher) {
         val found = FoundPerson(contact(vera, "Вера", "vera_k"), hasChat = true)
         val people = People(found)
@@ -356,11 +388,11 @@ class SharedMediaScreenTest {
     )))
 
     private val placeSections = listOf(Section(nov, listOf(
-        PlaceRow(PlaceItem(1, ms(11, 20), boris, false, 557_558_000, 376_173_000, true), "55.75580, 37.61730", "Борис", "20 нояб.",
+        PlaceRow(PlaceItem(1, ms(11, 20), boris, false, 557_558_000, 376_173_000, true, ByteArray(16) { 0x0a }), "55.75580, 37.61730", "Борис", "20 нояб.",
             PlaceStatus.LIVE, "0a".repeat(16)),
-        PlaceRow(PlaceItem(2, ms(11, 19), me, true, 557_558_000, 376_173_000, true), "55.75580, 37.61730", null, "19 нояб.",
+        PlaceRow(PlaceItem(2, ms(11, 19), me, true, 557_558_000, 376_173_000, true, ByteArray(16) { 0x0b }), "55.75580, 37.61730", null, "19 нояб.",
             PlaceStatus.ENDED, "0b".repeat(16)),
-        PlaceRow(PlaceItem(3, ms(11, 18), vera, false, 597_558_000, 306_173_000, false), "59.75580, 30.61730", "Вера", "18 нояб.",
+        PlaceRow(PlaceItem(3, ms(11, 18), vera, false, 597_558_000, 306_173_000, false, ByteArray(16) { 0x0c }), "59.75580, 30.61730", "Вера", "18 нояб.",
             PlaceStatus.PIN, "0c".repeat(16)),
     )))
 
@@ -420,6 +452,20 @@ class SharedMediaScreenTest {
         assertEquals(listOf(100L), opened)
         assertEquals(listOf(101L to "IMG_2041.jpg"), files)
         assertEquals(listOf(102L), downloads)
+    }
+
+    @Test fun failedPhotoTilesRetryAsTheBubble() {
+        val downloads = mutableListOf<Long>(); val retries = mutableListOf<Pair<Long, Boolean>>()
+        val cells = listOf(
+            PhotoCell(MediaItem(1, ms(11, 20), me, true, MediaItem.Kind.PHOTO), FileState.FAILED, null, "20 нояб."),
+            PhotoCell(MediaItem(2, ms(11, 19), boris, false, MediaItem.Kind.PHOTO), FileState.FAILED, "Борис", "19 нояб."),
+        )
+        show(photos = listOf(Section(nov, cells)),
+            actions = SharedMediaActions(onDownloadPhoto = { downloads += it }, onRetryFile = { id, out -> retries += id to out }))
+        compose.onNodeWithTag("photo_1").performClick()
+        compose.onNodeWithTag("photo_2").performClick()
+        assertEquals(listOf(1L to true), retries)
+        assertEquals(listOf(2L), downloads)
     }
 
     @Test fun filesRowsSearchRiskyWarningAndTaps() {

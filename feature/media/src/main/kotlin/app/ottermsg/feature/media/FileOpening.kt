@@ -60,6 +60,12 @@ fun viewFile(context: Context, uri: Uri, name: String, chooserTitle: String): Bo
         runCatching { context.startActivity(Intent.createChooser(view, chooserTitle)) }.isSuccess
 }
 
+/** D149: a link from the Links tab as a URI to open, only for `http`/`https` (never `intent:`, `javascript:`, `file:` …). */
+fun browsableUri(url: String): Uri? {
+    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+    return uri.takeIf { it.scheme?.lowercase() in setOf("http", "https") && !it.host.isNullOrEmpty() }
+}
+
 /**
  * D147 (mockup 8 B): before opening a received file that can install an app or change the phone (`.apk`, `.exe`, …).
  * Names the [sender]; Otter's own updates come only through «Новости Выдры».

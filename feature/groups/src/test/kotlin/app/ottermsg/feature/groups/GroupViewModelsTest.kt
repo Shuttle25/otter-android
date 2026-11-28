@@ -87,7 +87,22 @@ class GroupViewModelsTest {
         assertEquals(NewGroupUi.MAX_NAME, vm.ui.value.name.length)
     }
 
-    private fun infoVm() = GroupInfoViewModel(store, SavedStateHandle(mapOf(GroupInfoViewModel.ARG_GROUP to gid.toHex())))
+    /** No media in these tests: the summary reads nothing. */
+    private object NoPhotos : app.ottermsg.core.data.media.PhotoStore {
+        override fun observe(conversationId: Long) = kotlinx.coroutines.flow.flowOf(emptyMap<Long, app.ottermsg.core.database.entity.AttachmentEntity>())
+        override fun observeOne(localId: Long) = kotlinx.coroutines.flow.flowOf<app.ottermsg.core.database.entity.AttachmentEntity?>(null)
+        override suspend fun download(localId: Long) {}
+        override suspend fun load(localId: Long, maxPx: Int): android.graphics.Bitmap? = null
+        override suspend fun thumb(localId: Long): android.graphics.Bitmap? = null
+        override fun galleryNeedsPermission() = false
+        override suspend fun saveToGallery(localId: Long) = false
+        override suspend fun importPicked(uri: android.net.Uri): java.io.File? = null
+        override fun newCameraFile() = java.io.File("x")
+        override fun discard(file: java.io.File) {}
+    }
+    private fun infoVm() = GroupInfoViewModel(store, SavedStateHandle(mapOf(GroupInfoViewModel.ARG_GROUP to gid.toHex())),
+        app.ottermsg.feature.media.MediaSummary(app.ottermsg.core.data.media.SharedMediaSource.NONE, NoPhotos,
+            app.ottermsg.core.data.media.FileStore.NONE))
 
     @Test fun adminSeesActionsAndMustHandOverBeforeLeaving() = runTest(dispatcher) {
         groupOf(me to true, boris to false, vera to false)

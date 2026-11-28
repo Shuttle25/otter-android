@@ -25,10 +25,12 @@ import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.database.entity.AttachmentEntity
 import app.ottermsg.core.database.entity.ContactEntity
 import app.ottermsg.core.database.entity.ConversationEntity
+import app.ottermsg.core.database.entity.LiveLocationEntity
 import app.ottermsg.core.database.model.AttachmentState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -136,19 +139,37 @@ class SharedMediaViewModel @Inject constructor(
         sections(items) { LinkRow(it, it.url?.let(::domainOf) ?: it.text, n.of(it), date(it.sentMs)) }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val places: StateFlow<List<Section<PlaceRow>>?> = combine(media.observePlaces(cid), store.observeLiveLocations(cid), names) { items, live, n ->
-        val rows = live.associateBy { it.messageId.hex() }
-        val t = now()
-        sections(items) { p ->
-            val focus = p.messageId.hex()
-            val status = when {
-                !p.live -> PlaceStatus.PIN
-                rows[focus]?.let { !it.stopped && it.liveUntilMs > t } == true -> PlaceStatus.LIVE
-                else -> PlaceStatus.ENDED
+    /** Live share rows with the time they were read at; re-read every [LIVE_TICK_MS] while any is still live (as the chat). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val live: Flow<Pair<Map<String, LiveLocationEntity>, Long>> = store.observeLiveLocations(cid).flatMapLatest { rows ->
+        val byId = rows.associateBy { it.messageId.hex() }
+        flow {
+            while (true) {
+                val t = now()
+                emit(byId to t)
+                if (rows.none { ticking(it, t) }) break
+                delay(LIVE_TICK_MS)
             }
-            PlaceRow(p, coords(p.latE7, p.lonE7), n.of(p), date(p.sentMs), status, focus)
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }
+
+    /** Rows are built off Main; only the live/ended label follows the ticker. */
+    val places: StateFlow<List<Section<PlaceRow>>?> = combine(
+        combine(media.observePlaces(cid), names) { items, n ->
+            sections(items) { p -> PlaceRow(p, coords(p.latE7, p.lonE7), n.of(p), date(p.sentMs), PlaceStatus.PIN, p.messageId.hex()) }
+        }.flowOn(Dispatchers.Default),
+        live,
+    ) { sections, (rows, t) ->
+        sections.map { s ->
+            s.copy(items = s.items.map { r ->
+                r.copy(status = when {
+                    !r.item.live -> PlaceStatus.PIN
+                    rows[r.focus]?.let { ticking(it, t) } == true -> PlaceStatus.LIVE
+                    else -> PlaceStatus.ENDED
+                })
+            })
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** A tile's thumbnail, decoded on [Dispatchers.Default]: compressed photos from [PhotoStore.thumb], originals from their file. */
     suspend fun thumb(item: MediaItem): ImageBitmap? = withContext(Dispatchers.Default) {
@@ -193,7 +214,15 @@ class SharedMediaViewModel @Inject constructor(
         _person.value = null
         viewModelScope.launch { onOpen(people.chatWith(userId)) }
     }
+
+    companion object {
+        /** As the chat's live lines (ConversationViewModel.LIVE_TICK_MS). */
+        const val LIVE_TICK_MS = 30_000L
+    }
 }
+
+/** A share still moving (M11, D140). */
+private fun ticking(row: LiveLocationEntity, now: Long) = !row.stopped && row.liveUntilMs > now
 
 private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
@@ -202,7 +231,7 @@ internal fun photoState(a: AttachmentEntity?): FileState = when (a?.state) {
     null -> FileState.GONE
     AttachmentState.REMOTE -> FileState.REMOTE
     AttachmentState.QUEUED -> FileState.MOVING
-    AttachmentState.FAILED -> FileState.FAILED
+    AttachmentState.FAILED, AttachmentState.UPLOAD_FAILED -> FileState.FAILED // the tile retries as the bubble
     AttachmentState.GONE -> FileState.GONE
     AttachmentState.NOT_IN_BACKUP -> FileState.NOT_IN_BACKUP
     else -> FileState.READY

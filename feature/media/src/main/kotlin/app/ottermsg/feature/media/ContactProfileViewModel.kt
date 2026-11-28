@@ -7,10 +7,7 @@ import app.ottermsg.core.data.calls.CallNotice
 import app.ottermsg.core.data.calls.CallStarter
 import app.ottermsg.core.data.calls.CallState
 import app.ottermsg.core.data.calls.Peer
-import app.ottermsg.core.data.media.FileStore
-import app.ottermsg.core.data.media.PhotoStore
 import app.ottermsg.core.data.media.SharedCounts
-import app.ottermsg.core.data.media.SharedMediaSource
 import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.database.entity.ConversationType
 import app.ottermsg.core.ui.components.MediaPreview
@@ -39,14 +36,13 @@ data class ContactProfileUi(
 /** D149: «Профиль» of a 1:1 chat's contact (mockup 3). */
 @HiltViewModel
 class ContactProfileViewModel @Inject constructor(
-    private val store: ConversationStore, private val media: SharedMediaSource, private val photos: PhotoStore,
-    private val files: FileStore, savedState: SavedStateHandle,
+    private val store: ConversationStore, private val summary: MediaSummary, savedState: SavedStateHandle,
     private val calls: CallStarter = CallStarter.NONE,
 ) : ViewModel() {
     val cid: Long = checkNotNull(savedState.get<Long>(ARG_CID)) { "conversation id missing" }
 
     val ui: StateFlow<ContactProfileUi> = combine(
-        store.observeConversation(cid), store.observeContacts(), store.observeRevokedIds(), media.observeCounts(cid),
+        store.observeConversation(cid), store.observeContacts(), store.observeRevokedIds(), summary.counts(cid),
     ) { conv, contacts, revoked, counts ->
         val peer = conv?.peerUserId
         val contact = peer?.let { p -> contacts.firstOrNull { it.userId.contentEquals(p) } }
@@ -58,7 +54,7 @@ class ContactProfileViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContactProfileUi())
 
     /** The 4 newest previews (decoded off the main thread). */
-    val previews: StateFlow<List<MediaPreview>> = MediaSummary(media, photos, files).previews(cid, PREVIEWS)
+    val previews: StateFlow<List<MediaPreview>> = summary.previews(cid, PREVIEWS)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val muteLock = Mutex()

@@ -1,7 +1,6 @@
 package app.ottermsg.feature.media
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,7 +26,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -142,9 +141,9 @@ fun SharedMediaRoute(
         },
         onDownloadFile = { vm.downloadFile(it) }, onCancelFile = { vm.cancelFile(it) }, onRetryFile = vm::retryFile,
         onOpenUrl = { url ->
-            // only http(s) links are ever opened (the scheme is already lower case)
-            if (url.startsWith("http://") || url.startsWith("https://")) {
-                val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+            // only http(s) links are ever opened
+            browsableUri(url)?.let { uri ->
+                val view = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
                 if (runCatching { context.startActivity(view) }.isFailure) scope.launch { snackbar.showSnackbar(noBrowser) }
             }
         },
@@ -207,20 +206,23 @@ fun SharedMediaScreen(
                 MediaTab.PHOTOS -> PhotosTab(photos, photoGrid, thumbs) { c ->
                     if (c.item.kind == MediaItem.Kind.PHOTO) when (c.state) {
                         FileState.READY -> actions.onOpenPhoto(c.item.localId)
-                        FileState.REMOTE, FileState.FAILED -> actions.onDownloadPhoto(c.item.localId)
+                        FileState.REMOTE -> actions.onDownloadPhoto(c.item.localId)
+                        // as the bubble: an own photo is sent again, a received one downloaded again
+                        FileState.FAILED -> if (c.item.outgoing) actions.onRetryFile(c.item.localId, true)
+                            else actions.onDownloadPhoto(c.item.localId)
                         else -> {}
                     } else tapFile(c.item.localId, c.name, c.state, risky = false, c.item.outgoing, c.sender)
                 }
                 MediaTab.FILES -> FilesTab(files, query, fileList, actions.onQuery) { r ->
                     tapFile(r.item.localId, r.file?.name, r.file?.state, r.file?.risky == true, r.item.outgoing, r.sender)
                 }
-                MediaTab.LINKS -> RowsTab(links, linkList, R.string.media_empty_links) { r ->
+                MediaTab.LINKS -> RowsTab(links, linkList, R.string.media_empty_links, key = { i, r -> "l${r.item.localId}:$i" }) { r ->
                     LinkRowView(r) {
                         val url = r.item.url
                         if (url != null) actions.onOpenUrl(url) else r.item.username?.let(actions.onUsername)
                     }
                 }
-                MediaTab.PLACES -> RowsTab(places, placeList, R.string.media_empty_places) { r -> PlaceRowView(r) { actions.onOpenPlace(r.focus) } }
+                MediaTab.PLACES -> RowsTab(places, placeList, R.string.media_empty_places, key = { _, r -> r.item.localId }) { r -> PlaceRowView(r) { actions.onOpenPlace(r.focus) } }
             }
         }
     }
@@ -310,22 +312,23 @@ private fun FilesTab(sections: List<Section<FileRow>>?, query: String, state: La
             Text(stringResource(R.string.media_search_none), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(Dimens.screenGutter))
         }
-        sections(sections) { r -> FileRowView(r) { onTap(r) } }
+        sections(sections, key = { _, r -> r.item.localId }) { r -> FileRowView(r) { onTap(r) } }
     }
 }
 
-private fun <T> LazyListScope.sections(sections: List<Section<T>>, row: @Composable (T) -> Unit) {
+/** Month headers and rows; [key] gets the row's index in its section (a message may hold several links). */
+private fun <T> LazyListScope.sections(sections: List<Section<T>>, key: (Int, T) -> Any, row: @Composable (T) -> Unit) {
     for (s in sections) {
         item(key = "h" + s.title, contentType = "header") { MonthHeader(s.title) }
-        items(s.items, contentType = { "row" }) { row(it) }
+        itemsIndexed(s.items, key = key, contentType = { _, _ -> "row" }) { _, r -> row(r) }
     }
 }
 
 @Composable
-private fun <T> RowsTab(sections: List<Section<T>>?, state: LazyListState, empty: Int, row: @Composable (T) -> Unit) {
+private fun <T> RowsTab(sections: List<Section<T>>?, state: LazyListState, empty: Int, key: (Int, T) -> Any, row: @Composable (T) -> Unit) {
     if (sections == null) return
     if (sections.isEmpty()) { Empty(empty); return }
-    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = Dimens.s16)) { sections(sections, row) }
+    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = Dimens.s16)) { sections(sections, key, row) }
 }
 
 private val ROW_TILE = 44.dp

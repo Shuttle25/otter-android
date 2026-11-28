@@ -40,7 +40,7 @@ data class LinkItem(override val localId: Long, override val sentMs: Long, overr
 /** A pin or a live share (M11); [messageId] focuses the live map on it. */
 data class PlaceItem(override val localId: Long, override val sentMs: Long, override val senderId: ByteArray,
                      override val outgoing: Boolean, val latE7: Int, val lonE7: Int, val live: Boolean,
-                     val messageId: ByteArray = ByteArray(0)) : SharedItem
+                     val messageId: ByteArray) : SharedItem
 
 data class SharedCounts(val photos: Int, val files: Int, val links: Int, val places: Int) {
     val total get() = photos + files + links + places

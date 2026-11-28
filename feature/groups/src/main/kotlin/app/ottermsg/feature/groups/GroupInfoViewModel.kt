@@ -57,18 +57,15 @@ data class GroupMediaCard(val cid: Long, val count: Int, val previews: List<Medi
 
 @HiltViewModel
 class GroupInfoViewModel @Inject constructor(
-    private val groups: GroupStore, savedState: SavedStateHandle,
-    /** Null in tests without media: no card. */
-    private val summary: MediaSummary? = null,
+    private val groups: GroupStore, savedState: SavedStateHandle, private val summary: MediaSummary,
 ) : ViewModel() {
     val groupId: ByteArray = checkNotNull(savedState.get<String>(ARG_GROUP)) { "group id missing" }.hexToBytes()
 
     /** «Медиа, файлы и ссылки · N» with the 4 newest previews (mockup 7). */
     @OptIn(ExperimentalCoroutinesApi::class)
     val media: StateFlow<GroupMediaCard?> = flow { emit(groups.conversationOf(groupId)) }.flatMapLatest { cid ->
-        val s = summary
-        if (cid == null || s == null) flowOf(null)
-        else combine(s.counts(cid), s.previews(cid)) { c, p -> GroupMediaCard(cid, c.total, p) }
+        if (cid == null) flowOf(null)
+        else combine(summary.counts(cid), summary.previews(cid)) { c, p -> GroupMediaCard(cid, c.total, p) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     /** Label for the local user in the member list; set by the screen from resources. */
     val meLabel = MutableStateFlow("")

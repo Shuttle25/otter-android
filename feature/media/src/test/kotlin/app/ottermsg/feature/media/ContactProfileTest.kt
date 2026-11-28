@@ -152,7 +152,7 @@ class ContactProfileTest {
     private fun direct(muted: Boolean = false) = ConversationEntity(id = 7, peerUserId = peer, title = "Анна", lastActivityMs = 1, muted = muted)
     private fun vm(store: Store, media: SharedMediaSource = Media(SharedCounts(0, 0, 0, 0)), photos: PhotoStore = Photos(),
                    files: FileStore = FileStore.NONE, calls: CallStarter = CallStarter.NONE) =
-        ContactProfileViewModel(store, media, photos, files, SavedStateHandle(mapOf(ContactProfileViewModel.ARG_CID to 7L)), calls)
+        ContactProfileViewModel(store, MediaSummary(media, photos, files), SavedStateHandle(mapOf(ContactProfileViewModel.ARG_CID to 7L)), calls)
 
     // ---- view model ----
 
