@@ -42,6 +42,10 @@ object FileNames {
     fun mimeFor(name: String): String =
         android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension(name)) ?: "application/octet-stream"
 
+    /** D147: the text older apps show for a file (DataMessage.text, and a FILE message's body in a backup). */
+    fun fallbackText(name: String, size: Long, caption: String): String =
+        "📎 Файл: $name (${humanSize(size)}) — обновите Otter, чтобы открыть" + if (caption.isBlank()) "" else "\n${caption.trim()}"
+
     /** «2,9 КБ», «2,3 МБ», «1 ГБ»: 1024 base, one decimal under 10 (dropped when ,0), comma separator. */
     fun humanSize(bytes: Long): String {
         val units = arrayOf("Б", "КБ", "МБ", "ГБ")

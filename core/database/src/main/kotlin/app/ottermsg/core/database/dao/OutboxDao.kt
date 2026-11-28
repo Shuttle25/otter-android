@@ -23,6 +23,7 @@ import app.ottermsg.core.database.entity.OutboxEntity
     suspend fun release(messageLocalId: Long, now: Long): Int
     @Query("UPDATE outbox SET resent = 1 WHERE id = :id") suspend fun markResent(id: Long)
     @Query("DELETE FROM outbox WHERE message_local_id = :localId") suspend fun deleteForMessage(localId: Long)
+    @Query("DELETE FROM outbox WHERE message_local_id = :localId AND held = 1") suspend fun deleteHeldForMessage(localId: Long)
     @Query("DELETE FROM outbox WHERE sent_ms IS NOT NULL AND sent_ms < :cutoff") suspend fun deleteSentBefore(cutoff: Long)
     @Query("UPDATE outbox SET record_bytes = :record WHERE id = :id") suspend fun setRecord(id: Long, record: ByteArray)
     @Query("UPDATE outbox SET attempts = :attempts, next_attempt_ms = :next WHERE id = :id") suspend fun reschedule(id: Long, attempts: Int, next: Long)

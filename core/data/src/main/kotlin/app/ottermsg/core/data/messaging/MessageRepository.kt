@@ -404,12 +404,9 @@ class MessageRepository @Inject constructor(
         return localId
     }
 
-    internal fun fallbackText(name: String, size: Long, caption: String): String =
-        "📎 Файл: $name (${FileNames.humanSize(size)}) — обновите Otter, чтобы открыть" + if (caption.isBlank()) "" else "\n${caption.trim()}"
-
     /** The DataMessage of a file: the fallback text for older apps and [share] with every part in order. */
     private fun fileContent(messageId: ByteArray, sentMs: Long, gid: ByteArray?, share: FileShare, parts: List<AttachmentEntity>): Content =
-        dataContent(messageId, fallbackText(share.name, share.size, share.caption), sentMs, gid,
+        dataContent(messageId, FileNames.fallbackText(share.name, share.size, share.caption), sentMs, gid,
             file = share.toBuilder().clearParts().addAllParts(parts.sortedBy { it.partIndex }.map(BlobMetaBuilder::attachment)).build())
 
     /** Test seam: queue an already encrypted file (LiveBlobTest's 20 MiB blob). */
@@ -454,6 +451,7 @@ class MessageRepository @Inject constructor(
             }
             if (m.kind == MessageKind.PHOTO) {
                 val a = db.attachmentDao().forMessage(localId) ?: return@withTransaction false
+                if (a.state == AttachmentState.NOT_IN_BACKUP) return@withTransaction false // restored (D55): nothing to send
                 if (a.state == AttachmentState.UPLOAD_FAILED) {
                     // same record id: the blob key is the ciphertext's aad (D48)
                     val meta = BlobMetaBuilder.resign(Record.parseFrom(checkNotNull(a.metaRecord)), me, now)
@@ -471,7 +469,7 @@ class MessageRepository @Inject constructor(
             } else null
             val conv = conversations.get(m.conversationId) ?: return@withTransaction false
             val gid = conv.groupId
-            val text = if (file != null) fallbackText(file.name, file.size, file.caption) else m.body
+            val text = if (file != null) FileNames.fallbackText(file.name, file.size, file.caption) else m.body
             if (gid != null) {
                 if (db.groupDao().get(gid)?.iAmMember != true) return@withTransaction false
                 db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid,
@@ -496,6 +494,7 @@ class MessageRepository @Inject constructor(
             // a photo or file still uploading would leave its held envelope behind forever
             if (parts.any { it.state == AttachmentState.UPLOADING || it.state == AttachmentState.UPLOAD_FAILED })
                 db.outboxDao().deleteForMessage(localId)
+            db.outboxDao().deleteHeldForMessage(localId) // a held envelope is never sent without its message
             messages.delete(localId)
             parts
         }

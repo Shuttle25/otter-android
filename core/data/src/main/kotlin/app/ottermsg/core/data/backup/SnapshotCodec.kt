@@ -62,14 +62,17 @@ object SnapshotCodec {
         b.setNewsMuted(db.conversationDao().news()?.muted == true) // the news chat itself is not backed up (D67)
         // News and call lines (D80) are not backed up.
         db.messageDao().all().filter { it.kind != MessageKind.NEWS && it.kind != MessageKind.CALL }.forEach { m ->
+            // D147: a file's body is the fallback text, so an older app restoring this snapshot still shows it (import uses the caption)
+            val share = if (m.kind == MessageKind.FILE) m.systemData?.let(::parsedShare) else null
             val mb = BackupMessage.newBuilder().setMessageId(bs(m.messageId)).setConversationId(m.conversationId)
                 .setSenderId(bs(m.senderId)).setOutgoing(m.outgoing).setSentMs(m.sentMs).setReceivedMs(m.receivedMs)
-                .setBody(m.body).setStatus(m.status).setKind(m.kind).setReadReceiptSent(m.readReceiptSent)
-            m.systemData?.let { mb.setSystemData(bs(when (m.kind) {
-                MessageKind.LOCATION -> plainPin(it)
-                MessageKind.FILE -> withoutParts(it)
-                else -> it
-            })) }
+                .setBody(share?.let { FileNames.fallbackText(FileNames.sanitize(it.name), it.size, it.caption) } ?: m.body)
+                .setStatus(m.status).setKind(m.kind).setReadReceiptSent(m.readReceiptSent)
+            when {
+                share != null -> mb.setSystemData(bs(IncomingAttachments.stored(share))) // no parts, no unknown fields
+                m.kind == MessageKind.FILE -> {} // bytes that don't parse are not exported
+                else -> m.systemData?.let { mb.setSystemData(bs(if (m.kind == MessageKind.LOCATION) plainPin(it) else it)) }
+            }
             // D147: file parts (keys included) are never backed up; the restored file shows «Файл не входит в резервную копию»
             if (m.kind != MessageKind.FILE) db.attachmentDao().forMessage(m.localId)?.let { a ->
                 val ab = BackupAttachment.newBuilder().setBlobKey(bs(a.blobKey)).setKey(bs(a.key)).setDigest(bs(a.digest))
@@ -161,11 +164,7 @@ object SnapshotCodec {
         return if (loc.livePeriodS == 0) data else loc.toBuilder().setLivePeriodS(0).build().toByteArray()
     }
 
-    /** D147: a file share without its parts (their keys); bytes that don't parse are kept and fail the check on import. */
-    private fun withoutParts(data: ByteArray): ByteArray {
-        val f = try { FileShare.parseFrom(data) } catch (_: InvalidProtocolBufferException) { return data }
-        return if (f.partsCount == 0) data else IncomingAttachments.stored(f)
-    }
+    private fun parsedShare(data: ByteArray): FileShare? = try { FileShare.parseFrom(data) } catch (_: InvalidProtocolBufferException) { null }
 
     fun gzip(s: BackupSnapshot): ByteArray = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { s.writeTo(it) } }.toByteArray()
     fun gunzip(input: InputStream): BackupSnapshot = GZIPInputStream(input).use { BackupSnapshot.parseFrom(it) }

@@ -467,6 +467,8 @@ fun ConversationScreen(
                                 files.observe(m.localId).collect { value = it }
                             }.value else null
                             val fileReady = file?.state == FileState.READY
+                            // D55: a restored file or photo has nothing to re-send
+                            val canRetry = failed && file?.state != FileState.NOT_IN_BACKUP && m.photo?.state != PhotoState.NotInBackup
                             val openFile = {
                                 if (file != null) {
                                     if (file.risky && !m.outgoing) { riskyName = file.name; riskySender = m.authorName; riskyId = m.localId }
@@ -498,7 +500,7 @@ fun ConversationScreen(
                                 onPhotoDownload = { photoActions.onDownload(m.localId) },
                                 onUsername = onUsername,
                                 actions = buildList {
-                                    if (failed) add(CustomAccessibilityAction(retryLabel) { onRetry(m.localId); true })
+                                    if (canRetry) add(CustomAccessibilityAction(retryLabel) { onRetry(m.localId); true })
                                     if (photoReady) add(CustomAccessibilityAction(saveLabel) { photoActions.onSave(m.localId); true })
                                     if (file?.state == FileState.MOVING) add(CustomAccessibilityAction(cancelFileLabel) { files.onCancel(m.localId); true })
                                     if (fileReady && file != null) {
@@ -513,7 +515,7 @@ fun ConversationScreen(
                                     AnchoredMenu(
                                         expanded = menuFor?.localId == m.localId, alignEnd = m.outgoing,
                                         actions = buildList {
-                                            if (failed) add(MenuAction(retryLabel) { onRetry(m.localId) })
+                                            if (canRetry) add(MenuAction(retryLabel) { onRetry(m.localId) })
                                             if (photoReady) add(MenuAction(saveLabel) { photoActions.onSave(m.localId) })
                                             if (fileReady && file != null) {
                                                 add(MenuAction(saveDownloadsLabel) { files.onSave(m.localId) })

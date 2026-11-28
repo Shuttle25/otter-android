@@ -65,8 +65,9 @@ object IncomingAttachments {
         }
     }
 
-    /** What the message row keeps: the share without part keys. */
-    fun stored(f: FileShare): ByteArray = f.toBuilder().clearParts().build().toByteArray()
+    /** What the message row keeps: the known fields of the share, without part keys (unknown fields are never stored). */
+    fun stored(f: FileShare): ByteArray = FileShare.newBuilder().setName(f.name).setMime(f.mime).setSize(f.size).setThumbnail(f.thumbnail)
+        .setWidth(f.width).setHeight(f.height).setCaption(f.caption).setOriginalPhoto(f.originalPhoto).build().toByteArray()
 
     /** Message body of a received file: its caption («» for an invalid share); null when there is no file. */
     fun fileBody(r: FileShareCheck.Result?): String? = when (r) {
