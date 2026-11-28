@@ -24,7 +24,7 @@ checked with `dumpsys notification --noredact` and `dumpsys activity services ap
 | # | Step | Expected | Result |
 |---|------|----------|--------|
 | 1 | A: 📎 → «Файл» → PDF → sheet → «Отправить»; B taps, opens, long-press «Сохранить в Загрузки» | B: REMOTE bubble «size · PDF»; download → READY; opens in a viewer; saved copy equals the original | PASS 2026-11-28: sheet «m13-test.pdf / 3,1 КБ · PDF» with caption, «Cancel», «Send»; B: «File, m13-test.pdf, 3,1 КБ, Download», tap → «Open» within 5 s; tap → system chooser → Drive PDF viewer (`VIEW content://app.ottermsg.filecontent/2/m13-test.pdf typ=application/pdf`, page rendered). The long-press menu has «Save to Downloads», «Share», «Delete for me» (no separate «Открыть в…»; opening is the tap). «Saved to Downloads»; `/sdcard/Download/m13-test.pdf` sha256 `ceb5f286…a32276` = original |
-| 2 | A sends 300 MB; B downloads it with the app in the background; B saves it | A: «Отправка файла · N %», gone at the end, no FileTransferService afterwards; B: «Загрузка файла · N %», then gone; sha256 equal | **FAIL** 2026-11-28 (A side, see bug below). A 07:15: the upload went through (node blobs 07:15:31–07:16:05) but no notification and no service at any poll, no FGS start in logcat or appops. After `force-stop` and restart, A 200 MB at 07:32: «Sending file · 8 %» … «89 %» (channel `transfers`, name `t200.bin`), service listed 07:32:21–07:32:41, both gone at 07:32:43. B (process fresh) tapped «Download» and went Home at once: «Downloading file · 35 %» … «98 %» (`t300.bin`) 07:20:19–07:20:34, service gone at 07:20:36. B «Save to Downloads»: sha256 `6ef90a31…cf9ac0f` = A's file |
+| 2 | A sends 300 MB; B downloads it with the app in the background; B saves it | A: «Отправка файла · N %», gone at the end, no FileTransferService afterwards; B: «Загрузка файла · N %», then gone; sha256 equal | PASS 2026-11-28 after fix `bc4a785` (re-run below). First run **FAIL** (A side, see bug below): A 07:15: the upload went through (node blobs 07:15:31–07:16:05) but no notification and no service at any poll, no FGS start in logcat or appops. After `force-stop` and restart, A 200 MB at 07:32: «Sending file · 8 %» … «89 %» (channel `transfers`, name `t200.bin`), service listed 07:32:21–07:32:41, both gone at 07:32:43. B (process fresh) tapped «Download» and went Home at once: «Downloading file · 35 %» … «98 %» (`t300.bin`) 07:20:19–07:20:34, service gone at 07:20:36. B «Save to Downloads»: sha256 `6ef90a31…cf9ac0f` = A's file |
 | 3 | A picks a 1.2 GB sparse file | «Файл больше 1 ГБ — отправить нельзя» | PASS 2026-11-28: the sheet shows «big.bin / 1,2 ГБ · BIN» with «Send»; «Send» → snackbar «The file is larger than 1 GB and can't be sent», nothing sent |
 | 4 | A: «Фото» → the GPS JPEG → «Без сжатия» on → B downloads, «Сохранить в Загрузки», EXIF read on the PC | no GPS / Make / Model; name IMG_….jpg | PASS 2026-11-28: switch «Uncompressed / Original as a file. Location and camera details will be removed» (off by default); bubble «IMG_20261128_073442.jpg, 31 КБ, uncompressed». Saved file (31 280 B) read with Pillow: tags only width, height, ExifIFD, Orientation 1, DateTime `2026:11:28 07:10:00`; GPS IFD empty, no `TestMake`/`TestModel` bytes; pixels identical to the original. Note: Android 14's system photo picker may itself hide the location from apps, so the GPS part is shown by the camera tags being gone too |
 | 5 | A sends `x.apk`; B downloads and taps | warning tile; risky dialog naming the sender | PASS 2026-11-28: REMOTE bubble «x.apk / 20 КБ · APK» with the download button; after download the amber tile with the Android icon; tap → «Open an app file?» / «This file can install an app or change your phone. Open it only if you trust the sender — M13A. Otter updates come only through «Otter News».» with «Cancel» / «Open anyway» |
@@ -46,7 +46,23 @@ Bug found (row 2): **only the first file transfer of an app process gets the tra
 07:46:03, notification shown; 100 MB at 07:47:05 (upload 07:47:07–07:47:16) → no notification, no service, no FGS
 start; Home, reopen, 100 MB at 07:48:27 → again none. The first process after onboarding never showed it for the
 300 MB upload at 07:15 (only the 3 KB PDF had gone before it). In row 8 the restart after the offline stop did work in
-the same process. No exception or `TransferWatcher` warning in logcat. Not fixed here.
+the same process. No exception or `TransferWatcher` warning in logcat. Cause: the `TransferWatcher` debounce was starved by
+chunk progress writes; fixed in `bc4a785`.
+
+Re-run of row 2 with `bc4a785` (2026-11-28, same scratch nodes, debug APK rebuilt): the emulators had come back from
+an older boot snapshot (accounts of the M11 run), so both got a fresh install of the new build and new accounts
+`m13a2_emu` (A) / `m13b2_emu` (B), each with a new invite. In one A process (pid unchanged throughout, chat open,
+right after sign-up) three 100 MB random files one after another:
+
+| File | Sent | Service and «Sending file · N %» | Gone (notification and service) |
+|------|------|----------------------------------|---------------------------------|
+| `r101.bin` | 08:18:09 | FGS start 08:18:09; 14 % 08:18:14 … 86 % 08:18:23 | 08:18:25 |
+| `r102.bin` | 08:19:04 | FGS start 08:19:06; 16 % 08:19:08 … 89 % 08:19:17 | 08:19:20 |
+| `r103.bin` | 08:19:57 | FGS start 08:19:59; 18 % 08:20:02 … 89 % 08:20:10 | 08:20:13 |
+
+B (Android 11) downloaded `r103.bin` (tap 08:20:54): «Downloading file · 19 %» … «98 %», service and notification
+gone at 08:21:09; «Save to Downloads» sha256 `a4c444c1…b63a775` = A's file. No crash in either logcat, no WARN or
+ERROR in the node logs.
 
 Also checked / noticed:
 
