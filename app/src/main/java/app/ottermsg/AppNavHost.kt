@@ -27,6 +27,9 @@ import app.ottermsg.feature.onboarding.OnboardingRoute
 import app.ottermsg.feature.location.LiveMapRoute
 import app.ottermsg.feature.location.LocationPickerRoute
 import app.ottermsg.feature.location.LocationViewModel
+import app.ottermsg.feature.media.ContactProfileRoute
+import app.ottermsg.feature.media.ContactProfileViewModel
+import app.ottermsg.feature.media.MediaRoutes
 import app.ottermsg.feature.conversation.PhotoViewerRoute
 import app.ottermsg.feature.conversation.PhotoViewerViewModel
 import app.ottermsg.feature.settings.AppLockRoute
@@ -76,6 +79,10 @@ object Routes {
     fun locationPick(cid: Long) = "location/pick/$cid"
     /** [focus] = hex message id of the tapped bubble (the map starts on it). */
     fun locationMap(cid: Long, focus: String? = null) = "location/map/$cid" + (focus?.let { "?${LocationViewModel.ARG_FOCUS}=$it" } ?: "")
+    /** D149: the contact profile of a 1:1 chat and the shared media tabs (`tab` = [app.ottermsg.feature.media.MediaTab.arg]). */
+    const val PROFILE_CHAT = MediaRoutes.PROFILE
+    const val MEDIA = MediaRoutes.MEDIA
+    fun profile(cid: Long) = MediaRoutes.profile(cid)
 }
 
 @Composable
@@ -125,12 +132,22 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
             val context = LocalContext.current
             val cid = entry.arguments?.getLong(ConversationViewModel.ARG_ID) ?: 0L
             ConversationRoute(onBack = { nav.popBackStack() }, onOpenGroupInfo = { nav.navigate(Routes.groupInfo(it)) },
+                onOpenProfile = { nav.navigate(Routes.profile(cid)) },
                 onPickLocation = { nav.navigate(Routes.locationPick(cid)) },
                 onOpenLocation = { focus -> nav.navigate(Routes.locationMap(cid, focus)) },
                 onMessageInfo = { nav.navigate(Routes.messageInfo(it)) }, onOpenPhoto = { nav.navigate(Routes.photo(it)) },
                 onCallStarted = { context.startActivity(CallActivity.outgoing(context)) },
                 onOpenConversation = { id -> nav.navigate(Routes.conversation(id)) { popUpTo(Routes.CHATS) } })
         }
+        composable(Routes.PROFILE_CHAT, arguments = listOf(navArgument(ContactProfileViewModel.ARG_CID) { type = NavType.LongType })) { entry ->
+            val context = LocalContext.current
+            val cid = entry.arguments?.getLong(ContactProfileViewModel.ARG_CID) ?: 0L
+            ContactProfileRoute(onBack = { nav.popBackStack() }, onOpenMedia = { nav.navigate(MediaRoutes.media(cid, it)) },
+                onCallStarted = { context.startActivity(CallActivity.outgoing(context)) })
+        }
+        // Task 13 puts the shared media screen here; registered now so the profile's rows never open an unknown route
+        composable(Routes.MEDIA, arguments = listOf(navArgument(ContactProfileViewModel.ARG_CID) { type = NavType.LongType },
+            navArgument(MediaRoutes.ARG_TAB) { type = NavType.StringType; nullable = true; defaultValue = null })) {}
         composable(Routes.MESSAGE_INFO, arguments = listOf(navArgument(MessageInfoViewModel.ARG_LOCAL_ID) { type = NavType.LongType })) {
             MessageInfoRoute(onBack = { nav.popBackStack() })
         }

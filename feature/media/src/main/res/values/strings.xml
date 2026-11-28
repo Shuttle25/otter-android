@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_title">Профиль</string>
+    <string name="profile_call">Позвонить</string>
+    <string name="profile_mute">Без звука</string>
+    <string name="profile_unmute">Включить уведомления</string>
+    <string name="profile_media_all">Медиа, файлы и ссылки</string>
+    <string name="media_tab_photos">Фото</string>
+    <string name="media_tab_files">Файлы</string>
+    <string name="media_tab_links">Ссылки</string>
+    <string name="media_tab_places">Места</string>
+    <string name="profile_no_media">Пока нет вложений</string>
+    <string name="profile_call_no_push">Собеседник может не услышать звонок — у него нет push-уведомлений</string>
+    <string name="profile_call_anyway">Позвонить</string>
+    <string name="profile_cancel">Отмена</string>
+    <string name="profile_call_unavailable">Звонки недоступны: сервер не обновлён</string>
+    <string name="profile_call_mic">Нужен доступ к микрофону</string>
+    <string name="profile_settings">Настройки</string>
+</resources>

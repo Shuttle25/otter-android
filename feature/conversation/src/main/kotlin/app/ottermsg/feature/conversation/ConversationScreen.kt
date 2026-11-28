@@ -120,6 +120,8 @@ class LocationActions(
 fun ConversationRoute(
     onBack: () -> Unit, onOpenGroupInfo: (String) -> Unit = {}, onMessageInfo: (Long) -> Unit = {},
     onOpenPhoto: (Long) -> Unit = {},
+    /** D149: the header of a 1:1 chat: the contact profile. */
+    onOpenProfile: () -> Unit = {},
     /** A call was dialed (or one is in progress): open the call screen. */
     onCallStarted: () -> Unit = {},
     /** «Написать» on the card of a mentioned `@username`: open that direct conversation. */
@@ -267,7 +269,7 @@ fun ConversationRoute(
     )
     CompositionLocalProvider(LocalPhotoSource provides vm.photoSource) {
         ConversationScreen(ui, text, sending, onBack, vm::onText, vm::send, { vm.retry(it) }, { vm.delete(it) }, vm.sent,
-            onOpenGroupInfo = { if (ui.isGroup) onOpenGroupInfo(ui.groupIdHex) }, onMessageInfo = onMessageInfo,
+            onOpenGroupInfo = { if (ui.isGroup) onOpenGroupInfo(ui.groupIdHex) }, onMessageInfo = onMessageInfo, onOpenProfile = onOpenProfile,
             photoActions = actions, snackbar = snackbar,
             update = NewsUpdate(vm.installedCode, updateState, vm::startUpdate),
             onCall = startCall, onCallBack = { if (ui.canCall) startCall() }, onUsername = vm::openUsername,
@@ -325,6 +327,8 @@ fun ConversationScreen(
     onRetry: (Long) -> Unit, onDelete: (Long) -> Unit,
     sentEvents: kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.emptyFlow(),
     onOpenGroupInfo: () -> Unit = {}, onMessageInfo: (Long) -> Unit = {},
+    /** D149: a tap on a 1:1 chat's header opens the contact profile. */
+    onOpenProfile: () -> Unit = {},
     photoActions: PhotoActions = PhotoActions(), snackbar: SnackbarHostState = remember { SnackbarHostState() },
     update: NewsUpdate = NewsUpdate(),
     /** Tap on a call line: call this contact back. */
@@ -379,7 +383,7 @@ fun ConversationScreen(
             val title = if (ui.isNews) stringResource(R.string.news_title) else ui.title
             OtterTopBar(title, onBack = onBack, leading = {
                 OtterAvatar(title, ui.seed, Dimens.avatarTopBar, family = ui.family, news = ui.isNews); Spacer(Modifier.width(Dimens.s12))
-            }, onTitleClick = if (ui.isGroup) onOpenGroupInfo else null,
+            }, onTitleClick = when { ui.isGroup -> onOpenGroupInfo; ui.isNews -> null; else -> onOpenProfile },
                 subtitle = if (ui.isGroup) pluralStringResource(R.plurals.conv_members, ui.memberCount, ui.memberCount) else null,
                 actions = {
                     if (ui.loaded) { // a tap before the chat is read would flip a guessed flag

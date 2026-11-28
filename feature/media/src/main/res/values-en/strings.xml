@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_title">Profile</string>
+    <string name="profile_call">Call</string>
+    <string name="profile_mute">Mute</string>
+    <string name="profile_unmute">Turn on notifications</string>
+    <string name="profile_media_all">Media, files and links</string>
+    <string name="media_tab_photos">Photos</string>
+    <string name="media_tab_files">Files</string>
+    <string name="media_tab_links">Links</string>
+    <string name="media_tab_places">Places</string>
+    <string name="profile_no_media">No attachments yet</string>
+    <string name="profile_call_no_push">The contact may not hear the call — their phone has no push notifications</string>
+    <string name="profile_call_anyway">Call anyway</string>
+    <string name="profile_cancel">Cancel</string>
+    <string name="profile_call_unavailable">Calls unavailable: the server is not updated</string>
+    <string name="profile_call_mic">Microphone access needed</string>
+    <string name="profile_settings">Settings</string>
+</resources>
