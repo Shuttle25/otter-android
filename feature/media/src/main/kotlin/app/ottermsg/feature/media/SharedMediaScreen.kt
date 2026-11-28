@@ -371,6 +371,8 @@ private fun FileRowView(r: FileRow, onClick: () -> Unit) {
         Meta(stringResource(R.string.media_file_meta, FileNames.humanSize(f?.size ?: 0), r.date, sender), maxLines = 2)
         if (f?.risky == true) Text(stringResource(R.string.media_risky_line), style = MaterialTheme.typography.bodySmall,
             color = OtterTheme.extraColors.warning)
+        if (f?.quota == true) Text(stringResource(R.string.media_file_quota), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error)
     }
 }
 

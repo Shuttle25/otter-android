@@ -21,6 +21,10 @@ import kotlinx.coroutines.flow.Flow
     @Query("SELECT COUNT(*) FROM attachments WHERE message_local_id = :m AND state != ${AttachmentState.UPLOADED}") suspend fun notUploaded(m: Long): Int
     @Query("SELECT * FROM attachments WHERE message_local_id IN (SELECT local_id FROM messages WHERE conversation_id = :cid)")
     fun observeConversation(cid: Long): Flow<List<AttachmentEntity>>
+    /** D149: every part of the FILE messages of chat [cid], in one query for the shared media lists. */
+    @Query("""SELECT a.* FROM attachments a JOIN messages m ON m.local_id = a.message_local_id
+              WHERE m.conversation_id = :cid AND m.kind = ${MessageKind.FILE} ORDER BY a.message_local_id, a.part_index""")
+    fun observeFileParts(cid: Long): Flow<List<AttachmentEntity>>
     /** Uploads and wanted downloads that are due. */
     @Query("""SELECT * FROM attachments WHERE state IN (${AttachmentState.UPLOADING}, ${AttachmentState.QUEUED})
               AND next_attempt_ms <= :now ORDER BY id LIMIT 8""")

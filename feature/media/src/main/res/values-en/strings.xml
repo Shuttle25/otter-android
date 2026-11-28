@@ -43,6 +43,7 @@
     <string name="media_search_none">Nothing found</string>
     <string name="media_no_space">Not enough space on the phone</string>
     <string name="media_unreadable">Couldn\'t read the file</string>
+    <string name="media_file_quota">Too many undelivered files — try again later</string>
     <string name="media_open_with">Open with…</string>
     <string name="media_no_app">No app can open this file</string>
     <string name="media_no_browser">No app can open this link</string>

@@ -14,6 +14,8 @@ import app.ottermsg.core.data.directory.FoundPerson
 import app.ottermsg.core.data.directory.PersonFinder
 import app.ottermsg.core.data.directory.UsernameLookup
 import app.ottermsg.core.data.media.DownloadResult
+import app.ottermsg.core.data.di.ApplicationScope
+import app.ottermsg.core.data.media.FileReaders
 import app.ottermsg.core.data.media.FileSender
 import app.ottermsg.core.data.media.FileStore
 import app.ottermsg.core.data.media.FileUi
@@ -43,7 +45,11 @@ import app.ottermsg.feature.location.LiveShareStopper
 import app.ottermsg.feature.location.LocationMapping
 import app.ottermsg.feature.location.LocationUi
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -135,7 +141,9 @@ fun conversationUi(
             else -> title
         }
         val location = it.kind == MessageKind.LOCATION
-        MessageUi(it.localId, it.outgoing, if (location) "" else it.body, it.sentMs, it.status, it.kind == MessageKind.SYSTEM_UNDECRYPTABLE, author,
+        // D147: a file shows its caption, never the fallback line an older app stored as the body
+        val text = when { location -> ""; it.kind == MessageKind.FILE -> FileReaders.caption(it); else -> it.body }
+        MessageUi(it.localId, it.outgoing, text, it.sentMs, it.status, it.kind == MessageKind.SYSTEM_UNDECRYPTABLE, author,
             authorKey = if (it.outgoing) "me" else it.senderId.hex(),
             event = if (it.kind == MessageKind.SYSTEM_GROUP) parseGroupEvent(it.systemData) else null,
             inGroup = isGroup && !it.outgoing,
@@ -177,6 +185,8 @@ class ConversationViewModel @Inject constructor(
     private val stopper: LiveShareStopper = LiveShareStopper.NONE,
     private val files: FileSender = FileSender.NONE,
     private val fileStore: FileStore = FileStore.NONE,
+    /** D147: sealing outlives the screen, so leaving the chat mid-seal still queues the message. */
+    @param:ApplicationScope private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) : ViewModel() {
     val conversationId: Long = checkNotNull(savedState.get<Long>(ARG_ID)) { "conversation id missing" }
     var zone: ZoneId = ZoneId.systemDefault()
@@ -317,13 +327,17 @@ class ConversationViewModel @Inject constructor(
         val path = pendingPhoto.value ?: return
         if (_photoSending.value) return
         _photoSending.value = true
+        // sealed in the app scope; the result comes back only while this screen is alive
+        val sealing = if (original) appScope.async {
+            files.sendOriginalPhoto(conversationId, File(path), caption, asIs).also { (_, id) -> if (id != null) photos.discard(File(path)) }
+        } else null
         viewModelScope.launch {
             try {
-                if (original) {
-                    val (r, id) = files.sendOriginalPhoto(conversationId, File(path), caption, asIs)
+                if (sealing != null) {
+                    val (r, id) = sealing.await()
                     when {
                         r == SendFileResult.NeedsChoice -> _stripChoice.value = caption
-                        id != null -> { photos.discard(File(path)); photoSent(id) }
+                        id != null -> photoSent(id)
                         else -> fileEvent(r)
                     }
                 } else {
@@ -377,9 +391,11 @@ class ConversationViewModel @Inject constructor(
         val uri = pendingFile.value ?: return
         if (_fileSending.value) return
         _fileSending.value = true
+        // sealed in the app scope: a dismissed sheet or Back doesn't lose the file; the result comes back while alive
+        val sealing = appScope.async { files.sendFile(conversationId, uri, caption) }
         viewModelScope.launch {
             try {
-                val (r, id) = files.sendFile(conversationId, uri, caption)
+                val (r, id) = sealing.await()
                 savedState[KEY_FILE] = null
                 if (id != null) { _text.value = ""; _sent.tryEmit(id) } else fileEvent(r)
             } finally {

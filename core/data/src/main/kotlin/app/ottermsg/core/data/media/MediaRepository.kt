@@ -23,6 +23,7 @@ import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.proto.v1.FileShare
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 
 /** What the conversation and viewer screens need from photos (a fake in UI tests). */
 interface PhotoStore {
@@ -53,6 +54,12 @@ class MediaRepository @Inject constructor(
 
     override fun observeFile(localId: Long): Flow<FileUi?> =
         combine(db.messageDao().observeOne(localId), dao.observeParts(localId)) { m, parts -> m?.let { fileUi(it, parts) } }
+
+    override fun observeFiles(conversationId: Long): Flow<Map<Long, FileUi>> = combine(
+        db.messageDao().observeMediaAndFiles(conversationId).map { ms -> ms.filter { it.kind == MessageKind.FILE } },
+        dao.observeFileParts(conversationId).map { ps -> ps.groupBy { it.messageLocalId } },
+    ) { ms, parts -> buildMap { for (m in ms) fileUi(m, parts[m.localId].orEmpty())?.let { put(m.localId, it) } } }
+        .flowOn(Dispatchers.Default)
 
     override suspend fun downloadFile(localId: Long): DownloadResult {
         fun wanted(p: AttachmentEntity) = p.state == AttachmentState.REMOTE || p.state == AttachmentState.FAILED
@@ -158,7 +165,7 @@ internal fun fileUi(m: MessageEntity, parts: List<AttachmentEntity>): FileUi? {
         total <= 0 -> 0f
         else -> (moved.toDouble() / total).toFloat()
     }
-    val caption = if (share != null && m.body == FileNames.fallbackText(share.name, share.size, share.caption)) share.caption else m.body
+    val caption = if (share != null) FileReaders.caption(m, share) else m.body
     return FileUi(name, share?.size ?: 0, FileNames.kind(name), FileNames.risky(name), state, progress, m.outgoing,
         share?.originalPhoto ?: false, parts.firstOrNull()?.thumb ?: share?.thumbnail?.takeIf { !it.isEmpty }?.toByteArray(),
         quota = state == FileState.FAILED && parts.any { it.state == AttachmentState.UPLOAD_QUOTA }, caption = caption)

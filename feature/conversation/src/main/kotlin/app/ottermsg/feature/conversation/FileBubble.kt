@@ -26,7 +26,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +51,8 @@ import app.ottermsg.core.ui.theme.Dimens
 import app.ottermsg.core.ui.theme.OtterTheme
 import app.ottermsg.core.ui.theme.PHOTO_SCRIM_ALPHA
 import app.ottermsg.feature.media.fileKindIcon
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Round action / type tile of a file bubble (mockup 1). */
 private val FILE_TILE = 44.dp
@@ -97,11 +100,19 @@ private fun progressText(f: FileUi): String {
 private fun stateLine(f: FileUi): String? = when (f.state) {
     FileState.REMOTE, FileState.READY -> sizeAndType(f.name, f.size)
     FileState.MOVING -> progressText(f)
-    FileState.FAILED -> stringResource(if (f.outgoing) R.string.file_send_failed else R.string.file_failed)
+    FileState.FAILED -> failedText(f)
     FileState.GONE -> stringResource(R.string.file_gone)
     FileState.NOT_IN_BACKUP -> stringResource(R.string.file_not_in_backup)
     FileState.INVALID -> null
 }
+
+/** «Не удалось отправить» / «Не удалось загрузить», or the node's quota reason (D147). */
+@Composable
+private fun failedText(f: FileUi): String = stringResource(when {
+    f.quota -> R.string.file_quota
+    f.outgoing -> R.string.file_send_failed
+    else -> R.string.file_failed
+})
 
 /** TalkBack: «Файл, name, size, state» (+ «без сжатия»). */
 @Composable
@@ -113,8 +124,7 @@ internal fun fileDescription(f: FileUi?): String {
         FileState.REMOTE -> stringResource(R.string.file_download)
         FileState.MOVING -> progressText(f)
         FileState.READY -> stringResource(R.string.file_open)
-        FileState.FAILED -> stringResource(if (f.outgoing) R.string.file_send_failed else R.string.file_failed) + ", " +
-            stringResource(R.string.file_retry)
+        FileState.FAILED -> failedText(f) + ", " + stringResource(R.string.file_retry)
         FileState.GONE -> stringResource(R.string.file_gone)
         FileState.NOT_IN_BACKUP -> stringResource(R.string.file_not_in_backup)
         FileState.INVALID -> ""
@@ -126,9 +136,11 @@ internal fun fileDescription(f: FileUi?): String {
 /** The file part of the bubble: optional original-photo thumbnail, then the tile + name + state row. */
 @Composable
 internal fun FileContent(f: FileUi?, maxW: Dp, onContainer: Color, metaColor: Color, buttons: FileButtons) {
-    val thumb = remember(f?.thumb) { f?.takeIf { it.original }?.thumb?.let(::decodeThumb) }
+    // decoded off the main thread (once per content, not per progress update); the row shows at once
+    val bytes = f?.takeIf { it.original }?.thumb
+    val thumb by produceState<ImageBitmap?>(null, bytes?.contentHashCode()) { value = bytes?.let { withContext(Dispatchers.Default) { decodeThumb(it) } } }
     Column {
-        if (thumb != null) OriginalThumb(thumb, maxW - THUMB_INSET * 2)
+        thumb?.let { OriginalThumb(it, maxW - THUMB_INSET * 2) }
         Row(Modifier.widthIn(min = min(FILE_MIN_WIDTH, maxW)).padding(start = Dimens.s12, end = Dimens.s12, top = Dimens.s8),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s12), verticalAlignment = Alignment.CenterVertically) {
             FileTile(f, buttons)

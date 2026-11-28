@@ -109,6 +109,7 @@
     <string name="file_open">Open</string>
     <string name="file_failed">Couldn\'t download</string>
     <string name="file_send_failed">Couldn\'t send</string>
+    <string name="file_quota">Too many undelivered files — try again later</string>
     <string name="photo_original">Uncompressed</string>
     <string name="photo_original_hint">Original as a file. Location and camera details will be removed</string>
     <string name="photo_strip_unsupported_title">Location can\'t be removed from this format</string>

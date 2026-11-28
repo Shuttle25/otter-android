@@ -148,6 +148,25 @@ class FileFlowTest {
         b.lastIncoming()!!.let { assertEquals(MessageKind.FILE, it.kind); assertEquals("", it.body) } // the fallback text is for apps < 0.15
     }
 
+    /** D149: every file of a chat from one parts query; a chunk's progress shows up in that same flow. */
+    @Test fun filesOfAChatComeFromOneFlow() = runBlocking {
+        family()
+        a.offline()
+        val cid = a.messages.conversationWith(b.me.userId)
+        val one = a.messages.sendFile(cid, picked("a.pdf", 3000), "Договор").second!!
+        val two = a.messages.sendFile(cid, picked("b.zip", 1500), "").second!!
+        a.messages.sendText(cid, "просто текст")
+        val all = a.photos.observeFiles(cid).first()
+        assertEquals(setOf(one, two), all.keys)
+        assertEquals("a.pdf", all[one]!!.name); assertEquals("Договор", all[one]!!.caption)
+        assertEquals(all[one], a.photos.observeFile(one).first())
+        assertEquals(all[two], a.photos.observeFile(two).first())
+        val part = a.db.attachmentDao().parts(two).first()
+        a.db.attachmentDao().progress(part.id, 1)
+        eventually(what = "progress in the chat flow") { a.photos.observeFiles(cid).first()[two]!!.progress > 0f }
+        assertTrue(a.photos.observeFiles(cid + 1000).first().isEmpty())
+    }
+
     /** D147: BLOB_META hashes come from the seal (off the caller's thread); the parts aren't read a second time. */
     @Test fun partHashesComeFromTheSealNotASecondRead() = runBlocking {
         family()

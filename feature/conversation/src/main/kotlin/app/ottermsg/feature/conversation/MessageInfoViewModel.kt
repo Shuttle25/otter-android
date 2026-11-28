@@ -3,6 +3,7 @@ package app.ottermsg.feature.conversation
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.ottermsg.core.data.media.FileReaders
 import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.data.messaging.GroupView
 import app.ottermsg.core.database.dao.RecipientStatus
@@ -37,7 +38,14 @@ fun messageInfoUi(m: MessageEntity?, recipients: List<RecipientStatus>, group: G
         RecipientRow(r.displayName ?: "?", state, r.readMs ?: r.deliveredMs, members == null || r.userId.toList() in members)
     }.sortedWith(compareBy<RecipientRow>({ it.state.ordinal }, { it.name.lowercase() }).reversed())
     val location = m.kind == app.ottermsg.core.database.model.MessageKind.LOCATION
-    return MessageInfoUi(true, if (location) "" else m.body, m.sentMs, rows.size, rows.count { it.state != RecipientState.PENDING },
+    // D147: a file shows its caption, or «📎 name» without one (never the fallback line)
+    val text = when {
+        location -> ""
+        m.kind == app.ottermsg.core.database.model.MessageKind.FILE ->
+            FileReaders.caption(m).ifBlank { FileReaders.share(m)?.name?.let { "📎 $it" } ?: m.body }
+        else -> m.body
+    }
+    return MessageInfoUi(true, text, m.sentMs, rows.size, rows.count { it.state != RecipientState.PENDING },
         rows.count { it.state == RecipientState.READ }, rows, location)
 }
 

@@ -41,9 +41,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,18 +106,15 @@ class SharedMediaViewModel @Inject constructor(
     private fun <T : SharedItem, R> sections(items: List<T>, row: (T) -> R): List<Section<R>> =
         byMonth(items, zone, locale).map { s -> Section(s.title, s.items.map(row)) }
 
-    /** Each listed file's details (name, state, thumbnail), keyed by local id. */
-    private fun details(ids: List<Long>): Flow<Map<Long, FileUi?>> =
-        if (ids.isEmpty()) flowOf(emptyMap()) else combine(ids.map { id -> fileStore.observeFile(id).map { id to it } }) { it.toMap() }
+    /** Every file of the chat (name, state, thumbnail) by local id, from one query (D149). */
+    private val details: Flow<Map<Long, FileUi>> = fileStore.observeFiles(cid)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val photos: StateFlow<List<Section<PhotoCell>>?> = media.observePhotos(cid).flatMapLatest { items ->
-        val originals = items.filter { it.kind == MediaItem.Kind.ORIGINAL }.map { it.localId }
-        combine(photoStore.observe(cid), details(originals), names) { atts, files, n ->
-            sections(items) { item ->
-                if (item.kind == MediaItem.Kind.PHOTO) PhotoCell(item, photoState(atts[item.localId]), n.of(item), date(item.sentMs))
-                else files[item.localId].let { f -> PhotoCell(item, f?.state ?: FileState.INVALID, n.of(item), date(item.sentMs), f?.name) }
-            }
+    val photos: StateFlow<List<Section<PhotoCell>>?> = combine(media.observePhotos(cid), photoStore.observe(cid), details, names) {
+            items, atts, files, n ->
+        sections(items) { item ->
+            if (item.kind == MediaItem.Kind.PHOTO) PhotoCell(item, photoState(atts[item.localId]), n.of(item), date(item.sentMs))
+            else files[item.localId].let { f -> PhotoCell(item, f?.state ?: FileState.INVALID, n.of(item), date(item.sentMs), f?.name) }
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -126,13 +123,10 @@ class SharedMediaViewModel @Inject constructor(
     val query: StateFlow<String> = _query
     fun onQuery(q: String) { _query.value = q }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val files: StateFlow<List<Section<FileRow>>?> = media.observeFiles(cid).flatMapLatest { items ->
-        combine(details(items.map { it.localId }), names, _query) { files, n, q ->
-            val needle = q.trim()
-            val shown = if (needle.isEmpty()) items else items.filter { files[it.localId]?.name?.contains(needle, ignoreCase = true) == true }
-            sections(shown) { FileRow(it, files[it.localId], n.of(it), date(it.sentMs)) }
-        }
+    val files: StateFlow<List<Section<FileRow>>?> = combine(media.observeFiles(cid), details, names, _query) { items, files, n, q ->
+        val needle = q.trim()
+        val shown = if (needle.isEmpty()) items else items.filter { files[it.localId]?.name?.contains(needle, ignoreCase = true) == true }
+        sections(shown) { FileRow(it, files[it.localId], n.of(it), date(it.sentMs)) }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val links: StateFlow<List<Section<LinkRow>>?> = combine(media.observeLinks(cid), names) { items, n ->

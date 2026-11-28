@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -76,7 +78,7 @@ class FileSendTest {
             return result to (if (result == SendFileResult.Ok) 9L else null)
         }
         override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> {
-            calls += "original:${file.name}:$caption:$asIs"
+            gate?.await(); calls += "original:${file.name}:$caption:$asIs"
             val r = originalResults.removeFirstOrNull() ?: SendFileResult.Ok
             return r to (if (r == SendFileResult.Ok) 9L else null)
         }
@@ -121,6 +123,26 @@ class FileSendTest {
         assertEquals(null, vm.pendingFile.value)
         assertEquals("", vm.text.value)
         assertEquals(listOf(9L), sent)
+    }
+
+    /** D147: sealing runs in the app scope: leaving the chat mid-seal still queues the message (the snackbar is lost). */
+    @Test fun sealingSurvivesLeavingTheChat() = runTest(dispatcher) {
+        val app = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + dispatcher)
+        val vm = ConversationViewModel(store, photos, SavedStateHandle(mapOf("id" to 7L)), files = sender, fileStore = files, appScope = app)
+        runCurrent()
+        vm.onFilePicked(uri)
+        sender.gate = CompletableDeferred()
+        vm.sendFile("подпись"); runCurrent()
+        assertEquals(true, vm.fileSending.value)
+        vm.onPicked(uri); runCurrent()
+        vm.setPhotoOriginal(true)
+        vm.sendPhoto("дача"); runCurrent()
+        vm.viewModelScope.cancel() // Back: the view model is cleared
+        sender.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("file:$uri:подпись", "original:picked.img:дача:false"), sender.calls.sorted())
+        assertEquals(listOf("picked.img"), photos.discarded) // the sealed photo's temp copy still goes
+        app.cancel()
     }
 
     @Test fun resultsBecomeSnackbars() = runTest(dispatcher) {

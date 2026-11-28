@@ -18,6 +18,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -51,9 +52,9 @@ class FileBubbleTest {
     private val mib = 1L shl 20
 
     private fun file(state: FileState, outgoing: Boolean = false, name: String = "Отчёт за ноябрь.pdf", size: Long = 2_516_582,
-                     progress: Float = 0f, original: Boolean = false, thumb: ByteArray? = null) =
+                     progress: Float = 0f, original: Boolean = false, thumb: ByteArray? = null, quota: Boolean = false) =
         FileUi(name, size, app.ottermsg.core.data.media.FileNames.kind(name), app.ottermsg.core.data.media.FileNames.risky(name),
-            state, progress, outgoing, original, thumb)
+            state, progress, outgoing, original, thumb, quota)
 
     private fun msg(outgoing: Boolean = false, caption: String = "") =
         MessageUi(1, outgoing, caption, 0, if (outgoing) DeliveryStatus.SENT else DeliveryStatus.DELIVERED, false, "Мама", file = 1L)
@@ -112,6 +113,14 @@ class FileBubbleTest {
         assertTrue(description().contains("Не удалось отправить"))
     }
 
+    @Test fun quotaSaysTooManyUndelivered() {
+        compose.setContent { OtterTheme { FileBubble(msg(true), file(FileState.FAILED, outgoing = true, quota = true)) } }
+        val quota = "Слишком много неполученных файлов — попробуйте позже"
+        compose.onNodeWithText(quota, useUnmergedTree = true).assertExists()
+        assertTrue(description().contains(quota))
+        compose.onNodeWithText("Повторить", useUnmergedTree = true).assertExists()
+    }
+
     /** The 44 dp rounds and the «Повторить» link still take 48 dp touches. */
     @Test fun touchTargetsAreAtLeast48dp() {
         var state by mutableStateOf(FileState.FAILED)
@@ -146,7 +155,8 @@ class FileBubbleTest {
         compose.setContent {
             OtterTheme { FileBubble(msg(), file(FileState.READY, name = "IMG_2041.jpg", size = 4_300_000, original = true, thumb = jpeg())) }
         }
-        compose.onNodeWithText("без сжатия", useUnmergedTree = true).assertExists()
+        // decoded off the main thread
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("без сжатия", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("IMG_2041.jpg", useUnmergedTree = true).assertExists()
     }
 
@@ -212,6 +222,7 @@ class FileBubbleTest {
                     } else if (part == 1) {
                     FileBubble(msg(), file(FileState.FAILED, name = "Песня.mp3", size = 8 * mib))
                     FileBubble(msg(true), file(FileState.FAILED, true, "Смета.xlsx", 3 * mib))
+                    FileBubble(msg(true), file(FileState.FAILED, true, "Отпуск.mov", 300 * mib, quota = true))
                     FileBubble(msg(), file(FileState.GONE, name = "Видео.mp4", size = 96 * mib))
                     FileBubble(msg(), file(FileState.NOT_IN_BACKUP, name = "Архив.7z", size = 12 * mib))
                     FileBubble(msg(), file(FileState.INVALID, name = ""))
@@ -225,6 +236,9 @@ class FileBubbleTest {
         for (p in 0..2) for (m in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
             part = p; mode = m
             compose.waitForIdle()
+            if (p == 2) compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("без сжатия", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/file_bubble_states${p + 1}_${m.name.lowercase()}.png")
         }
     }
@@ -278,6 +292,30 @@ class FileBubbleTest {
         assertEquals(emptyList<String>(), opened)
         compose.onNodeWithText("Всё равно открыть").performClick()
         assertEquals(listOf("otter.apk"), opened)
+    }
+
+    private fun fileMsg(body: String, name: String, caption: String) = app.ottermsg.core.database.entity.MessageEntity(1, ByteArray(16),
+        7, ByteArray(16), false, 1000, 1000, body, app.ottermsg.core.database.model.MessageStatus.DELIVERED,
+        kind = app.ottermsg.core.database.model.MessageKind.FILE,
+        systemData = app.ottermsg.proto.v1.FileShare.newBuilder().setName(name).setSize(3000).setCaption(caption).build().toByteArray())
+
+    /** An older app stored the fallback line as the body: the bubble (and «Копировать») shows only the caption. */
+    @Test fun fileBubbleTextIsTheCaptionNotTheFallbackLine() {
+        val fallback = app.ottermsg.core.data.media.FileNames.fallbackText("a.pdf", 3000, "Договор")
+        val conv = app.ottermsg.core.database.entity.ConversationEntity(7, ByteArray(16), "Мама", 0)
+        fun text(m: app.ottermsg.core.database.entity.MessageEntity) = conversationUi(conv, listOf(m), null, emptyList(), ByteArray(16),
+            java.time.ZoneId.of("UTC")).items.filterIsInstance<ConversationItem.Bubble>().single().message.text
+        assertEquals("Договор", text(fileMsg(fallback, "a.pdf", "Договор")))
+        assertEquals("", text(fileMsg(app.ottermsg.core.data.media.FileNames.fallbackText("a.pdf", 3000, ""), "a.pdf", "")))
+        assertEquals("своя подпись", text(fileMsg("своя подпись", "a.pdf", "")))
+    }
+
+    /** «Информация»: a file without a caption is «📎 name», never the fallback line. */
+    @Test fun messageInfoNamesAFileWithoutCaption() {
+        val fallback = app.ottermsg.core.data.media.FileNames.fallbackText("a.pdf", 3000, "")
+        assertEquals("📎 a.pdf", messageInfoUi(fileMsg(fallback, "a.pdf", ""), emptyList(), null).text)
+        assertEquals("📎 a.pdf", messageInfoUi(fileMsg("", "a.pdf", ""), emptyList(), null).text)
+        assertEquals("Договор", messageInfoUi(fileMsg("Договор", "a.pdf", "Договор"), emptyList(), null).text)
     }
 
     @Test fun kindsHaveIcons() {

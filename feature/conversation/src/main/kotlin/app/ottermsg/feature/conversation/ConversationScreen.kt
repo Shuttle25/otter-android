@@ -462,10 +462,9 @@ fun ConversationScreen(
                             val failed = m.outgoing && m.status == DeliveryStatus.FAILED
                             val photoReady = m.photo?.state == PhotoState.Ready
                             val canCopy = !m.system && m.text.isNotEmpty()
-                            // D147: every FILE message is a file bubble, fed by its parts
-                            val file = if (m.file != null) androidx.compose.runtime.produceState<FileUi?>(null, m.localId) {
-                                files.observe(m.localId).collect { value = it }
-                            }.value else null
+                            // D147: every FILE message is a file bubble, fed by its parts (collected only while started)
+                            val file = if (m.file != null) androidx.compose.runtime.remember(m.localId) { files.observe(m.localId) }
+                                .collectAsStateWithLifecycle(null).value else null
                             val fileReady = file?.state == FileState.READY
                             // D55: a restored file or photo has nothing to re-send
                             val canRetry = failed && file?.state != FileState.NOT_IN_BACKUP && m.photo?.state != PhotoState.NotInBackup

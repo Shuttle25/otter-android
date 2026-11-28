@@ -43,6 +43,7 @@
     <string name="media_search_none">Ничего не найдено</string>
     <string name="media_no_space">Недостаточно места на телефоне</string>
     <string name="media_unreadable">Не удалось прочитать файл</string>
+    <string name="media_file_quota">Слишком много неполученных файлов — попробуйте позже</string>
     <string name="media_open_with">Открыть в…</string>
     <string name="media_no_app">Нет приложения, чтобы открыть этот файл</string>
     <string name="media_no_browser">Нет приложения, чтобы открыть ссылку</string>

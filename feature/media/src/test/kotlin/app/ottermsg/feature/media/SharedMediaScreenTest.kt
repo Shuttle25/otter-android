@@ -136,7 +136,11 @@ class SharedMediaScreenTest {
     private class Files(val files: Map<Long, FileUi>, val result: DownloadResult = DownloadResult.Ok) : FileStore {
         val downloads = mutableListOf<Long>()
         val cancels = mutableListOf<Long>()
-        override fun observeFile(localId: Long): Flow<FileUi?> = flowOf(files[localId])
+        /** Per-file flows: only a tile's thumbnail may ask; the lists use one flow per chat. */
+        val perFile = mutableListOf<Long>()
+        val perChat = mutableListOf<Long>()
+        override fun observeFile(localId: Long): Flow<FileUi?> { perFile += localId; return flowOf(files[localId]) }
+        override fun observeFiles(conversationId: Long): Flow<Map<Long, FileUi>> { perChat += conversationId; return flowOf(files) }
         override suspend fun downloadFile(localId: Long): DownloadResult { downloads += localId; return result }
         override suspend fun cancel(localId: Long) { cancels += localId }
         override suspend fun contentUri(localId: Long): Uri? = null
@@ -157,8 +161,8 @@ class SharedMediaScreenTest {
         digest = ByteArray(32), size = 1000, mime = "image/jpeg", width = 4, height = 3, thumb = null, file = null, state = state)
 
     private fun file(name: String, state: FileState, outgoing: Boolean = false, size: Long = 2_516_582, progress: Float = 0f,
-                     original: Boolean = false, thumb: ByteArray? = null) =
-        FileUi(name, size, FileNames.kind(name), FileNames.risky(name), state, progress, outgoing, original, thumb)
+                     original: Boolean = false, thumb: ByteArray? = null, quota: Boolean = false) =
+        FileUi(name, size, FileNames.kind(name), FileNames.risky(name), state, progress, outgoing, original, thumb, quota)
 
     private fun jpeg(color: Int = 0xFF4F8A8B.toInt()): ByteArray {
         val b = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
@@ -244,6 +248,20 @@ class SharedMediaScreenTest {
         ids("нет такого", emptyList())
         assertTrue(vm.files.value!!.isEmpty())
         ids("", listOf(1L, 2L, 3L))
+    }
+
+    /** D149: the lists read every file of the chat from one flow, not one per row. */
+    @Test fun fileDetailsComeFromOneFlowPerChat() = runTest(dispatcher) {
+        val media = Media(files = (1L..20L).map { FileItem(it, ms(11, 20), boris, false) },
+            photos = listOf(MediaItem(30, ms(11, 12), me, true, MediaItem.Kind.ORIGINAL)))
+        val files = Files((1L..20L).associateWith { file("f$it.pdf", FileState.REMOTE) } +
+            (30L to file("IMG_1.jpg", FileState.READY, outgoing = true, original = true)))
+        val vm = vm(media, files = files)
+        val rows = vm.files.first { it != null }!!.flatMap { it.items }
+        assertEquals((1L..20L).map { "f$it.pdf" }, rows.map { it.file?.name })
+        assertEquals("IMG_1.jpg", vm.photos.first { it != null }!!.single().items.single().name)
+        assertEquals(emptyList<Long>(), files.perFile)
+        assertTrue(files.perChat.toString(), files.perChat.all { it == 7L } && files.perChat.size <= 2)
     }
 
     @Test fun fileTapsDownloadCancelRetryAndSayNoSpace() = runTest(dispatcher) {
@@ -378,6 +396,8 @@ class SharedMediaScreenTest {
         Section("Октябрь 2026", listOf(
             FileRow(FileItem(4, ms(10, 2), vera, false), file("смета.xlsx", FileState.READY, size = 18_000), "Вера", "2 окт."),
             FileRow(FileItem(5, ms(10, 1), boris, false), file("видео.mp4", FileState.GONE, size = 90L shl 20), "Борис", "1 окт."),
+            FileRow(FileItem(6, ms(10, 1), me, true), file("Отпуск.mov", FileState.FAILED, outgoing = true, size = 300L shl 20,
+                quota = true), null, "1 окт."),
         )),
     )
 
@@ -479,6 +499,7 @@ class SharedMediaScreenTest {
         compose.onNodeWithText("Может установить приложение").assertExists()
         compose.onNodeWithText("35 %", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Недоступен", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Слишком много неполученных файлов — попробуйте позже").assertExists()
         compose.onNodeWithText("Отчёт за ноябрь.pdf").performClick()
         assertEquals(listOf(1L), downloads)
         compose.onNodeWithText("Фотографии с дачи и очень длинное название архива.zip").performClick()

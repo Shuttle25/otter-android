@@ -48,6 +48,8 @@ data class FileUi(val name: String, val size: Long, val kind: FileKind, val risk
 /** D147: download, cancel, open, save (a fake in UI tests). */
 interface FileStore {
     fun observeFile(localId: Long): kotlinx.coroutines.flow.Flow<FileUi?>
+    /** D149: every file message of chat [conversationId] by local id, from one parts query (the shared media lists). */
+    fun observeFiles(conversationId: Long): kotlinx.coroutines.flow.Flow<Map<Long, FileUi>> = kotlinx.coroutines.flow.flowOf(emptyMap())
     /** Every REMOTE/FAILED part → QUEUED, if the phone has room for them plus [FileLimits.FREE_SPACE_MARGIN]. */
     suspend fun downloadFile(localId: Long): DownloadResult
     /** Incoming: back to «Скачать» (partial ciphertext deleted); outgoing PENDING: deleted like «Удалить». */
@@ -84,6 +86,15 @@ object FileReaders {
         val s = m.systemData?.let { runCatching { FileShare.parseFrom(it) }.getOrNull() } ?: return null
         return s.toBuilder().setName(FileNames.sanitize(s.name)).build()
     }
+
+    /** The caption to show: the body, or the share's caption when the body is the fallback line an older app stored. */
+    fun caption(m: MessageEntity): String {
+        val s = m.systemData?.let { runCatching { FileShare.parseFrom(it) }.getOrNull() } ?: return m.body
+        return caption(m, s)
+    }
+
+    internal fun caption(m: MessageEntity, s: FileShare): String =
+        if (m.body == FileNames.fallbackText(s.name, s.size, s.caption)) s.caption else m.body
 
     /** Every part's ciphertext is complete on the phone: downloaded, or an own original (on disk from the start). */
     fun readable(outgoing: Boolean, parts: List<AttachmentEntity>): Boolean = parts.isNotEmpty() && parts.all {
