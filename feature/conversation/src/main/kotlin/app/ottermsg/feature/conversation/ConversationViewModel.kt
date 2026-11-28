@@ -180,6 +180,11 @@ class ConversationViewModel @Inject constructor(
 ) : ViewModel() {
     val conversationId: Long = checkNotNull(savedState.get<Long>(ARG_ID)) { "conversation id missing" }
     var zone: ZoneId = ZoneId.systemDefault()
+
+    private val _focus = MutableStateFlow(savedState.get<Long>(ARG_FOCUS) ?: -1L)
+    /** D149: the message the chat opens scrolled to, once (cleared after the scroll, also in the saved state). */
+    val focus: StateFlow<Long> = _focus
+    fun focusShown() { savedState[ARG_FOCUS] = -1L; _focus.value = -1L }
     var now: () -> Long = System::currentTimeMillis
 
     /** Live shares with the time they were read at; re-read every 30 s while any can still change (live lines, strip). */
@@ -512,6 +517,8 @@ class ConversationViewModel @Inject constructor(
         const val KEY_ORIGINAL = "photo_original"
         const val KEY_FILE = "pending_file"
         const val ARG_ID = "id"
+        /** D149: «Показать в чате» — the message to scroll to (−1: none). */
+        const val ARG_FOCUS = "focus"
         const val DRAFT_DEBOUNCE_MS = 500L
         const val LIVE_TICK_MS = 30_000L
     }

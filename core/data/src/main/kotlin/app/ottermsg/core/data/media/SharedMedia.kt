@@ -37,9 +37,10 @@ data class LinkItem(override val localId: Long, override val sentMs: Long, overr
                     override val outgoing: Boolean, val text: String, val url: String?, val username: String?,
                     val snippet: String) : SharedItem
 
-/** A pin or a live share (M11). */
+/** A pin or a live share (M11); [messageId] focuses the live map on it. */
 data class PlaceItem(override val localId: Long, override val sentMs: Long, override val senderId: ByteArray,
-                     override val outgoing: Boolean, val latE7: Int, val lonE7: Int, val live: Boolean) : SharedItem
+                     override val outgoing: Boolean, val latE7: Int, val lonE7: Int, val live: Boolean,
+                     val messageId: ByteArray = ByteArray(0)) : SharedItem
 
 data class SharedCounts(val photos: Int, val files: Int, val links: Int, val places: Int) {
     val total get() = photos + files + links + places
@@ -96,7 +97,7 @@ class SharedMedia @Inject constructor(private val db: OtterDatabase) : SharedMed
     override fun observePlaces(cid: Long): Flow<List<PlaceItem>> = db.messageDao().observePlaces(cid).map { rows ->
         rows.mapNotNull { m ->
             val loc = m.systemData?.let { runCatching { Location.parseFrom(it) }.getOrNull() } ?: return@mapNotNull null
-            PlaceItem(m.localId, m.sentMs, m.senderId, m.outgoing, loc.latE7, loc.lonE7, loc.livePeriodS != 0)
+            PlaceItem(m.localId, m.sentMs, m.senderId, m.outgoing, loc.latE7, loc.lonE7, loc.livePeriodS != 0, m.messageId)
         }
     }.flowOn(Dispatchers.Default)
 

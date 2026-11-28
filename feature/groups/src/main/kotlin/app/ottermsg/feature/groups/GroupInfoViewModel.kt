@@ -1,5 +1,6 @@
 package app.ottermsg.feature.groups
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -7,12 +8,17 @@ import app.ottermsg.core.data.group.GroupStore
 import app.ottermsg.core.database.entity.ContactEntity
 import app.ottermsg.core.database.entity.GroupEntity
 import app.ottermsg.core.database.entity.GroupMemberEntity
+import app.ottermsg.core.ui.components.MediaPreview
+import app.ottermsg.feature.media.MediaSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -45,9 +51,25 @@ fun groupInfoUi(g: GroupEntity?, members: List<GroupMemberEntity>, contacts: Lis
         iAmAdmin = g.iAmMember && mine?.admin == true, iAmMember = g.iAmMember && mine != null)
 }
 
+/** D149: the attachments card of the group's chat ([cid]); hidden while [count] is 0. */
+@Immutable
+data class GroupMediaCard(val cid: Long, val count: Int, val previews: List<MediaPreview>)
+
 @HiltViewModel
-class GroupInfoViewModel @Inject constructor(private val groups: GroupStore, savedState: SavedStateHandle) : ViewModel() {
+class GroupInfoViewModel @Inject constructor(
+    private val groups: GroupStore, savedState: SavedStateHandle,
+    /** Null in tests without media: no card. */
+    private val summary: MediaSummary? = null,
+) : ViewModel() {
     val groupId: ByteArray = checkNotNull(savedState.get<String>(ARG_GROUP)) { "group id missing" }.hexToBytes()
+
+    /** «Медиа, файлы и ссылки · N» with the 4 newest previews (mockup 7). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val media: StateFlow<GroupMediaCard?> = flow { emit(groups.conversationOf(groupId)) }.flatMapLatest { cid ->
+        val s = summary
+        if (cid == null || s == null) flowOf(null)
+        else combine(s.counts(cid), s.previews(cid)) { c, p -> GroupMediaCard(cid, c.total, p) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     /** Label for the local user in the member list; set by the screen from resources. */
     val meLabel = MutableStateFlow("")
     private val _error = MutableStateFlow(false)

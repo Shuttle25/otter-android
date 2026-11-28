@@ -1,5 +1,6 @@
 package app.ottermsg.feature.conversation
 
+import app.ottermsg.feature.media.fileKindIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

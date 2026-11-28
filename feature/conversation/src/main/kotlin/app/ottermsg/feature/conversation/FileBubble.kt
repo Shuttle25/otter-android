@@ -17,18 +17,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
-import androidx.compose.material.icons.outlined.Android
-import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FolderZip
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.TableChart
-import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +33,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -59,6 +49,7 @@ import app.ottermsg.core.data.media.FileUi
 import app.ottermsg.core.ui.theme.Dimens
 import app.ottermsg.core.ui.theme.OtterTheme
 import app.ottermsg.core.ui.theme.PHOTO_SCRIM_ALPHA
+import app.ottermsg.feature.media.fileKindIcon
 
 /** Round action / type tile of a file bubble (mockup 1). */
 private val FILE_TILE = 44.dp
@@ -81,18 +72,6 @@ fun FileBubble(
     actions: List<CustomAccessibilityAction> = emptyList(), menu: @Composable () -> Unit = {},
 ) = MessageBubble(m, firstInGroup, onLongPress = onLongPress, onTap = onTap, actions = actions, menu = menu,
     file = file, fileButtons = FileButtons(onDownload, onCancel, onRetry))
-
-fun fileKindIcon(k: FileKind): ImageVector = when (k) {
-    FileKind.PDF -> Icons.Outlined.PictureAsPdf
-    FileKind.DOCUMENT -> Icons.Outlined.Description
-    FileKind.TABLE -> Icons.Outlined.TableChart
-    FileKind.ARCHIVE -> Icons.Outlined.FolderZip
-    FileKind.AUDIO -> Icons.Outlined.AudioFile
-    FileKind.VIDEO -> Icons.Outlined.VideoFile
-    FileKind.APP -> Icons.Outlined.Android
-    FileKind.IMAGE -> Icons.Outlined.Image
-    FileKind.OTHER -> Icons.AutoMirrored.Outlined.InsertDriveFile
-}
 
 /** «2,4 МБ · PDF» (no type for names without a short extension). */
 @Composable

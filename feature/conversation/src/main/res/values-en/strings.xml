@@ -54,6 +54,7 @@
     <string name="conv_camera_settings">Settings</string>
     <string name="conv_camera_gallery">Choose from gallery</string>
     <string name="viewer_back">Back</string>
+    <string name="viewer_show_in_chat">Show in chat</string>
     <string name="conv_system_reset">%1$s restored their account</string>
     <string name="conv_system_key_changed">%1$s: security key changed</string>
     <string name="conv_photo_not_in_backup">Not in the backup</string>
@@ -113,9 +114,6 @@
     <string name="photo_strip_unsupported_title">Location can\'t be removed from this format</string>
     <string name="photo_strip_compress">Compress</string>
     <string name="photo_strip_send_as_is">Send as is</string>
-    <string name="risky_title">Open an app file?</string>
-    <string name="risky_text">This file can install an app or change your phone. Open it only if you trust the sender — %1$s. Otter updates come only through «Otter News».</string>
-    <string name="risky_open">Open anyway</string>
     <string name="risky_cancel">Cancel</string>
     <string name="conv_open_profile">Open profile</string>
 </resources>

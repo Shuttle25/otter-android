@@ -30,6 +30,8 @@ import app.ottermsg.feature.location.LocationViewModel
 import app.ottermsg.feature.media.ContactProfileRoute
 import app.ottermsg.feature.media.ContactProfileViewModel
 import app.ottermsg.feature.media.MediaRoutes
+import app.ottermsg.feature.media.MediaTab
+import app.ottermsg.feature.media.SharedMediaRoute
 import app.ottermsg.feature.conversation.PhotoViewerRoute
 import app.ottermsg.feature.conversation.PhotoViewerViewModel
 import app.ottermsg.feature.settings.AppLockRoute
@@ -51,7 +53,8 @@ object Routes {
     const val ONBOARDING = "onboarding"
     const val CHATS = "chats"
     const val NEW_CHAT = "newChat"
-    const val CONVERSATION = "conversation/{${ConversationViewModel.ARG_ID}}"
+    /** `focus` (D149, «Показать в чате»): the local id the chat opens scrolled to; −1 = none. */
+    const val CONVERSATION = "conversation/{${ConversationViewModel.ARG_ID}}?${ConversationViewModel.ARG_FOCUS}={${ConversationViewModel.ARG_FOCUS}}"
     const val INVITE = "invite"
     const val SETTINGS = "settings"
     const val PROFILE = "settings/profile"
@@ -64,12 +67,15 @@ object Routes {
     const val NETWORK = "settings/network"
     const val APPEARANCE = "settings/appearance"
     const val PHRASE = "settings/phrase"
-    const val PHOTO = "photo/{${PhotoViewerViewModel.ARG_LOCAL_ID}}"
+    /** `chat` (D149): set when opened from «Вложения», for «Показать в чате»; −1 = from the chat. */
+    const val PHOTO = "photo/{${PhotoViewerViewModel.ARG_LOCAL_ID}}?${PhotoViewerViewModel.ARG_CHAT}={${PhotoViewerViewModel.ARG_CHAT}}"
     fun photo(localId: Long) = "photo/$localId"
+    fun photo(localId: Long, chat: Long) = "photo/$localId?${PhotoViewerViewModel.ARG_CHAT}=$chat"
     const val NEW_GROUP = "newGroup"
     const val GROUP_INFO = "groupInfo/{${GroupInfoViewModel.ARG_GROUP}}"
     const val ADD_MEMBERS = "addMembers/{${GroupInfoViewModel.ARG_GROUP}}"
     fun conversation(id: Long) = "conversation/$id"
+    fun conversation(id: Long, focus: Long) = "conversation/$id?${ConversationViewModel.ARG_FOCUS}=$focus"
     fun groupInfo(groupIdHex: String) = "groupInfo/$groupIdHex"
     const val MESSAGE_INFO = "messageInfo/{${MessageInfoViewModel.ARG_LOCAL_ID}}"
     fun messageInfo(localId: Long) = "messageInfo/$localId"
@@ -123,12 +129,14 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
                 onCreated = { id -> nav.navigate(Routes.conversation(id)) { popUpTo(Routes.CHATS) } })
         }
         composable(Routes.GROUP_INFO, arguments = listOf(navArgument(GroupInfoViewModel.ARG_GROUP) { type = NavType.StringType })) {
-            GroupInfoRoute(onBack = { nav.popBackStack() }, onAddMembers = { nav.navigate(Routes.addMembers(it)) })
+            GroupInfoRoute(onBack = { nav.popBackStack() }, onAddMembers = { nav.navigate(Routes.addMembers(it)) },
+                onOpenMedia = { cid -> nav.navigate(MediaRoutes.media(cid, MediaTab.PHOTOS)) })
         }
         composable(Routes.ADD_MEMBERS, arguments = listOf(navArgument(GroupInfoViewModel.ARG_GROUP) { type = NavType.StringType })) {
             AddMembersRoute(onBack = { nav.popBackStack() })
         }
-        composable(Routes.CONVERSATION, arguments = listOf(navArgument(ConversationViewModel.ARG_ID) { type = NavType.LongType })) { entry ->
+        composable(Routes.CONVERSATION, arguments = listOf(navArgument(ConversationViewModel.ARG_ID) { type = NavType.LongType },
+            navArgument(ConversationViewModel.ARG_FOCUS) { type = NavType.LongType; defaultValue = -1L })) { entry ->
             val context = LocalContext.current
             val cid = entry.arguments?.getLong(ConversationViewModel.ARG_ID) ?: 0L
             ConversationRoute(onBack = { nav.popBackStack() }, onOpenGroupInfo = { nav.navigate(Routes.groupInfo(it)) },
@@ -145,9 +153,13 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
             ContactProfileRoute(onBack = { nav.popBackStack() }, onOpenMedia = { nav.navigate(MediaRoutes.media(cid, it)) },
                 onCallStarted = { context.startActivity(CallActivity.outgoing(context)) })
         }
-        // Task 13 puts the shared media screen here; registered now so the profile's rows never open an unknown route
         composable(Routes.MEDIA, arguments = listOf(navArgument(ContactProfileViewModel.ARG_CID) { type = NavType.LongType },
-            navArgument(MediaRoutes.ARG_TAB) { type = NavType.StringType; nullable = true; defaultValue = null })) {}
+            navArgument(MediaRoutes.ARG_TAB) { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
+            val cid = entry.arguments?.getLong(ContactProfileViewModel.ARG_CID) ?: 0L
+            SharedMediaRoute(onBack = { nav.popBackStack() }, onOpenPhoto = { nav.navigate(Routes.photo(it, cid)) },
+                onOpenPlace = { focus -> nav.navigate(Routes.locationMap(cid, focus)) },
+                onOpenConversation = { id -> nav.navigate(Routes.conversation(id)) { popUpTo(Routes.CHATS) } })
+        }
         composable(Routes.MESSAGE_INFO, arguments = listOf(navArgument(MessageInfoViewModel.ARG_LOCAL_ID) { type = NavType.LongType })) {
             MessageInfoRoute(onBack = { nav.popBackStack() })
         }
@@ -179,8 +191,10 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
             navArgument(LocationViewModel.ARG_FOCUS) { type = NavType.StringType; nullable = true; defaultValue = null })) {
             LiveMapRoute(onBack = { nav.popBackStack() })
         }
-        composable(Routes.PHOTO, arguments = listOf(navArgument(PhotoViewerViewModel.ARG_LOCAL_ID) { type = NavType.LongType })) {
-            PhotoViewerRoute(onBack = { nav.popBackStack() })
+        composable(Routes.PHOTO, arguments = listOf(navArgument(PhotoViewerViewModel.ARG_LOCAL_ID) { type = NavType.LongType },
+            navArgument(PhotoViewerViewModel.ARG_CHAT) { type = NavType.LongType; defaultValue = -1L })) {
+            PhotoViewerRoute(onBack = { nav.popBackStack() },
+                onShowInChat = { cid, localId -> nav.navigate(Routes.conversation(cid, localId)) { popUpTo(Routes.CHATS) } })
         }
     }
 }

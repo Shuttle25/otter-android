@@ -1,7 +1,5 @@
 package app.ottermsg.feature.media
 
-import android.graphics.BitmapFactory
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,7 +8,6 @@ import app.ottermsg.core.data.calls.CallStarter
 import app.ottermsg.core.data.calls.CallState
 import app.ottermsg.core.data.calls.Peer
 import app.ottermsg.core.data.media.FileStore
-import app.ottermsg.core.data.media.MediaItem
 import app.ottermsg.core.data.media.PhotoStore
 import app.ottermsg.core.data.media.SharedCounts
 import app.ottermsg.core.data.media.SharedMediaSource
@@ -18,8 +15,6 @@ import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.database.entity.ConversationType
 import app.ottermsg.core.ui.components.MediaPreview
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -27,11 +22,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -67,20 +57,9 @@ class ContactProfileViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContactProfileUi())
 
-    /** The 4 newest previews: compressed photos from [PhotoStore.thumb], originals and files from [FileStore.observeFile]. */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val previews: StateFlow<List<MediaPreview>> = media.observeRecent(cid, PREVIEWS).flatMapLatest { items ->
-        if (items.isEmpty()) return@flatMapLatest flowOf(emptyList())
-        combine(items.map { item ->
-            if (item is MediaItem && item.kind == MediaItem.Kind.PHOTO) {
-                flow { emit(MediaPreview(item.localId, photos.thumb(item.localId)?.asImageBitmap())) }
-            } else {
-                files.observeFile(item.localId).map { f ->
-                    MediaPreview(item.localId, f?.thumb?.let(::decode), file = item !is MediaItem)
-                }
-            }
-        }) { it.toList() }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** The 4 newest previews (decoded off the main thread). */
+    val previews: StateFlow<List<MediaPreview>> = MediaSummary(media, photos, files).previews(cid, PREVIEWS)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val muteLock = Mutex()
     private val _muteEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
@@ -131,11 +110,9 @@ class ContactProfileViewModel @Inject constructor(
 
     companion object {
         const val ARG_CID = "cid"
-        const val PREVIEWS = 4
+        const val PREVIEWS = MediaSummary.PREVIEWS
     }
 }
 
 private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
-
-private fun decode(b: ByteArray) = runCatching { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull()
 

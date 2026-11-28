@@ -87,6 +87,10 @@ import androidx.compose.ui.unit.dp
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.theme.Dimens
 import app.ottermsg.feature.location.SharingStrip
+import app.ottermsg.feature.media.FileTap
+import app.ottermsg.feature.media.RiskyFileDialog
+import app.ottermsg.feature.media.fileTap
+import app.ottermsg.feature.media.viewFile
 import kotlinx.coroutines.launch
 
 /** The «Обновить» state of news bubbles (D68): shown only for a versionCode above [installedCode]. */
@@ -133,6 +137,7 @@ fun ConversationRoute(
     vm: ConversationViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val focus by vm.focus.collectAsStateWithLifecycle()
     val text by vm.text.collectAsStateWithLifecycle()
     val sending by vm.sending.collectAsStateWithLifecycle()
     val pending by vm.pendingPhoto.collectAsStateWithLifecycle()
@@ -233,11 +238,7 @@ fun ConversationRoute(
         onOpen = { id, name ->
             scope.launch {
                 val uri = vm.openFile(id) ?: run { snackbar.showSnackbar(fileTexts.getValue(FileEvent.Unreadable)); return@launch }
-                // the type always comes from the sanitized name, never from the sender's mime (D147)
-                val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, FileNames.mimeFor(name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                val started = context.packageManager.queryIntentActivities(view, 0).isNotEmpty() &&
-                    runCatching { context.startActivity(Intent.createChooser(view, openWith)) }.isSuccess
-                if (!started) snackbar.showSnackbar(noApp)
+                if (!viewFile(context, uri, name, openWith)) snackbar.showSnackbar(noApp)
             }
         },
         onSave = { id ->
@@ -274,7 +275,7 @@ fun ConversationRoute(
             update = NewsUpdate(vm.installedCode, updateState, vm::startUpdate),
             onCall = startCall, onCallBack = { if (ui.canCall) startCall() }, onUsername = vm::openUsername,
             location = LocationActions(onPick = onPickLocation, onOpen = onOpenLocation, onStopSharing = { vm.stopSharing() }),
-            onToggleMute = vm::toggleMute, files = fileActions)
+            onToggleMute = vm::toggleMute, files = fileActions, focus = focus, onFocusShown = vm::focusShown)
     }
     person?.let { p ->
         ModalBottomSheet(onDismissRequest = vm::dismissPerson) {
@@ -341,6 +342,8 @@ fun ConversationScreen(
     /** D146: bell in the top bar. */
     onToggleMute: () -> Unit = {},
     files: FileActions = FileActions(),
+    /** D149: «Показать в чате» — the local id to scroll to once (−1: none); [onFocusShown] after the scroll. */
+    focus: Long = -1, onFocusShown: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -358,9 +361,15 @@ fun ConversationScreen(
 
     LaunchedEffect(ui.lastIncomingId) {
         if (ui.lastIncomingId != lastSeenIncoming) {
-            if (!atBottom) newWhileAway++ else listState.animateScrollToItem(0)
+            // a pending focus wins over the jump to the newest message
+            if (focus < 0) { if (!atBottom) newWhileAway++ else listState.animateScrollToItem(0) }
             lastSeenIncoming = ui.lastIncomingId
         }
+    }
+    LaunchedEffect(focus, reversed) {
+        if (focus < 0) return@LaunchedEffect
+        val i = reversed.indexOfFirst { it is ConversationItem.Bubble && it.message.localId == focus }
+        if (i >= 0) { listState.scrollToItem(i + 1); onFocusShown() } // + 1: the bottom spacer item
     }
     LaunchedEffect(atBottom) { if (atBottom) newWhileAway = 0 }
     LaunchedEffect(Unit) { sentEvents.collect { listState.scrollToItem(0) } }
@@ -473,12 +482,12 @@ fun ConversationScreen(
                                 onTap = {
                                     when {
                                         failed -> menuFor = m
-                                        file != null -> when (file.state) {
-                                            FileState.READY -> openFile()
-                                            FileState.REMOTE -> files.onDownload(m.localId)
-                                            FileState.MOVING -> files.onCancel(m.localId)
-                                            FileState.FAILED -> retryFile()
-                                            else -> {}
+                                        file != null -> when (fileTap(file.state)) {
+                                            FileTap.OPEN -> openFile()
+                                            FileTap.DOWNLOAD -> files.onDownload(m.localId)
+                                            FileTap.CANCEL -> files.onCancel(m.localId)
+                                            FileTap.RETRY -> retryFile()
+                                            FileTap.NONE -> {}
                                         }
                                         m.location?.known == true -> location.onOpen(m.location.id)
                                         photoReady -> photoActions.onOpen(m.localId)

@@ -56,6 +56,7 @@
     <string name="conv_camera_settings">Настройки</string>
     <string name="conv_camera_gallery">Выбрать из галереи</string>
     <string name="viewer_back">Назад</string>
+    <string name="viewer_show_in_chat">Показать в чате</string>
     <string name="conv_system_reset">%1$s восстановил(а) аккаунт</string>
     <string name="conv_system_key_changed">%1$s: ключ безопасности изменился</string>
     <string name="conv_photo_not_in_backup">Нет в резервной копии</string>
@@ -115,9 +116,6 @@
     <string name="photo_strip_unsupported_title">Местоположение из этого формата убрать нельзя</string>
     <string name="photo_strip_compress">Сжать</string>
     <string name="photo_strip_send_as_is">Отправить как есть</string>
-    <string name="risky_title">Открыть файл приложения?</string>
-    <string name="risky_text">Этот файл может установить приложение или изменить телефон. Открывайте, только если доверяете отправителю — %1$s. Обновления Otter приходят только через «Новости Выдры».</string>
-    <string name="risky_open">Всё равно открыть</string>
     <string name="risky_cancel">Отмена</string>
     <string name="conv_open_profile">Открыть профиль</string>
 </resources>

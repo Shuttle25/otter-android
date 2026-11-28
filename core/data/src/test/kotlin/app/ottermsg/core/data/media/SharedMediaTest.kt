@@ -64,6 +64,8 @@ class SharedMediaTest {
         assertEquals(listOf(true, false), places.map { it.live })
         assertEquals(557_539_000, places[1].latE7)
         assertEquals(376_208_000, places[1].lonE7)
+        // the live map is focused by the message id (Task 13)
+        assertEquals(ByteArray(16) { pin.toByte() }.toList(), places[1].messageId.toList())
     }
 
     @Test fun linksAreEveryUrlAndUsernameOccurrenceNewestFirst() = runBlocking<Unit> {

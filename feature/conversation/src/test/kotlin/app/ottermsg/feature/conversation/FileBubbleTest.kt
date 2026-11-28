@@ -27,6 +27,8 @@ import app.ottermsg.core.data.media.FileUi
 import app.ottermsg.core.ui.components.DeliveryStatus
 import app.ottermsg.core.ui.theme.OtterTheme
 import app.ottermsg.core.ui.theme.ThemeMode
+import app.ottermsg.feature.media.RiskyFileDialog
+import app.ottermsg.feature.media.fileKindIcon
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertEquals

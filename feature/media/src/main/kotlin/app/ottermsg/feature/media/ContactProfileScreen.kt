@@ -61,7 +61,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ottermsg.core.data.calls.CallNotice
 import app.ottermsg.core.ui.components.MediaPreview
-import app.ottermsg.core.ui.components.MediaSummaryCard
 import app.ottermsg.core.ui.components.OtterAvatar
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.theme.Dimens
@@ -139,7 +138,7 @@ fun ContactProfileScreen(
                 else ActionTile(Icons.Outlined.NotificationsOff, stringResource(R.string.profile_mute), onToggleMute, Modifier.weight(1f))
             }
             val c = ui.counts
-            if (c.total > 0) MediaSummaryCard(stringResource(R.string.profile_media_all), c.total, previews, onClick = { onOpenMedia(MediaTab.PHOTOS) })
+            if (c.total > 0) ChatMediaCard(c.total, previews, onClick = { onOpenMedia(MediaTab.PHOTOS) })
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.cardRadius), color = MaterialTheme.colorScheme.surface) {
                 if (c.total == 0) {
                     Text(stringResource(R.string.profile_no_media), style = MaterialTheme.typography.bodyLarge,
