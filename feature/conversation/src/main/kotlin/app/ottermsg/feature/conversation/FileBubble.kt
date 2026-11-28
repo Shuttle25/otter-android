@@ -33,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -117,7 +118,7 @@ private fun progressText(f: FileUi): String {
 private fun stateLine(f: FileUi): String? = when (f.state) {
     FileState.REMOTE, FileState.READY -> sizeAndType(f.name, f.size)
     FileState.MOVING -> progressText(f)
-    FileState.FAILED -> stringResource(R.string.file_failed)
+    FileState.FAILED -> stringResource(if (f.outgoing) R.string.file_send_failed else R.string.file_failed)
     FileState.GONE -> stringResource(R.string.file_gone)
     FileState.NOT_IN_BACKUP -> stringResource(R.string.file_not_in_backup)
     FileState.INVALID -> null
@@ -133,7 +134,8 @@ internal fun fileDescription(f: FileUi?): String {
         FileState.REMOTE -> stringResource(R.string.file_download)
         FileState.MOVING -> progressText(f)
         FileState.READY -> stringResource(R.string.file_open)
-        FileState.FAILED -> stringResource(R.string.file_failed) + ", " + stringResource(R.string.file_retry)
+        FileState.FAILED -> stringResource(if (f.outgoing) R.string.file_send_failed else R.string.file_failed) + ", " +
+            stringResource(R.string.file_retry)
         FileState.GONE -> stringResource(R.string.file_gone)
         FileState.NOT_IN_BACKUP -> stringResource(R.string.file_not_in_backup)
         FileState.INVALID -> ""
@@ -165,7 +167,7 @@ internal fun FileContent(f: FileUi?, maxW: Dp, onContainer: Color, metaColor: Co
                 if (f?.state == FileState.FAILED) {
                     Text(stringResource(R.string.file_retry), style = MaterialTheme.typography.labelLarge,
                         color = if (f.outgoing) onContainer else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable(role = Role.Button, onClick = buttons.onRetry).padding(vertical = Dimens.s4))
+                        modifier = Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = buttons.onRetry))
                 }
             }
         }
@@ -196,7 +198,7 @@ private fun FileTile(f: FileUi?, buttons: FileButtons) {
     val cs = MaterialTheme.colorScheme
     @Composable
     fun Round(label: String?, onClick: () -> Unit, content: @Composable () -> Unit) =
-        Box(Modifier.size(FILE_TILE).clip(CircleShape).background(cs.primary)
+        Box(Modifier.minimumInteractiveComponentSize().size(FILE_TILE).clip(CircleShape).background(cs.primary)
             .clickable(onClickLabel = label, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) { content() }
     when (f?.state) {
         FileState.REMOTE -> Round(null, buttons.onDownload) {

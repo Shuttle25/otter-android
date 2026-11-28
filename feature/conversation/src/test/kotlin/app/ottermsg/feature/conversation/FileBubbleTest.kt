@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import app.ottermsg.core.data.media.FileKind
 import app.ottermsg.core.data.media.FileState
 import app.ottermsg.core.data.media.FileUi
@@ -101,6 +102,26 @@ class FileBubbleTest {
         compose.setContent { OtterTheme { FileBubble(msg(), file(FileState.FAILED), onRetry = { retries++ }) } }
         compose.onNodeWithText("Повторить", useUnmergedTree = true).performClick()
         assertEquals(1, retries)
+    }
+
+    @Test fun outgoingFailedSaysSendFailed() {
+        compose.setContent { OtterTheme { FileBubble(msg(true), file(FileState.FAILED, outgoing = true)) } }
+        compose.onNodeWithText("Не удалось отправить", useUnmergedTree = true).assertExists()
+        assertTrue(description().contains("Не удалось отправить"))
+    }
+
+    /** The 44 dp rounds and the «Повторить» link still take 48 dp touches. */
+    @Test fun touchTargetsAreAtLeast48dp() {
+        var state by mutableStateOf(FileState.FAILED)
+        compose.setContent { OtterTheme { FileBubble(msg(), file(state)) } }
+        fun touch(m: SemanticsMatcher): androidx.compose.ui.geometry.Rect = compose.onNode(m, useUnmergedTree = true).fetchSemanticsNode().touchBoundsInRoot
+        val min = 48 * compose.density.density - 1
+        val retry = touch(androidx.compose.ui.test.hasText("Повторить") and androidx.compose.ui.test.hasClickAction())
+        assertTrue("$retry", retry.height >= min)
+        state = FileState.REMOTE
+        val round = touch(androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.hasAnyChild(
+            androidx.compose.ui.test.hasContentDescription("Скачать")))
+        assertTrue("$round", round.height >= min && round.width >= min)
     }
 
     @Test fun goneNotInBackupAndInvalidSaySo() {
@@ -186,18 +207,20 @@ class FileBubbleTest {
                     FileBubble(msg(), file(FileState.MOVING, name = "Фото с дачи.zip", size = 240 * mib, progress = .35f))
                     FileBubble(msg(true), file(FileState.READY, true, "Договор.docx", 1_200_000))
                     FileBubble(msg(), file(FileState.READY, name = "otter-0.15.0.apk", size = 31 * mib))
-                    } else {
+                    } else if (part == 1) {
                     FileBubble(msg(), file(FileState.FAILED, name = "Песня.mp3", size = 8 * mib))
+                    FileBubble(msg(true), file(FileState.FAILED, true, "Смета.xlsx", 3 * mib))
                     FileBubble(msg(), file(FileState.GONE, name = "Видео.mp4", size = 96 * mib))
                     FileBubble(msg(), file(FileState.NOT_IN_BACKUP, name = "Архив.7z", size = 12 * mib))
                     FileBubble(msg(), file(FileState.INVALID, name = ""))
+                    } else {
                     FileBubble(msg(true, "Без сжатия"), file(FileState.READY, true, "IMG_2041.jpg", 4_300_000, original = true, thumb = thumb))
                     FileBubble(msg(), null)
                     }
                 }
             }
         }
-        for (p in 0..1) for (m in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+        for (p in 0..2) for (m in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
             part = p; mode = m
             compose.waitForIdle()
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/file_bubble_states${p + 1}_${m.name.lowercase()}.png")

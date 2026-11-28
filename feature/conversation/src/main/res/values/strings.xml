@@ -109,6 +109,7 @@
     <string name="file_download">Скачать</string>
     <string name="file_open">Открыть</string>
     <string name="file_failed">Не удалось загрузить</string>
+    <string name="file_send_failed">Не удалось отправить</string>
     <string name="photo_original">Без сжатия</string>
     <string name="photo_original_hint">Оригинал как файл. Геометка и данные камеры будут удалены</string>
     <string name="photo_strip_unsupported_title">Местоположение из этого формата убрать нельзя</string>

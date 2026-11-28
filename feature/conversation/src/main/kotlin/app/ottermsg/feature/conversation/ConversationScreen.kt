@@ -110,9 +110,6 @@ class FileActions(
     val onShare: (Long, String) -> Unit = { _, _ -> },
 )
 
-/** A risky file waiting for «Всё равно открыть» (D147). */
-private data class RiskyOpen(val localId: Long, val name: String, val sender: String)
-
 /** Location callbacks of the conversation screen (M11). */
 class LocationActions(
     val onPick: () -> Unit = {}, val onOpen: (String) -> Unit = {}, val onStopSharing: () -> Unit = {},
@@ -212,10 +209,11 @@ fun ConversationRoute(
     val scope = rememberCoroutineScope()
     val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { vm.onFilePicked(it) }
     var saveFileAfterPermission by remember { mutableStateOf<Long?>(null) }
+    val saveFailedText = stringResource(R.string.conv_photo_save_failed)
     val fileStoragePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val id = saveFileAfterPermission
         saveFileAfterPermission = null
-        if (granted && id != null) vm.saveFile(id)
+        if (id != null) { if (granted) vm.saveFile(id) else scope.launch { snackbar.showSnackbar(saveFailedText) } }
     }
     val fileTexts = mapOf(
         FileEvent.TooLarge to stringResource(R.string.file_too_large), FileEvent.NoSpace to stringResource(R.string.file_no_space),
@@ -349,7 +347,10 @@ fun ConversationScreen(
     var lastSeenIncoming by remember { mutableStateOf(ui.lastIncomingId) }
     var menuFor by remember { mutableStateOf<MessageUi?>(null) }
     var confirmDelete by remember { mutableStateOf<MessageUi?>(null) }
-    var riskyOpen by remember { mutableStateOf<RiskyOpen?>(null) }
+    // survives rotation: the id, name and sender as primitives
+    var riskyId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    var riskyName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var riskySender by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(ui.lastIncomingId) {
         if (ui.lastIncomingId != lastSeenIncoming) {
@@ -453,7 +454,7 @@ fun ConversationScreen(
                             val fileReady = file?.state == FileState.READY
                             val openFile = {
                                 if (file != null) {
-                                    if (file.risky && !m.outgoing) riskyOpen = RiskyOpen(m.localId, file.name, m.authorName)
+                                    if (file.risky && !m.outgoing) { riskyName = file.name; riskySender = m.authorName; riskyId = m.localId }
                                     else files.onOpen(m.localId, file.name)
                                 }
                             }
@@ -530,8 +531,8 @@ fun ConversationScreen(
         }
     }
 
-    riskyOpen?.let { r ->
-        RiskyFileDialog(r.sender, onOpen = { riskyOpen = null; files.onOpen(r.localId, r.name) }, onCancel = { riskyOpen = null })
+    riskyId?.let { id ->
+        RiskyFileDialog(riskySender, onOpen = { riskyId = null; files.onOpen(id, riskyName) }, onCancel = { riskyId = null })
     }
     confirmDelete?.let { m ->
         AlertDialog(
