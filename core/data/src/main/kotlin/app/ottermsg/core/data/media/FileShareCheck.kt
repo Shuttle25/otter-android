@@ -22,12 +22,22 @@ class FileShareCheck(val slice: Long = FileLimits.SLICE, private val maxFile: Lo
                 return Result.Invalid("part $i size")
             }
         }
-        val name = FileNames.sanitize(f.name)
+        return Result.Valid(sanitized(f.toBuilder()))
+    }
+
+    /** D55: the same rules for a share without parts (a restored backup); any parts it carries are dropped. */
+    fun checkStored(f: FileShare): Result {
+        if (f.size !in 1..maxFile) return Result.Invalid("size ${f.size}")
+        return Result.Valid(sanitized(f.toBuilder().clearParts()))
+    }
+
+    private fun sanitized(b: FileShare.Builder): FileShare {
+        val name = FileNames.sanitize(b.name)
         // the sender's mime is never trusted; absurd dimensions (uint32 read as Int) become 0
-        val b = f.toBuilder().setName(name).setMime(FileNames.mimeFor(name)).setCaption(f.caption.take(4096))
-            .setWidth(f.width.takeIf { it in 0..MAX_SIDE } ?: 0).setHeight(f.height.takeIf { it in 0..MAX_SIDE } ?: 0)
-        if (f.thumbnail.size() > 4096) b.clearThumbnail()
-        return Result.Valid(b.build())
+        b.setName(name).setMime(FileNames.mimeFor(name)).setCaption(b.caption.take(4096))
+            .setWidth(b.width.takeIf { it in 0..MAX_SIDE } ?: 0).setHeight(b.height.takeIf { it in 0..MAX_SIDE } ?: 0)
+        if (b.thumbnail.size() > 4096) b.clearThumbnail()
+        return b.build()
     }
 
     companion object { const val MAX_SIDE = 20_000 }

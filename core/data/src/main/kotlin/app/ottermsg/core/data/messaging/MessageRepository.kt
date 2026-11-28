@@ -439,7 +439,8 @@ class MessageRepository @Inject constructor(
                 val share = try { FileShare.parseFrom(m.systemData ?: return@withTransaction false) }
                     catch (_: InvalidProtocolBufferException) { return@withTransaction false }
                 val parts = db.attachmentDao().parts(localId)
-                if (parts.isEmpty()) return@withTransaction false
+                // a restored file (D55) has no parts to send
+                if (parts.isEmpty() || parts.any { it.state == AttachmentState.NOT_IN_BACKUP }) return@withTransaction false
                 // D147: every failed part is re-signed with its own id (the blob key is its ciphertext's aad)
                 val fresh = parts.map { a ->
                     if (a.state != AttachmentState.UPLOAD_FAILED) return@map a

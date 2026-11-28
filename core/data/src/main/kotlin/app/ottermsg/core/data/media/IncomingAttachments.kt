@@ -32,7 +32,16 @@ object IncomingAttachments {
      */
     fun fileOrNull(d: DataMessage, check: FileShareCheck = FileShareCheck()): FileShareCheck.Result? {
         if (!d.hasFile()) return null
-        val r = check.check(d.file)
+        return thumbChecked(check.check(d.file))
+    }
+
+    /** D55: the share of a restored FILE message under the same rules (without parts); bytes that don't parse are Invalid. */
+    fun restored(data: ByteArray?, check: FileShareCheck = FileShareCheck()): FileShareCheck.Result {
+        val f = data?.let { runCatching { FileShare.parseFrom(it) }.getOrNull() } ?: return FileShareCheck.Result.Invalid("unparsable")
+        return thumbChecked(check.checkStored(f))
+    }
+
+    private fun thumbChecked(r: FileShareCheck.Result): FileShareCheck.Result {
         if (r !is FileShareCheck.Result.Valid || r.share.thumbnail.isEmpty) return r
         return if (thumbOk(r.share.thumbnail.toByteArray())) r else FileShareCheck.Result.Valid(r.share.toBuilder().clearThumbnail().build())
     }
