@@ -11,7 +11,6 @@ import java.io.InputStream
 import java.security.SecureRandom
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -48,10 +47,12 @@ class FileSealerTest {
 
     @Test fun sealsAndReadsBackAllSizes() {
         for (n in listOf(1, 1023, 1024, 1025, 3000, 4096)) {
+            tmp.root.listFiles()!!.forEach { it.delete() }
             val src = data(n)
             val ok = seal(ByteArrayInputStream(src)) as Result.Ok
             assertEquals(n.toLong(), ok.size)
             assertEquals((n + 1023) / 1024, ok.parts.size)
+            assertEquals(ok.parts.size, tmp.root.listFiles()!!.size)
             ok.parts.forEachIndexed { i, p ->
                 val plain = minOf(slice, n - i * slice)
                 assertEquals(plain, p.plain)
@@ -132,7 +133,7 @@ class FileSealerTest {
         val bytes = f.readBytes(); bytes[bytes.size / 2] = (bytes[bytes.size / 2].toInt() xor 1).toByte(); f.writeBytes(bytes)
         reader(ok, 3000).use { r ->
             assertArrayEquals(src.copyOfRange(0, 100), readAll(r, 0, 100))
-            assertFalse(runCatching { readAll(r, 1024, 2048) }.exceptionOrNull() !is IOException)
+            assertTrue(runCatching { readAll(r, 1024, 2048) }.exceptionOrNull() is IOException)
         }
     }
 
@@ -141,6 +142,45 @@ class FileSealerTest {
         val p = ok.parts[0]
         MultiPartReader(listOf(MultiPartReader.Src(p.file, BlobCipher.newKey(), p.blobKey)), 500, slice).use { r ->
             assertTrue(runCatching { r.read(0, ByteArray(10)) }.exceptionOrNull() is IOException)
+        }
+    }
+
+    @Test fun sequentialReadOfFivePartsAndBackwards() {
+        val src = data(5 * 1024 - 7)
+        val ok = seal(ByteArrayInputStream(src), FileSealer(slice = slice, maxFile = 8192)) as Result.Ok
+        assertEquals(5, ok.parts.size)
+        reader(ok, src.size).use { r ->
+            assertArrayEquals(src, readAll(r, 0, src.size))
+            assertArrayEquals(src.copyOfRange(10, 2500), readAll(r, 10, 2500))
+        }
+    }
+
+    @Test fun truncatedPartFailsWithIOException() {
+        val ok = seal(ByteArrayInputStream(data(500))) as Result.Ok
+        val f = ok.parts[0].file
+        f.writeBytes(f.readBytes().copyOf(10))
+        reader(ok, 500).use { r ->
+            assertTrue(runCatching { r.read(0, ByteArray(10)) }.exceptionOrNull() is IOException)
+        }
+    }
+
+    @Test fun readAfterCloseFails() {
+        val ok = seal(ByteArrayInputStream(data(500))) as Result.Ok
+        val r = reader(ok, 500)
+        assertEquals(10, r.read(0, ByteArray(10)))
+        r.close()
+        val e = runCatching { r.read(0, ByteArray(10)) }.exceptionOrNull()
+        assertTrue(e is IOException)
+    }
+
+    @Test fun constructorAndOffsetChecks() {
+        val ok = seal(ByteArrayInputStream(data(2000))) as Result.Ok
+        val src = ok.parts.map { MultiPartReader.Src(it.file, it.key, it.blobKey) }
+        assertTrue(runCatching { MultiPartReader(src, 3000, slice) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { MultiPartReader(src, 2000, 0) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { MultiPartReader(src, -1, slice) }.exceptionOrNull() is IllegalArgumentException)
+        MultiPartReader(src, 2000, slice).use { r ->
+            assertTrue(runCatching { r.read(-1, ByteArray(4)) }.exceptionOrNull() is IOException)
         }
     }
 }

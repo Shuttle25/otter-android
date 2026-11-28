@@ -39,8 +39,15 @@ object BlobCipher {
         aead(key).newDecryptingStream(file.inputStream().buffered(), aad)
 
     /** Random-access plaintext of a blob file (D147 open-in-app); tampering fails the read with an IOException. */
-    fun seekable(file: File, key: ByteArray, aad: ByteArray): java.nio.channels.SeekableByteChannel =
-        aead(key).newSeekableDecryptingChannel(java.io.RandomAccessFile(file, "r").channel, aad)
+    fun seekable(file: File, key: ByteArray, aad: ByteArray): java.nio.channels.SeekableByteChannel {
+        val ch = java.io.RandomAccessFile(file, "r").channel
+        try {
+            return aead(key).newSeekableDecryptingChannel(ch, aad)
+        } catch (e: Exception) {
+            runCatching { ch.close() }
+            throw if (e is java.io.IOException) e else java.io.IOException("cannot open blob", e)
+        }
+    }
 
     /** SHA-256 of every [chunk]-sized piece of [file] (the hashes in BLOB_META). */
     fun chunkHashes(file: File, chunk: Int = CHUNK): List<ByteArray> = file.inputStream().buffered().use { s ->
