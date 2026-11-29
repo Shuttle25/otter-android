@@ -11,6 +11,8 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
     testOptions { unitTests.isIncludeAndroidResources = true }
     sourceSets["test"].assets.srcDir("$projectDir/schemas") // MigrationTestHelper reads exported schemas
+    // DSK1: src/main/kotlin is shared with core:database-jvm (desktop); Android-only code lives in src/android/kotlin
+    sourceSets["main"].kotlin.srcDir("src/android/kotlin")
 }
 kotlin { jvmToolchain(21) }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
