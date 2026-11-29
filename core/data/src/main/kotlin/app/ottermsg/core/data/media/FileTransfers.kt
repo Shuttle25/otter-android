@@ -21,7 +21,8 @@ import javax.inject.Singleton
 
 /**
  * D147/D149: file download, cancel and state for the screens, shared by the phone and desktop (DSK1: moved verbatim
- * from MediaRepository, which delegates to it).
+ * from MediaRepository, which delegates to it). The phone builds its one instance inside MediaRepository (so its
+ * constructor and tests stay unchanged); the @Inject constructor is for the desktop's Dagger graph. It keeps no state.
  */
 @Singleton
 class FileTransfers @Inject constructor(

@@ -6,6 +6,7 @@ import app.ottermsg.core.data.sync.ForegroundSync
 import app.ottermsg.core.data.sync.ForegroundSyncObserver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,7 +17,8 @@ import org.robolectric.RobolectricTestRunner
 class ForegroundSyncObserverTest {
     @Test fun startAndStopAreForwarded() {
         var starts = 0
-        val sync = ForegroundSync({ starts++ }, {}, CoroutineScope(Dispatchers.Unconfined))
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val sync = ForegroundSync({ starts++ }, {}, scope)
         val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
         owner.lifecycle.addObserver(ForegroundSyncObserver(sync))
         owner.handleLifecycleEvent(Lifecycle.Event.ON_START)
@@ -24,5 +26,6 @@ class ForegroundSyncObserverTest {
         assertEquals(true, sync.isVisibleForTest())
         owner.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         assertEquals(false, sync.isVisibleForTest())
+        scope.cancel() // the pending 10 s stop
     }
 }
