@@ -1,5 +1,6 @@
 package app.ottermsg.core.data.media
 
+import app.ottermsg.core.data.platform.AndroidAppDirs
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -71,7 +72,7 @@ class PhotoHelpersTest {
 
     @Test fun loaderDecodesBoundedAndCacheClearKeepsMedia() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, OtterDatabase::class.java).allowMainThreadQueries().build()
-        val files = MediaFiles(context)
+        val files = MediaFiles(AndroidAppDirs(context))
         val jpeg = PhotoPrep().prepare(jpegFile(2000, 1000)).jpeg
         val name = files.newName()
         val key = BlobCipher.newKey(); val blobKey = ByteArray(32) { 3 }
@@ -102,7 +103,7 @@ class PhotoHelpersTest {
 
     @Test fun hugeHeaderIsCorruptNotDecoded() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, OtterDatabase::class.java).allowMainThreadQueries().build()
-        val files = MediaFiles(context)
+        val files = MediaFiles(AndroidAppDirs(context))
         val name = files.newName()
         val key = BlobCipher.newKey(); val blobKey = ByteArray(32) { 4 }
         val sealed = BlobCipher.encrypt(ByteArrayInputStream(pngHeader(20_000, 20_000)), files.file(name), key, blobKey)

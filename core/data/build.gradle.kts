@@ -10,6 +10,8 @@ android {
     defaultConfig { minSdk = 26 }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
     testOptions { unitTests.isIncludeAndroidResources = true }
+    // DSK1: src/main/kotlin is shared with core:data-jvm (desktop); Android-only code lives in src/android/kotlin
+    sourceSets["main"].kotlin.srcDir("src/android/kotlin")
 }
 kotlin { jvmToolchain(21) }
 dependencies {
@@ -22,4 +24,5 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     testImplementation(libs.junit); testImplementation(libs.robolectric); testImplementation(libs.androidx.test.core)
     testImplementation(libs.coroutines.test)
+    testImplementation(libs.androidx.lifecycle.runtime.testing)
 }

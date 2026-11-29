@@ -1,5 +1,6 @@
 package app.ottermsg.core.data
 
+import app.ottermsg.core.data.platform.AndroidAppDirs
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.ottermsg.core.data.account.AccountRepository
@@ -55,7 +56,7 @@ class LiveClient {
     val profile = ProfileRepository(accounts, db, settings, clock)
     val outbox = Outbox(db, accounts, signal, clock, GroupSender(db, signal, clock), directory)
     private val clientId = java.util.UUID.randomUUID().toString()
-    val files = object : MediaFiles(ApplicationProvider.getApplicationContext()) {
+    val files = object : MediaFiles(AndroidAppDirs(ApplicationProvider.getApplicationContext())) {
         override val mediaDir get() = java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media-$clientId").also { it.mkdirs() }
     }
     val photoLoader = PhotoLoader(db, files)
@@ -67,7 +68,7 @@ class LiveClient {
     val groupReceiver = GroupReceiver(db, accounts, signal, applier, outbox, clock, incomingPhotos, resets)
     val receiver = MailboxReceiver(db, accounts, signal, directory, outbox, clock, groupReceiver, incomingPhotos, resets)
     val guard = app.ottermsg.core.data.backup.InstallGuard(db, accounts, settings, signal, resets, clock, directory)
-    val backups = app.ottermsg.core.data.backup.BackupManager(ApplicationProvider.getApplicationContext(), db, accounts, settings,
+    val backups = app.ottermsg.core.data.backup.BackupManager(AndroidAppDirs(ApplicationProvider.getApplicationContext()), db, accounts, settings,
         SeedVault(XorWrapper), { engine as app.ottermsg.core.data.invite.OnlineApi }, clock)
     val messages = MessageRepository(db, accounts, outbox, clock, files, PhotoPrep(), media)
     val location = app.ottermsg.core.data.location.LocationSender(db, outbox, messages, accounts, clock,

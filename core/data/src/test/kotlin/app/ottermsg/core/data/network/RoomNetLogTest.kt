@@ -26,7 +26,7 @@ class RoomNetLogTest {
     @After fun tearDown() = db.close()
 
     @Test fun mergesAndCaps() = runBlocking {
-        val log = RoomNetLog(db.netLogDao(), object : CurrentNetwork(ctx) { override fun current() = "mobile" to "MTS" }, clock)
+        val log = RoomNetLog(db.netLogDao(), object : CurrentNetwork { override fun current() = "mobile" to "MTS" }, clock)
         repeat(3) { log.add(NetLogEntry("ru-1", "wss://1.2.3.4:27443", FailureClass.OK)) }
         log.add(NetLogEntry("ru-1", "wss://1.2.3.4:27443", FailureClass.TIMEOUT, "t"))
         val rows = db.netLogDao().all()
@@ -40,7 +40,7 @@ class RoomNetLogTest {
     }
 
     @Test fun currentNetworkWithoutConnectivityIsNone() {
-        val (network, operator) = CurrentNetwork(ctx).current()
+        val (network, operator) = AndroidCurrentNetwork(ctx).current()
         assertTrue(network in setOf("wifi", "mobile", "other", "none"))
         if (network != "mobile") assertEquals("", operator)
     }

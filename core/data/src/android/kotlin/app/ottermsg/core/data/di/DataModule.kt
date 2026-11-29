@@ -60,6 +60,9 @@ object DataModule {
     @Provides fun personFinder(f: app.ottermsg.core.data.directory.RealPersonFinder): app.ottermsg.core.data.directory.PersonFinder = f
     @Provides fun groupStore(r: GroupRepository): GroupStore = r
     @Provides fun networkInfo(n: AndroidNetworkInfo): NetworkInfo = n
+    @Provides fun appDirs(d: app.ottermsg.core.data.platform.AndroidAppDirs): app.ottermsg.core.data.platform.AppDirs = d
+    @Provides fun currentNetwork(n: app.ottermsg.core.data.network.AndroidCurrentNetwork): app.ottermsg.core.data.network.CurrentNetwork = n
+    @Provides fun networkMonitor(n: app.ottermsg.core.data.sync.AndroidNetworkMonitor): app.ottermsg.core.data.sync.NetworkMonitor = n
     @Provides fun photoStore(r: MediaRepository): PhotoStore = r
     @Provides fun fileStore(r: MediaRepository): app.ottermsg.core.data.media.FileStore = r
     @Provides fun fileSender(r: MessageRepository): app.ottermsg.core.data.media.FileSender = r

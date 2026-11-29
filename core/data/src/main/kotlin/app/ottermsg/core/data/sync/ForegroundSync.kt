@@ -1,7 +1,5 @@
 package app.ottermsg.core.data.sync
 
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
 import app.ottermsg.core.data.di.ApplicationScope
 import app.ottermsg.core.data.media.MediaTransfers
 import app.ottermsg.core.data.push.AppVisibility
@@ -23,7 +21,7 @@ class ForegroundSync internal constructor(
     private val start: () -> Unit, private val stop: () -> Unit, private val scope: CoroutineScope,
     private val retryIfWaiting: () -> Unit = {},
     private val visibility: AppVisibility = AppVisibility(),
-) : DefaultLifecycleObserver {
+) {
     @Inject constructor(engine: SyncEngine, network: NetworkMonitor, media: MediaTransfers, @ApplicationScope scope: CoroutineScope,
                         visibility: AppVisibility) : this(
         { engine.acquire(SyncEngine.FOREGROUND); network.start(engine::onNetworkChanged); media.kick() /* Wi-Fi may have changed: auto-download */ },
@@ -34,9 +32,6 @@ class ForegroundSync internal constructor(
     )
 
     private var pendingStop: Job? = null
-
-    override fun onStart(owner: LifecycleOwner) = foreground()
-    override fun onStop(owner: LifecycleOwner) = background()
 
     fun foreground() {
         visibility.visible = true
@@ -50,6 +45,8 @@ class ForegroundSync internal constructor(
         pendingStop?.cancel()
         pendingStop = scope.launch { delay(STOP_DELAY_MS); stop() }
     }
+
+    internal fun isVisibleForTest(): Boolean = visibility.visible
 
     companion object { const val STOP_DELAY_MS = 10_000L }
 }
