@@ -15,6 +15,8 @@ class InMemorySignalKeyValue : SignalKeyValue {
     @Synchronized override fun put(table: SignalKeyValue.Table, key: String, value: ByteArray) { data[table to key] = value.copyOf() }
     @Synchronized override fun delete(table: SignalKeyValue.Table, key: String) { data.remove(table to key) }
     @Synchronized override fun keys(table: SignalKeyValue.Table) = data.keys.filter { it.first == table }.map { it.second }
+    /** Snapshot of every row as (table, key, value). */
+    @Synchronized fun entries(): List<Triple<SignalKeyValue.Table, String, ByteArray>> = data.map { (k, v) -> Triple(k.first, k.second, v.copyOf()) }
     /** Copies everything into [target] (used after a successful registration). */
     @Synchronized fun copyInto(target: SignalKeyValue) = data.forEach { (k, v) -> target.put(k.first, k.second, v) }
 }

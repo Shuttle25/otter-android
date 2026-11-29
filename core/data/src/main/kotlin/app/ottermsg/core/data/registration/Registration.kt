@@ -16,11 +16,11 @@ import app.ottermsg.core.data.account.SeedVault
 import app.ottermsg.core.data.bs
 import app.ottermsg.core.data.di.AllowPlaintext
 import app.ottermsg.core.data.settings.Settings
-import app.ottermsg.core.data.signal.RoomSignalKeyValue
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.entity.AccountEntity
 import app.ottermsg.core.database.entity.ContactEntity
 import app.ottermsg.core.database.entity.ManifestEntity
+import app.ottermsg.core.database.entity.SignalKvEntity
 import app.ottermsg.core.network.Endpoints
 import app.ottermsg.core.network.NodeApi
 import app.ottermsg.core.network.RpcException
@@ -142,7 +142,8 @@ class Registration @Inject constructor(
             settings.setOwnInvite(inviteRecord, proof)
             db.manifestDao().insert(ManifestEntity(manifest.version, bundle.manifest.toByteArray(), receivedMs = now))
             if (stored.first.version > manifest.version) db.manifestDao().insert(ManifestEntity(stored.first.version, stored.second, receivedMs = now))
-            mem.copyInto(RoomSignalKeyValue(db.signalKvDao()))
+            // one suspend insert: a blocking DAO call would not join this tx on desktop
+            db.signalKvDao().putAll(mem.entries().map { (t, k, v) -> SignalKvEntity(t.id, k, v) })
             // C23: the link's inviter fields are not signed. Keep them only as a placeholder (name in the chat list):
             // entryVersion 0 = "only from a link", never verified; the directory entry replaces it.
             val inviterPub = bundle.inviterAccountPub.toByteArray()

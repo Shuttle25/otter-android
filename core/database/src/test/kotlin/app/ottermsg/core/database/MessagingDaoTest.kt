@@ -133,6 +133,14 @@ class MessagingDaoTest {
         assertNull(o.nextAttemptAt())
     }
 
+    @Test fun signalKvPutAllReplaces() = runTest {
+        val kv = db.signalKvDao()
+        kv.putAll(listOf(SignalKvEntity(5, "a.1", byteArrayOf(1)), SignalKvEntity(1, "a", byteArrayOf(3)), SignalKvEntity(5, "a.1", byteArrayOf(2))))
+        assertEquals(2, kv.get(5, "a.1")!![0].toInt())
+        assertEquals(3, kv.get(1, "a")!![0].toInt())
+        assertEquals(listOf("a.1"), kv.keys(5))
+    }
+
     @Test fun signalKvAndSettings() = runTest {
         val kv = db.signalKvDao()
         kv.put(SignalKvEntity(5, "a.1", byteArrayOf(1)))
