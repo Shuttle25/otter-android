@@ -16,6 +16,7 @@ import android.provider.OpenableColumns
 import android.system.ErrnoException
 import android.system.OsConstants
 import app.ottermsg.core.data.media.FileNames
+import app.ottermsg.core.data.media.mimeFor
 import app.ottermsg.core.data.media.FileReaders
 import app.ottermsg.core.data.media.MediaFiles
 import app.ottermsg.core.data.media.MultiPartReader

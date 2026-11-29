@@ -1,5 +1,6 @@
 package app.ottermsg.core.data
 
+import app.ottermsg.core.data.platform.AndroidAppDirs
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.ottermsg.core.data.account.AccountRepository
@@ -19,7 +20,6 @@ import app.ottermsg.core.data.media.MediaFiles
 import app.ottermsg.core.data.media.MediaTransfers
 import app.ottermsg.core.data.media.NetworkInfo
 import app.ottermsg.core.data.media.PhotoLoader
-import app.ottermsg.core.data.media.PhotoPrep
 import app.ottermsg.core.data.profile.ProfileRepository
 import app.ottermsg.core.data.registration.Registration
 import app.ottermsg.core.data.registration.TransportConnector
@@ -55,21 +55,22 @@ class LiveClient {
     val profile = ProfileRepository(accounts, db, settings, clock)
     val outbox = Outbox(db, accounts, signal, clock, GroupSender(db, signal, clock), directory)
     private val clientId = java.util.UUID.randomUUID().toString()
-    val files = object : MediaFiles(ApplicationProvider.getApplicationContext()) {
+    val files = object : MediaFiles(AndroidAppDirs(ApplicationProvider.getApplicationContext())) {
         override val mediaDir get() = java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media-$clientId").also { it.mkdirs() }
     }
     val photoLoader = PhotoLoader(db, files)
     val media = MediaTransfers(db, accounts, files, settings, NetworkInfo { true },
         GallerySaver(ApplicationProvider.getApplicationContext(), photoLoader), outbox, clock)
-    val incomingPhotos = IncomingPhotos(db, files, settings, media)
+    val incomingPhotos = IncomingPhotos(db, files, settings, media, app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
     val applier = GroupApplier(db, accounts, directory, clock)
     val resets = app.ottermsg.core.data.messaging.SessionResets(db, signal, outbox, clock)
     val groupReceiver = GroupReceiver(db, accounts, signal, applier, outbox, clock, incomingPhotos, resets)
     val receiver = MailboxReceiver(db, accounts, signal, directory, outbox, clock, groupReceiver, incomingPhotos, resets)
     val guard = app.ottermsg.core.data.backup.InstallGuard(db, accounts, settings, signal, resets, clock, directory)
-    val backups = app.ottermsg.core.data.backup.BackupManager(ApplicationProvider.getApplicationContext(), db, accounts, settings,
+    val backups = app.ottermsg.core.data.backup.BackupManager(AndroidAppDirs(ApplicationProvider.getApplicationContext()), db, accounts, settings,
         SeedVault(XorWrapper), { engine as app.ottermsg.core.data.invite.OnlineApi }, clock)
-    val messages = MessageRepository(db, accounts, outbox, clock, files, PhotoPrep(), media)
+    val messages = MessageRepository(db, accounts, outbox, clock, files, app.ottermsg.core.data.media.AndroidPhotoPrep(), media,
+        stripper = app.ottermsg.core.data.media.AndroidExifStripper, mimes = app.ottermsg.core.data.media.AndroidMimeTypes)
     val location = app.ottermsg.core.data.location.LocationSender(db, outbox, messages, accounts, clock,
         app.ottermsg.core.data.location.SendTrigger {})
     val groups = GroupRepository(db, accounts, applier, outbox, clock, location)
@@ -82,7 +83,7 @@ class LiveClient {
     val invites = InviteRepository(accounts, settings, db.manifestDao(), engine, clock)
     val registration = Registration(db, TransportConnector(selector), SeedVault(XorWrapper), accounts, settings, clock, allowPlaintext = true)
     val restore = app.ottermsg.core.data.backup.RestoreManager(db, TransportConnector(selector), SeedVault(XorWrapper), accounts, settings, clock,
-        allowPlaintext = true)
+        allowPlaintext = true, fileCheck = app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
 
     /** Before a restore (no manifest stored yet): makes the race start at node [label] of the invite's network. */
     suspend fun preferFor(link: String, label: String?) {

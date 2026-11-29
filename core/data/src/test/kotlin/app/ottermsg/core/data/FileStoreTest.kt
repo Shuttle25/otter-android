@@ -118,11 +118,11 @@ class FileStoreTest {
         }
     }
 
-    private fun picked(name: String, bytes: ByteArray): Uri {
+    private fun picked(name: String, bytes: ByteArray): app.ottermsg.core.data.media.PickedFile {
         val key = "f${Random.nextInt(1_000_000)}"
         val f = File(ctx.cacheDir, key).also { it.writeBytes(bytes) }
         TestFilesProvider.entries[key] = TestFilesProvider.Entry(name, bytes.size.toLong(), f)
-        return TestFilesProvider.uri(key)
+        return app.ottermsg.core.data.media.UriPickedFile(ctx.contentResolver, TestFilesProvider.uri(key))
     }
 
     /** A sends [bytes] as [name]; returns B's incoming message once it arrived. */
@@ -434,7 +434,7 @@ class FileResumeTest {
         val f = File(ctx.cacheDir, "big").also { it.writeBytes(bytes) }
         TestFilesProvider.entries["big"] = TestFilesProvider.Entry("big.bin", bytes.size.toLong(), f)
         Robolectric.setupContentProvider(TestFilesProvider::class.java, TestFilesProvider.AUTHORITY)
-        val local = a.messages.sendFile(a.messages.conversationWith(b.me.userId), TestFilesProvider.uri("big"), "").second!!
+        val local = a.messages.sendFile(a.messages.conversationWith(b.me.userId), app.ottermsg.core.data.media.UriPickedFile(ctx.contentResolver, TestFilesProvider.uri("big")), "").second!!
         val id = a.db.messageDao().get(local)!!.messageId
         eventually(what = "B gets it") { b.db.messageDao().byMessageId(id)?.takeIf { !it.outgoing } != null }
         val m = b.db.messageDao().byMessageId(id)!!

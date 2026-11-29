@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.messaging
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.crypto.RecordCodec
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.data.account.LocalAccount
@@ -43,7 +43,7 @@ class GroupSender @Inject constructor(private val db: OtterDatabase, private val
         val skdm = signal.withGroups { it.distribution(dist) }
         val content = Content.newBuilder().setSenderKey(SenderKeyDistribution.newBuilder().setGroupId(bs(groupId))
             .setDistributionId(bs(uuidBytes(dist))).setMessage(bs(skdm))).setSentMs(clock.now()).build().toByteArray()
-        val ids = db.withTransaction {
+        val ids = db.tx {
             groups.insertShared(lacking.map { SenderKeySharedEntity(groupId, uuidBytes(dist), it) })
             lacking.map { m ->
                 db.outboxDao().insert(OutboxEntity(recipientUserId = m, contentBytes = content, messageLocalId = null, urgent = false,

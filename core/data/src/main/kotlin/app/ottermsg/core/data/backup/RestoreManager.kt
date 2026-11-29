@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.backup
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.crypto.BackupKeys
 import app.ottermsg.core.crypto.Bip39
 import app.ottermsg.core.crypto.BlobCipher
@@ -72,6 +72,7 @@ class RestoreManager @Inject constructor(
     private val db: OtterDatabase, private val connector: NodeConnector, private val vault: SeedVault,
     private val accounts: AccountRepository, private val settings: Settings, private val clock: Clock,
     @param:AllowPlaintext private val allowPlaintext: Boolean,
+    private val fileCheck: app.ottermsg.core.data.media.FileShareCheck,
 ) : Restorer {
     /** Key derivation; tests swap in cheap parameters (the profile's numbers are ignored then). */
     internal var derive: (String, ByteArray, BackupKeys.Profile) -> BackupKeys.Keys = { pw, salt, p -> BackupKeys.derive(pw, salt, p) }
@@ -223,7 +224,7 @@ class RestoreManager @Inject constructor(
             download(api, tagged, password, api.backupAuth(tagged), SigContext.of(networkPub, m))
         }
         if (!d.snapshot.seed.toByteArray().contentEquals(me.seed)) throw RestoreError.Corrupt
-        SnapshotCodec.import(d.snapshot, db, settings)
+        SnapshotCodec.import(d.snapshot, db, settings, fileCheck)
         keepBackupOn(d)
     }
 
@@ -243,14 +244,14 @@ class RestoreManager @Inject constructor(
         val seed = s.seed.toByteArray()
         val userId = Ids.id16(SeedKeys.accountKeyPair(seed).publicKey)
         val now = clock.now()
-        db.withTransaction {
+        db.tx {
             db.accountDao().insert(AccountEntity(userId, s.username, s.displayName, vault.wrap(seed), s.registeredMs))
             settings.setRegistrationId(SecureRandom().nextInt(16380) + 1) // a new install (D52)
             settings.setInstalledMs(now)
             settings.setRestorePending(true)
             settings.setNetworkPub(net.networkPub)
             db.manifestDao().insert(ManifestEntity(net.manifest.version, net.raw, receivedMs = now))
-            SnapshotCodec.import(s, db, settings)
+            SnapshotCodec.import(s, db, settings, fileCheck)
             if (d != null) keepBackupOn(d)
         }
         accounts.load()

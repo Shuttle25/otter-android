@@ -1,6 +1,5 @@
 package app.ottermsg.core.data.backup
 
-import android.content.Context
 import app.ottermsg.core.crypto.BackupKeys
 import app.ottermsg.core.crypto.BlobCipher
 import app.ottermsg.core.crypto.RecordCodec
@@ -10,6 +9,7 @@ import app.ottermsg.core.data.account.SeedVault
 import app.ottermsg.core.data.bs
 import app.ottermsg.core.data.invite.OnlineApi
 import app.ottermsg.core.data.media.BlobMetaBuilder
+import app.ottermsg.core.data.platform.AppDirs
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.network.NodeApi
@@ -18,7 +18,6 @@ import app.ottermsg.proto.v1.BackupMeta
 import app.ottermsg.proto.v1.BlobMeta
 import app.ottermsg.proto.v1.RecordType
 import app.ottermsg.proto.v1.Status
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,7 +42,7 @@ sealed interface BackupState {
 /** Password backups (D50/D55). Keys are derived once and kept wrapped; backups run while the app is in use. */
 @Singleton
 class BackupManager @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+    private val dirs: AppDirs,
     private val db: OtterDatabase, private val accounts: AccountRepository, private val settings: Settings,
     private val vault: SeedVault, private val online: Provider<OnlineApi>, private val clock: Clock,
 ) {
@@ -112,7 +111,7 @@ class BackupManager @Inject constructor(
     private suspend fun run(api: NodeApi): Int = mutex.withLock {
         val wrapped = settings.backupSecret() ?: return ERR_OFF
         running.value = true
-        val file = File(context.cacheDir, "backup-${System.nanoTime()}.otb")
+        val file = File(dirs.cache, "backup-${System.nanoTime()}.otb")
         try {
             val secret = vault.unwrap(wrapped)
             val backupKey = secret.copyOfRange(0, 32); val authSecret = secret.copyOfRange(32, 64)

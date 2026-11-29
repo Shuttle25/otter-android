@@ -1,5 +1,6 @@
 package app.ottermsg.core.data.media
 
+import app.ottermsg.core.data.platform.AndroidAppDirs
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -42,7 +43,7 @@ class PhotoHelpersTest {
             setAttribute(ExifInterface.TAG_MAKE, "Phone")
             saveAttributes()
         }
-        val p = PhotoPrep().prepare(src)
+        val p = AndroidPhotoPrep().prepare(src)
         assertEquals(1920, p.width); assertEquals(2560, p.height)
         val out = File(context.cacheDir, "out.jpg").apply { writeBytes(p.jpeg) }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -61,18 +62,18 @@ class PhotoHelpersTest {
         val png = File(context.cacheDir, "small.png").also { f ->
             f.outputStream().use { Bitmap.createBitmap(100, 50, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        val p = PhotoPrep().prepare(png)
+        val p = AndroidPhotoPrep().prepare(png)
         assertEquals(100, p.width); assertEquals(50, p.height)
     }
 
     @Test(expected = PhotoPrep.Unreadable::class) fun garbageIsUnreadable() {
-        PhotoPrep().prepare(File(context.cacheDir, "junk").apply { writeText("not an image") })
+        AndroidPhotoPrep().prepare(File(context.cacheDir, "junk").apply { writeText("not an image") })
     }
 
     @Test fun loaderDecodesBoundedAndCacheClearKeepsMedia() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, OtterDatabase::class.java).allowMainThreadQueries().build()
-        val files = MediaFiles(context)
-        val jpeg = PhotoPrep().prepare(jpegFile(2000, 1000)).jpeg
+        val files = MediaFiles(AndroidAppDirs(context))
+        val jpeg = AndroidPhotoPrep().prepare(jpegFile(2000, 1000)).jpeg
         val name = files.newName()
         val key = BlobCipher.newKey(); val blobKey = ByteArray(32) { 3 }
         val sealed = BlobCipher.encrypt(ByteArrayInputStream(jpeg), files.file(name), key, blobKey)
@@ -102,7 +103,7 @@ class PhotoHelpersTest {
 
     @Test fun hugeHeaderIsCorruptNotDecoded() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, OtterDatabase::class.java).allowMainThreadQueries().build()
-        val files = MediaFiles(context)
+        val files = MediaFiles(AndroidAppDirs(context))
         val name = files.newName()
         val key = BlobCipher.newKey(); val blobKey = ByteArray(32) { 4 }
         val sealed = BlobCipher.encrypt(ByteArrayInputStream(pngHeader(20_000, 20_000)), files.file(name), key, blobKey)

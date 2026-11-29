@@ -18,6 +18,7 @@ import app.ottermsg.core.data.push.PushMonitor
 import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.data.sync.ForegroundSync
+import app.ottermsg.core.data.sync.ForegroundSyncObserver
 import app.ottermsg.files.FileContentProvider
 import app.ottermsg.files.LockGrants
 import app.ottermsg.files.TransferWatcher
@@ -80,7 +81,7 @@ class OtterApp : Application(), Configuration.Provider {
         // Sync while visible, once an account exists (loaded at start, or right after registration).
         appScope.launch(Dispatchers.Main) {
             accounts.account.filterNotNull().first()
-            ProcessLifecycleOwner.get().lifecycle.addObserver(foregroundSync)
+            ProcessLifecycleOwner.get().lifecycle.addObserver(ForegroundSyncObserver(foregroundSync))
         }
         // A fresh process has no live-location service: own shares left on are stopped, never resumed (D142).
         appScope.launch {

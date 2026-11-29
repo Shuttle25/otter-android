@@ -91,7 +91,7 @@ class SnapshotCodecTest {
         assertEquals(0, snap.messagesList.count { it.kind == MessageKind.CALL })
 
         val settings = Settings(fresh.settingsDao())
-        SnapshotCodec.import(snap, fresh, settings)
+        SnapshotCodec.import(snap, fresh, settings, app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
         assertEquals(2, fresh.contactDao().all().size)
         assertEquals(true, fresh.contactDao().get(vera)!!.identityChanged)
         val convs = fresh.conversationDao().all()
@@ -138,7 +138,7 @@ class SnapshotCodecTest {
         assertEquals(2, exported.size)
         exported.forEach { assertEquals(0, Location.parseFrom(it.systemData).livePeriodS) }
 
-        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()))
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()), app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
         val msgs = fresh.messageDao().all()
         assertEquals(listOf("📍 live", "📍 pin"), msgs.map { it.body })
         assertTrue(msgs.all { it.kind == MessageKind.LOCATION })
@@ -162,7 +162,7 @@ class SnapshotCodecTest {
         db.conversationDao().setMuted(db.conversationDao().getOrCreateNews(1), true)
         val snap = SnapshotCodec.gunzip(SnapshotCodec.gzip(SnapshotCodec.export(db, a.me, a.settings, 999)).inputStream())
         assertTrue(snap.newsMuted)
-        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()))
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()), app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
         assertTrue(fresh.conversationDao().byPeer(annaId)!!.muted)
         assertFalse(fresh.conversationDao().byPeer(borisId)!!.muted)
         assertTrue(fresh.conversationDao().byGroup(gid)!!.muted)
@@ -177,7 +177,7 @@ class SnapshotCodecTest {
         a.db.conversationDao().setMuted(anna, true)
         val snap = SnapshotCodec.gunzip(SnapshotCodec.gzip(SnapshotCodec.export(a.db, a.me, a.settings, 999)).inputStream())
         fresh.conversationDao().getOrCreateDirect(id(3), "Anna", 1)
-        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()))
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()), app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
         assertTrue(fresh.conversationDao().byPeer(id(3))!!.muted)
     }
 
@@ -187,7 +187,7 @@ class SnapshotCodecTest {
         a.db.conversationDao().setMuted(anna, true)
         val snap = SnapshotCodec.export(a.db, a.me, a.settings, 999).toBuilder().clearNewsMuted()
             .also { b -> (0 until b.conversationsCount).forEach { b.setConversations(it, b.getConversations(it).toBuilder().clearMuted()) } }.build()
-        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()))
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()), app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
         assertTrue(fresh.conversationDao().all().isNotEmpty())
         assertTrue(fresh.conversationDao().all().none { it.muted })
     }
@@ -248,7 +248,7 @@ class SnapshotCodecTest {
         assertEquals(0, FileShare.parseFrom(files[2].systemData).partsCount)
 
         val r = TestGraph(node, clock).also { restored = it }
-        SnapshotCodec.import(SnapshotCodec.gunzip(SnapshotCodec.gzip(snap).inputStream()), r.db, r.settings)
+        SnapshotCodec.import(SnapshotCodec.gunzip(SnapshotCodec.gzip(snap).inputStream()), r.db, r.settings, app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
         val msgs = r.db.messageDao().all()
         assertEquals(7, msgs.size)
         val rows = r.db.attachmentDao()

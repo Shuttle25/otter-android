@@ -1,5 +1,6 @@
 package app.ottermsg.files
 
+import app.ottermsg.core.data.platform.AndroidAppDirs
 import android.app.Application
 import android.content.ContextWrapper
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.system.ErrnoException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.ottermsg.core.data.media.FileReaders
+import app.ottermsg.core.data.media.uri
 import app.ottermsg.core.data.media.FileSealer
 import app.ottermsg.core.data.media.MediaFiles
 import app.ottermsg.core.data.media.MultiPartReader
@@ -42,7 +44,7 @@ import kotlin.random.Random
 class FileContentProviderTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val db = Room.inMemoryDatabaseBuilder(app, OtterDatabase::class.java).allowMainThreadQueries().build()
-    private val files = object : MediaFiles(app) { override val mediaDir get() = File(app.filesDir, "media-test").also { it.mkdirs() } }
+    private val files = object : MediaFiles(AndroidAppDirs(app)) { override val mediaDir get() = File(app.filesDir, "media-test").also { it.mkdirs() } }
     private val authority = FileReaders.authority(app.packageName)
     private val provider = Robolectric.buildContentProvider(FileContentProvider::class.java).create(ProviderInfo().apply {
         this.authority = this@FileContentProviderTest.authority; grantUriPermissions = true; exported = false

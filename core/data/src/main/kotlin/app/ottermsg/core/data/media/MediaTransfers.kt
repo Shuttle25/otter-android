@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.media
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.crypto.BlobCipher
 import app.ottermsg.core.crypto.RecordCodec
 import app.ottermsg.core.data.Clock
@@ -45,7 +45,7 @@ import kotlin.coroutines.cancellation.CancellationException
 @Singleton
 class MediaTransfers @Inject constructor(
     private val db: OtterDatabase, private val accounts: AccountRepository, private val files: MediaFiles,
-    private val settings: Settings, private val network: NetworkInfo, private val gallery: GallerySaver,
+    private val settings: Settings, private val network: NetworkInfo, private val gallery: GallerySink,
     private val outbox: Outbox, private val clock: Clock,
 ) {
     private val dao = db.attachmentDao()
@@ -107,10 +107,10 @@ class MediaTransfers @Inject constructor(
                     }
                 }.awaitAll()
             }
-            val released = db.withTransaction {
+            val released = db.tx {
                 // checked inside the transaction: parts may finish concurrently, and a failed sibling wins
                 val fresh = dao.get(a.id)
-                if (fresh?.state != AttachmentState.UPLOADING) return@withTransaction false
+                if (fresh?.state != AttachmentState.UPLOADING) return@tx false
                 dao.update(fresh.copy(state = AttachmentState.UPLOADED, doneChunks = st.chunks, attempts = 0))
                 // D147: a file's envelope waits for every part (photos have one part)
                 dao.notUploaded(a.messageLocalId) == 0 && db.outboxDao().release(a.messageLocalId, clock.now()) > 0
@@ -121,7 +121,7 @@ class MediaTransfers @Inject constructor(
         } catch (e: RpcException) {
             if (e.status == Status.STATUS_QUOTA || e.status == Status.STATUS_INVALID ||
                 (e.status == Status.STATUS_NOT_FOUND && a.doneChunks == 0)) {
-                db.withTransaction {
+                db.tx {
                     // D147: one refused part fails the whole file; «Повторить» re-signs every part
                     val failed = if (e.status == Status.STATUS_QUOTA) AttachmentState.UPLOAD_QUOTA else AttachmentState.UPLOAD_FAILED
                     for (p in dao.parts(a.messageLocalId)) {
@@ -176,8 +176,8 @@ class MediaTransfers @Inject constructor(
             val ok = withContext(Dispatchers.IO) { part.length() == a.size && BlobCipher.sha256(part).contentEquals(a.digest) }
             if (!ok) {
                 withContext(Dispatchers.IO) { part.delete() }
-                val stopped = db.withTransaction {
-                    val fresh = dao.get(a.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return@withTransaction emptyList()
+                val stopped = db.tx {
+                    val fresh = dao.get(a.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return@tx emptyList()
                     val attempts = fresh.attempts + 1
                     val gaveUp = attempts >= MAX_DIGEST_FAILURES
                     dao.update(fresh.copy(file = name, doneChunks = 0, attempts = attempts,
@@ -189,8 +189,8 @@ class MediaTransfers @Inject constructor(
                 return
             }
             withContext(Dispatchers.IO) { check(part.renameTo(files.file(name))) { "rename failed" } }
-            val kept = db.withTransaction {
-                val fresh = dao.get(a.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return@withTransaction false // cancelled
+            val kept = db.tx {
+                val fresh = dao.get(a.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return@tx false // cancelled
                 dao.update(fresh.copy(file = name, state = AttachmentState.DOWNLOADED, doneChunks = chunks, ackPending = true, attempts = 0))
                 true
             }
@@ -203,8 +203,8 @@ class MediaTransfers @Inject constructor(
         } catch (e: RpcException) {
             if (e.status == Status.STATUS_NOT_FOUND || e.status == Status.STATUS_UNAUTHORIZED) {
                 withContext(Dispatchers.IO) { part.delete() }
-                val stopped = db.withTransaction {
-                    val fresh = dao.get(a.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return@withTransaction emptyList()
+                val stopped = db.tx {
+                    val fresh = dao.get(a.id)?.takeIf { it.state == AttachmentState.QUEUED } ?: return@tx emptyList()
                     dao.update(fresh.copy(state = AttachmentState.GONE))
                     stopSiblings(fresh)
                 }

@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class) // FileNames.mimeFor needs MimeTypeMap
 class FileShareCheckTest {
     private val slice = 1024L
-    private val check = FileShareCheck(slice = slice)
+    private val check = FileShareCheck(slice = slice, mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder)
 
     private fun part(cipher: Long, keyLen: Int = 32) = Attachment.newBuilder()
         .setBlobKey(ByteString.copyFrom(ByteArray(32))).setKey(ByteString.copyFrom(ByteArray(keyLen)))
@@ -37,11 +37,11 @@ class FileShareCheckTest {
     private fun invalid(f: FileShare, c: FileShareCheck = check) = assertTrue(c.check(f).toString(), c.check(f) is Result.Invalid)
 
     @Test fun oneBytePartValid() = assertTrue(check.check(good(1)) is Result.Valid)
-    @Test fun elevenPartsValid() = assertTrue(FileShareCheck(slice = slice, maxFile = 11 * slice).check(good(11 * slice)) is Result.Valid)
+    @Test fun elevenPartsValid() = assertTrue(FileShareCheck(slice = slice, maxFile = 11 * slice, mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder).check(good(11 * slice)) is Result.Valid)
     @Test fun partBoundaryPlusOneValid() = assertTrue(check.check(good(slice + 1)) is Result.Valid)
 
     @Test fun realConstantsMaxFileBoundary() {
-        val c = FileShareCheck()
+        val c = FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder)
         val n = FileLimits.MAX_PARTS
         fun real(size: Long) = share(size, List(((size + FileLimits.SLICE - 1) / FileLimits.SLICE).toInt()) { minOf(FileLimits.SLICE, size - it * FileLimits.SLICE) })
         assertEquals(n, real(FileLimits.MAX_FILE).partsCount)
@@ -51,15 +51,15 @@ class FileShareCheckTest {
 
     @Test fun zeroParts() = invalid(share(10, emptyList()))
     @Test fun twelveParts() {
-        val c = FileShareCheck(slice = slice, maxFile = 12 * slice)
+        val c = FileShareCheck(slice = slice, maxFile = 12 * slice, mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder)
         invalid(share(12 * slice, List(12) { slice }), c)
     }
     @Test fun sizeZero() = invalid(share(0, listOf(0)))
-    @Test fun sizeAboveMax() = invalid(good(FileLimits.MAX_FILE + 1), FileShareCheck())
+    @Test fun sizeAboveMax() = invalid(good(FileLimits.MAX_FILE + 1), FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
     @Test fun sizeHugeOrNegative() {
         invalid(share(-1L, listOf(slice))) // uint64 max
         invalid(share(Long.MIN_VALUE, listOf(slice)))
-        invalid(share(Long.MAX_VALUE, List(11) { slice }), FileShareCheck())
+        invalid(share(Long.MAX_VALUE, List(11) { slice }), FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
     }
     @Test fun partsCountMismatch() = invalid(share(3 * slice, listOf(slice, slice)))
     @Test fun partSizeOffByOne() {
@@ -73,7 +73,7 @@ class FileShareCheckTest {
         invalid(f.toBuilder().setParts(0, f.getParts(0).toBuilder().setSize(-1)).build())
     }
     @Test fun partAboveMaxCiphertext() {
-        val c = FileShareCheck(slice = FileLimits.SLICE + (2L shl 20), maxFile = FileLimits.MAX_FILE)
+        val c = FileShareCheck(slice = FileLimits.SLICE + (2L shl 20), maxFile = FileLimits.MAX_FILE, mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder)
         val plain = FileLimits.SLICE + (2L shl 20)
         invalid(share(plain, listOf(plain)), c)
     }

@@ -1,0 +1,22 @@
+# DSK1: shared engine tests that also run on plain JVM (no Robolectric/Android). Generated, then reviewed.
+# Paths are relative to core/data/src/test/kotlin; core:data-jvm copies them into its build at test time.
+app/ottermsg/core/data/backup/PasswordPolicyTest.kt
+app/ottermsg/core/data/calls/CallMediaProtoTest.kt
+app/ottermsg/core/data/calls/CallStateMachineTest.kt
+app/ottermsg/core/data/calls/TurnCacheTest.kt
+app/ottermsg/core/data/calls/VideoModelTest.kt
+app/ottermsg/core/data/calls/VideoNegotiationTest.kt
+app/ottermsg/core/data/calls/VideoPrivacyTest.kt
+app/ottermsg/core/data/calls/VideoStateMachineTest.kt
+app/ottermsg/core/data/calls/VideoWatchdogTest.kt
+app/ottermsg/core/data/DirectoryFixtures.kt
+app/ottermsg/core/data/FakeNode.kt
+app/ottermsg/core/data/FakeNodeTransport.kt
+app/ottermsg/core/data/FakeNodeVisibilityTest.kt
+app/ottermsg/core/data/FileSealerTest.kt
+app/ottermsg/core/data/ForegroundSyncTest.kt
+app/ottermsg/core/data/location/UpdatePolicyTest.kt
+app/ottermsg/core/data/network/NetworkStatusTest.kt
+app/ottermsg/core/data/news/ApkUpdaterTest.kt
+app/ottermsg/core/data/news/NewsTextTest.kt
+app/ottermsg/core/data/security/AppLockTest.kt

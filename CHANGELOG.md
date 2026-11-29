@@ -5,6 +5,16 @@ Design decisions are numbered `Dnnn` in [otter-docs](https://github.com/Shuttle2
 milestones are in `09-roadmap.md`. The matching node changes are in
 [otter-server/CHANGELOG.md](https://github.com/Shuttle25/otter-server/blob/main/CHANGELOG.md).
 
+## 0.16.0 (20) — 2026-11-29 — DSK1 engine split
+
+- Internal: engine split for the desktop app (D152); no visible change.
+- `core:database` and `core:data` keep their Android builds; their shared code (`src/main/kotlin`) no longer touches
+  Android, which lives in `src/android/kotlin` behind small seams (app folders, network, foreground, photos and
+  metadata, MIME types, picked files, gallery).
+- New plain-JVM modules `core:database-jvm` and `core:data-jvm` compile the same engine for the desktop; 108 shared
+  engine tests also run there.
+- Room schema unchanged (v13); no server change.
+
 ## 0.14.0 (18) — 2026-11-26 — M12 per-chat mute
 
 - Any chat can be muted: 1:1, group and «Новости Выдры» (D146).

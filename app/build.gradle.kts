@@ -34,7 +34,7 @@ android {
     defaultConfig {
         applicationId = "app.ottermsg"
         minSdk = 26; targetSdk = 36
-        versionCode = 19; versionName = "0.15.0"
+        versionCode = 20; versionName = "0.16.0"
         buildConfigField("String", "GIT_HASH", "\"${gitHash.get()}\"")
         ndk { abiFilters += "arm64-v8a" } // 64-bit phones only (D145); x86_64 only for emulator builds
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

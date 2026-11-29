@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.calls
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.entity.MessageEntity
@@ -19,7 +19,7 @@ class CallLines @Inject constructor(private val db: OtterDatabase, private val c
     private val rng = SecureRandom()
 
     /** Writes one line into the direct chat with [peer] (created if needed); a MISSED line counts as unread. Returns the chat id. */
-    suspend fun write(peer: Peer, outcome: CallOutcome, durationS: Long, atMs: Long): Long = db.withTransaction {
+    suspend fun write(peer: Peer, outcome: CallOutcome, durationS: Long, atMs: Long): Long = db.tx {
         val now = clock.now()
         val cid = db.conversationDao().getOrCreateDirect(peer.id, peer.name, now)
         val missed = outcome == CallOutcome.MISSED

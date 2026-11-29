@@ -13,7 +13,7 @@ import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.core.network.NodeApi
 import app.ottermsg.proto.v1.Record
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.Locale
@@ -45,7 +45,7 @@ class NewsRepository @Inject constructor(
         var notify: Long? = null
         var removed = false
         var ignored = 0
-        db.withTransaction {
+        db.tx {
             for (r in records) {
                 when (val n = AnnouncementVerifier.verify(r, newsKeys, ctx)) {
                     is News.Item -> {
@@ -76,7 +76,7 @@ class NewsRepository @Inject constructor(
     suspend fun purgeRevoked() = mutex.withLock {
         val allowed = keys.newsKeys().map { Ids.id16(it).toList() }.toSet()
         var removed = false
-        db.withTransaction {
+        db.tx {
             for (m in db.messageDao().allNews()) if (m.senderId.toList() !in allowed && db.messageDao().deleteNews(m.messageId) > 0) removed = true
             fixUnread()
         }

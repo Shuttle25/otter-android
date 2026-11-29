@@ -1,6 +1,5 @@
 package app.ottermsg.core.data.media
 
-import android.graphics.BitmapFactory
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.entity.AttachmentEntity
 import app.ottermsg.core.database.model.AttachmentState
@@ -30,33 +29,21 @@ object IncomingAttachments {
      * D147: the checked file of [d], or null when [d] has none. Invalid shares come back as Invalid (shown, never fetched);
      * a valid share loses a thumbnail that does not decode.
      */
-    fun fileOrNull(d: DataMessage, check: FileShareCheck = FileShareCheck()): FileShareCheck.Result? {
+    fun fileOrNull(d: DataMessage, check: FileShareCheck): FileShareCheck.Result? {
         if (!d.hasFile()) return null
-        return thumbChecked(check.check(d.file))
+        return check.withCheckedThumb(check.check(d.file))
     }
 
     /** D55: the share of a restored FILE message under the same rules (without parts); bytes that don't parse are Invalid. */
-    fun restored(data: ByteArray?, check: FileShareCheck = FileShareCheck()): FileShareCheck.Result {
+    fun restored(data: ByteArray?, check: FileShareCheck): FileShareCheck.Result {
         val f = data?.let { runCatching { FileShare.parseFrom(it) }.getOrNull() } ?: return FileShareCheck.Result.Invalid("unparsable")
-        return thumbChecked(check.checkStored(f))
+        return check.withCheckedThumb(check.checkStored(f))
     }
 
-    private fun thumbChecked(r: FileShareCheck.Result): FileShareCheck.Result {
-        if (r !is FileShareCheck.Result.Valid || r.share.thumbnail.isEmpty) return r
-        return if (thumbOk(r.share.thumbnail.toByteArray())) r else FileShareCheck.Result.Valid(r.share.toBuilder().clearThumbnail().build())
-    }
-
-    /** Spec rule 5: a JPEG of at most [MAX_THUMB_SIDE] px a side (read from its header before decoding) that decodes. */
-    private fun thumbOk(t: ByteArray): Boolean = runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(t, 0, t.size, bounds)
-        if (bounds.outMimeType != "image/jpeg" || bounds.outWidth !in 1..MAX_THUMB_SIDE || bounds.outHeight !in 1..MAX_THUMB_SIDE) return false
-        BitmapFactory.decodeByteArray(t, 0, t.size)?.also { it.recycle() } != null
-    }.getOrDefault(false)
 
     /** Stores the parts of [f] for message [localId] as REMOTE; files never auto-download. Call inside the receiver's transaction. */
-    suspend fun insertParts(db: OtterDatabase, files: MediaFiles, localId: Long, f: FileShare) {
-        val mime = FileNames.mimeFor(f.name)
+    suspend fun insertParts(db: OtterDatabase, files: MediaFiles, localId: Long, f: FileShare, mimes: MimeTypes) {
+        val mime = mimes.forName(f.name)
         f.partsList.forEachIndexed { i, p ->
             db.attachmentDao().insert(AttachmentEntity(messageLocalId = localId, partIndex = i, blobKey = p.blobKey.toByteArray(),
                 key = p.key.toByteArray(), digest = p.digest.toByteArray(), size = p.size, mime = mime, width = f.width, height = f.height,
@@ -84,7 +71,7 @@ object IncomingAttachments {
 @javax.inject.Singleton
 class IncomingPhotos @javax.inject.Inject constructor(
     private val db: OtterDatabase, private val files: MediaFiles, private val settings: app.ottermsg.core.data.settings.Settings,
-    private val media: MediaTransfers, private val fileCheck: FileShareCheck = FileShareCheck(),
+    private val media: MediaTransfers, private val fileCheck: FileShareCheck,
 ) {
     suspend fun store(localId: Long, a: Attachment) =
         IncomingAttachments.insert(db, files, localId, a, auto = settings.photoAutoDownload() != app.ottermsg.core.data.settings.Settings.AUTO_MANUAL)
@@ -92,7 +79,7 @@ class IncomingPhotos @javax.inject.Inject constructor(
     /** D147: the checked file of [d] (receivers' rules with this build's slice), or null when it has none. */
     fun fileOf(d: DataMessage): FileShareCheck.Result? = IncomingAttachments.fileOrNull(d, fileCheck)
 
-    suspend fun storeFile(localId: Long, f: FileShare) = IncomingAttachments.insertParts(db, files, localId, f)
+    suspend fun storeFile(localId: Long, f: FileShare) = IncomingAttachments.insertParts(db, files, localId, f, fileCheck.mimes)
 
     fun kick() = media.kick()
 }

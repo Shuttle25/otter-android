@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.messaging
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.crypto.BlobCipher
 import app.ottermsg.core.data.account.AccountRepository
@@ -9,7 +9,8 @@ import app.ottermsg.core.data.media.ExifStripper
 import app.ottermsg.core.data.media.FileLimits
 import app.ottermsg.core.data.media.FileNames
 import app.ottermsg.core.data.media.FileSealer
-import app.ottermsg.core.data.media.FileSender
+import app.ottermsg.core.data.media.PickedFile
+import app.ottermsg.core.data.media.PickedFileSender
 import app.ottermsg.core.data.media.FreeSpace
 import app.ottermsg.core.data.media.SendFileResult
 import app.ottermsg.core.data.media.MediaFiles
@@ -103,7 +104,10 @@ class MessageRepository @Inject constructor(
     private val settings: Settings = Settings(db.settingsDao()),
     private val sealer: FileSealer = FileSealer(),
     private val freeSpace: FreeSpace = FreeSpace { Long.MAX_VALUE },
-) : ConversationStore, FileSender {
+    /** DSK1 seams (phone: AndroidExifStripper, AndroidMimeTypes). */
+    private val stripper: ExifStripper,
+    private val mimes: app.ottermsg.core.data.media.MimeTypes,
+) : ConversationStore, PickedFileSender {
     private val conversations = db.conversationDao()
     private val messages = db.messageDao()
     private val contacts = db.contactDao()
@@ -157,12 +161,12 @@ class MessageRepository @Inject constructor(
         val me = accounts.require()
         val now = clock.now()
         val messageId = ByteArray(16).also(rng::nextBytes)
-        val localId = db.withTransaction {
+        val localId = db.tx {
             val conv = checkNotNull(conversations.get(conversationId)) { "no conversation $conversationId" }
             val gid = conv.groupId
             val recipients = if (gid != null) {
                 val g = db.groupDao().get(gid)
-                if (g == null || !g.iAmMember) return@withTransaction null // read-only: no longer a member
+                if (g == null || !g.iAmMember) return@tx null // read-only: no longer a member
                 db.groupDao().members(gid).map { it.userId }.filterNot { it.contentEquals(me.userId) }
             } else null
             val localId = messages.insert(MessageEntity(messageId = messageId, conversationId = conversationId, senderId = me.userId,
@@ -222,7 +226,7 @@ class MessageRepository @Inject constructor(
         val me = accounts.require()
         val body = caption.trim()
         val messageId = ByteArray(16).also(rng::nextBytes)
-        val localId = db.withTransaction {
+        val localId = db.tx {
             val localId = messages.insert(MessageEntity(messageId = messageId, conversationId = conversationId, senderId = me.userId,
                 outgoing = true, sentMs = now, receivedMs = now, body = body, status = MessageStatus.PENDING, kind = MessageKind.PHOTO))
             val a = prepared.copy(messageLocalId = localId)
@@ -244,12 +248,12 @@ class MessageRepository @Inject constructor(
         return localId
     }
 
-    override suspend fun sendFile(conversationId: Long, uri: android.net.Uri, caption: String): Pair<SendFileResult, Long?> {
-        val (name, declared) = withContext(Dispatchers.IO) { queryNameAndSize(uri) }
+    override suspend fun sendFile(conversationId: Long, file: PickedFile, caption: String): Pair<SendFileResult, Long?> {
+        val (name, declared) = withContext(Dispatchers.IO) { file.nameAndSize() }
         if (declared > FileLimits.MAX_FILE) return SendFileResult.TooLarge to null
         if (declared > 0 && withContext(Dispatchers.IO) { freeSpace.bytes() } < declared + FileLimits.FREE_SPACE_MARGIN)
             return SendFileResult.NoSpace to null
-        val input = withContext(Dispatchers.IO) { runCatching { files.resolver.openInputStream(uri) }.getOrNull() }
+        val input = withContext(Dispatchers.IO) { runCatching { file.open() }.getOrNull() }
             ?: return SendFileResult.Unreadable to null
         return closing(input) { sendStream(conversationId, it, FileNames.sanitize(name), caption, thumb = null, w = 0, h = 0, original = false) }
     }
@@ -268,7 +272,7 @@ class MessageRepository @Inject constructor(
     override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> {
         val length = withContext(Dispatchers.IO) { file.length() }
         if (length > FileLimits.MAX_FILE) return SendFileResult.TooLarge to null
-        val mime = withContext(Dispatchers.IO) { ExifStripper.mimeOf(file) } ?: return SendFileResult.Unreadable to null
+        val mime = withContext(Dispatchers.IO) { stripper.mimeOf(file) } ?: return SendFileResult.Unreadable to null
         if (!asIs && !ExifStripper.cleanable(mime)) return SendFileResult.NeedsChoice to null
         val copy = !asIs && !withContext(Dispatchers.IO) { files.owns(file) }
         val need = length * (if (asIs) 1 else if (copy) 3 else 2) + FileLimits.FREE_SPACE_MARGIN
@@ -278,7 +282,7 @@ class MessageRepository @Inject constructor(
             val cleaned: Any = withContext(Dispatchers.IO) {
                 try {
                     if (copy) file.copyTo(work, overwrite = true)
-                    if (asIs) ExifStripper.Result.Stripped else ExifStripper.strip(work, mime)
+                    if (asIs) ExifStripper.Result.Stripped else stripper.strip(work, mime)
                 } catch (e: java.io.IOException) {
                     if (e.message.orEmpty().contains("ENOSPC") || freeSpace.bytes() < FileLimits.FREE_SPACE_MARGIN) SendFileResult.NoSpace
                     else SendFileResult.Unreadable
@@ -306,21 +310,6 @@ class MessageRepository @Inject constructor(
             else -> "img"
         }
         return "IMG_$stamp.$ext"
-    }
-
-    /** Display name and declared size from the provider; the size is -1 when unknown. */
-    private fun queryNameAndSize(uri: android.net.Uri): Pair<String, Long> {
-        val cols = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE)
-        runCatching {
-            files.resolver.query(uri, cols, null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    val n = c.getColumnIndex(cols[0]).takeIf { it >= 0 && !c.isNull(it) }?.let(c::getString)
-                    val sz = c.getColumnIndex(cols[1]).takeIf { it >= 0 && !c.isNull(it) }?.let(c::getLong) ?: -1L
-                    return (n ?: uri.lastPathSegment.orEmpty()) to sz
-                }
-            }
-        }
-        return uri.lastPathSegment.orEmpty() to -1L
     }
 
     /**
@@ -359,7 +348,7 @@ class MessageRepository @Inject constructor(
                 is FileSealer.Result.Ok -> sealed
                 else -> error("unexpected $sealed")
             }
-            val mime = FileNames.mimeFor(name)
+            val mime = mimes.forName(name)
             // D147: hashes from the seal (the parts aren't read again); signing stays off the caller's thread too
             val parts = withContext(Dispatchers.IO) {
                 ok.parts.mapIndexed { i, p ->
@@ -385,7 +374,7 @@ class MessageRepository @Inject constructor(
                                   parts: List<AttachmentEntity>, now: Long): Long {
         val me = accounts.require()
         val messageId = ByteArray(16).also(rng::nextBytes)
-        val localId = db.withTransaction {
+        val localId = db.tx {
             val localId = messages.insert(MessageEntity(messageId = messageId, conversationId = conversationId, senderId = me.userId,
                 outgoing = true, sentMs = now, receivedMs = now, body = share.caption, status = MessageStatus.PENDING,
                 kind = MessageKind.FILE, systemData = share.toByteArray()))
@@ -430,18 +419,18 @@ class MessageRepository @Inject constructor(
         val now = clock.now()
         val me = accounts.require()
         var upload = false
-        val ok = db.withTransaction {
-            val m = messages.get(localId) ?: return@withTransaction false
-            if (!m.outgoing || m.status != MessageStatus.FAILED || m.kind !in RETRYABLE) return@withTransaction false
+        val ok = db.tx {
+            val m = messages.get(localId) ?: return@tx false
+            if (!m.outgoing || m.status != MessageStatus.FAILED || m.kind !in RETRYABLE) return@tx false
             var att: AttachmentEntity? = null
             var held = false
             var file: FileShare? = null
             if (m.kind == MessageKind.FILE) {
-                val share = try { FileShare.parseFrom(m.systemData ?: return@withTransaction false) }
-                    catch (_: InvalidProtocolBufferException) { return@withTransaction false }
+                val share = try { FileShare.parseFrom(m.systemData ?: return@tx false) }
+                    catch (_: InvalidProtocolBufferException) { return@tx false }
                 val parts = db.attachmentDao().parts(localId)
                 // a restored file (D55) has no parts to send
-                if (parts.isEmpty() || parts.any { it.state == AttachmentState.NOT_IN_BACKUP }) return@withTransaction false
+                if (parts.isEmpty() || parts.any { it.state == AttachmentState.NOT_IN_BACKUP }) return@tx false
                 // D147: every failed part is re-signed with its own id (the blob key is its ciphertext's aad)
                 val fresh = parts.map { a ->
                     if (!AttachmentState.uploadFailed(a.state)) return@map a
@@ -454,8 +443,8 @@ class MessageRepository @Inject constructor(
                 file = share.toBuilder().clearParts().addAllParts(fresh.map(BlobMetaBuilder::attachment)).build()
             }
             if (m.kind == MessageKind.PHOTO) {
-                val a = db.attachmentDao().forMessage(localId) ?: return@withTransaction false
-                if (a.state == AttachmentState.NOT_IN_BACKUP) return@withTransaction false // restored (D55): nothing to send
+                val a = db.attachmentDao().forMessage(localId) ?: return@tx false
+                if (a.state == AttachmentState.NOT_IN_BACKUP) return@tx false // restored (D55): nothing to send
                 if (AttachmentState.uploadFailed(a.state)) {
                     // same record id: the blob key is the ciphertext's aad (D48)
                     val meta = BlobMetaBuilder.resign(Record.parseFrom(checkNotNull(a.metaRecord)), me, now)
@@ -468,14 +457,14 @@ class MessageRepository @Inject constructor(
             // a location message re-sends its original Location (D140)
             // (unreadable bytes, e.g. a damaged restored row, fail quietly instead of crashing «Повторить»)
             val loc = if (m.kind == MessageKind.LOCATION) {
-                try { Location.parseFrom(m.systemData ?: return@withTransaction false) }
-                catch (_: InvalidProtocolBufferException) { return@withTransaction false }
+                try { Location.parseFrom(m.systemData ?: return@tx false) }
+                catch (_: InvalidProtocolBufferException) { return@tx false }
             } else null
-            val conv = conversations.get(m.conversationId) ?: return@withTransaction false
+            val conv = conversations.get(m.conversationId) ?: return@tx false
             val gid = conv.groupId
             val text = if (file != null) FileNames.fallbackText(file.name, file.size, file.caption) else m.body
             if (gid != null) {
-                if (db.groupDao().get(gid)?.iAmMember != true) return@withTransaction false
+                if (db.groupDao().get(gid)?.iAmMember != true) return@tx false
                 db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid,
                     contentBytes = dataContent(m.messageId, text, m.sentMs, gid, att, loc, file).toByteArray(), messageLocalId = localId,
                     urgent = true, createdMs = now, held = held))
@@ -492,7 +481,7 @@ class MessageRepository @Inject constructor(
     }
 
     override suspend fun deleteLocal(localId: Long) {
-        val parts = db.withTransaction {
+        val parts = db.tx {
             val parts = db.attachmentDao().parts(localId)
             db.attachmentDao().deleteForMessage(localId)
             // a photo or file still uploading would leave its held envelope behind forever
@@ -514,11 +503,11 @@ class MessageRepository @Inject constructor(
     /** Clears unread and queues one READ receipt for incoming messages not yet reported as read. */
     override suspend fun markConversationRead(conversationId: Long) {
         alerts.onRead(conversationId)
-        val queued = db.withTransaction {
+        val queued = db.tx {
             conversations.clearUnread(conversationId)
-            val conv = conversations.get(conversationId) ?: return@withTransaction false
+            val conv = conversations.get(conversationId) ?: return@tx false
             val pending = messages.unreadReceiptsPending(conversationId)
-            if (pending.isEmpty()) return@withTransaction false
+            if (pending.isEmpty()) return@tx false
             // One READ receipt per author (in a group: one per sender), always 1:1 to that author.
             for ((_, ms) in pending.groupBy { it.senderId.toList() }) {
                 val receipt = Content.newBuilder().setReceipt(ReceiptMessage.newBuilder().setType(ReceiptMessage.Type.READ)

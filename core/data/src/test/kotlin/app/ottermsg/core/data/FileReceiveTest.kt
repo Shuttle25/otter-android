@@ -66,11 +66,11 @@ class FileReceiveTest {
         }
     }
 
-    private fun picked(name: String, bytes: ByteArray): Uri {
+    private fun picked(name: String, bytes: ByteArray): app.ottermsg.core.data.media.PickedFile {
         val key = "f${Random.nextInt(1_000_000)}"
         val f = File(ctx.cacheDir, key).also { it.writeBytes(bytes) }
         TestFilesProvider.entries[key] = TestFilesProvider.Entry(name, bytes.size.toLong(), f)
-        return TestFilesProvider.uri(key)
+        return app.ottermsg.core.data.media.UriPickedFile(ctx.contentResolver, TestFilesProvider.uri(key))
     }
 
     private suspend fun TestGraph.incoming(messageId: ByteArray): MessageEntity? =

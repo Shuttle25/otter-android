@@ -12,7 +12,7 @@ import android.provider.OpenableColumns
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
 import app.ottermsg.core.data.media.BlobMetaBuilder
-import app.ottermsg.core.data.media.ExifStripper
+import app.ottermsg.core.data.media.AndroidExifStripper
 import app.ottermsg.core.data.media.FileLimits
 import app.ottermsg.core.data.media.FileReaders
 import app.ottermsg.core.data.media.SendFileResult
@@ -93,11 +93,11 @@ class FileFlowTest {
     }
 
     /** A picked file of [bytes] random bytes named [name]; [declared] overrides the reported size. */
-    private fun picked(name: String, bytes: Int, declared: Long = bytes.toLong(), readable: Boolean = true): Uri {
+    private fun picked(name: String, bytes: Int, declared: Long = bytes.toLong(), readable: Boolean = true): app.ottermsg.core.data.media.PickedFile {
         val key = "f${Random.nextInt(1_000_000)}"
         val f = File(ctx.cacheDir, key).also { it.writeBytes(Random.nextBytes(bytes)) }
         TestFilesProvider.entries[key] = TestFilesProvider.Entry(name, declared, f.takeIf { readable })
-        return TestFilesProvider.uri(key)
+        return app.ottermsg.core.data.media.UriPickedFile(ctx.contentResolver, TestFilesProvider.uri(key))
     }
 
     private suspend fun TestGraph.lastIncoming() =
@@ -186,7 +186,7 @@ class FileFlowTest {
             }
         }
         val repo = app.ottermsg.core.data.messaging.MessageRepository(a.db, a.accounts, a.outbox, clock, a.files,
-            app.ottermsg.core.data.media.PhotoPrep(), a.media, sealer = spy)
+            app.ottermsg.core.data.media.AndroidPhotoPrep(), a.media, sealer = spy, stripper = app.ottermsg.core.data.media.AndroidExifStripper, mimes = app.ottermsg.core.data.media.AndroidMimeTypes)
         val caller = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "caller") }
         val (r, local) = try {
             kotlinx.coroutines.withContext(caller.asCoroutineDispatcher()) {
@@ -336,7 +336,7 @@ class FileFlowTest {
         val cid = a.messages.conversationWith(b.me.userId)
         val whole = gpsJpeg(ctx.cacheDir, "cut.jpg").readBytes()
         val src = File(ctx.cacheDir, "cut.jpg").apply { writeBytes(whole.copyOfRange(0, whole.size - 2)) } // no end of image
-        assertEquals("image/jpeg", ExifStripper.mimeOf(src))
+        assertEquals("image/jpeg", AndroidExifStripper.mimeOf(src))
         assertEquals(SendFileResult.NeedsChoice to null, a.messages.sendOriginalPhoto(cid, src, ""))
         assertArrayEquals(whole.copyOfRange(0, whole.size - 2), src.readBytes())
     }

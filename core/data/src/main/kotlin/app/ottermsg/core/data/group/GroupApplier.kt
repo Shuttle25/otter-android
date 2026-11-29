@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.group
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.crypto.GroupRules
 import app.ottermsg.core.crypto.GroupRules.Verdict
 import app.ottermsg.core.crypto.GroupSigning
@@ -164,15 +164,15 @@ class GroupApplier @Inject constructor(
     private suspend fun evaluateAndStore(signed: SignedGroupState, state: GroupState, signer: ByteArray, from: ByteArray, parkIt: Boolean = true): Verdict {
         val gid = state.groupId.toByteArray()
         val me = accounts.require().userId
-        return db.withTransaction {
+        return db.tx {
             val row = groups.get(gid)
             val cur = row?.let { applied(it) }
             val prev = row?.prevState?.let { GroupState.parseFrom(it) }
             val rekeys = rekeys()
             val verdict = GroupRules.evaluate(cur, prev, state, signer, signed.state.toByteArray(), rekeys, signedByRevoked(cur))
             when (verdict) {
-                is Verdict.Park -> { if (parkIt) park(gid, signed, from); return@withTransaction verdict }
-                is Verdict.Reject -> return@withTransaction verdict
+                is Verdict.Park -> { if (parkIt) park(gid, signed, from); return@tx verdict }
+                is Verdict.Reject -> return@tx verdict
                 Verdict.Accept -> {}
             }
             val old = cur?.state

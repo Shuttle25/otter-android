@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.registration
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.crypto.Ids
 import app.ottermsg.core.crypto.InviteKeys
 import app.ottermsg.core.crypto.InviteLink
@@ -133,7 +133,7 @@ class Registration @Inject constructor(
         }
 
         // Persist only after the node accepted the registration.
-        db.withTransaction {
+        db.tx {
             db.accountDao().insert(AccountEntity(userId, user, name, vault.wrap(seed), now))
             settings.setRegistrationId(registrationId)
             settings.setInstalledMs(now)

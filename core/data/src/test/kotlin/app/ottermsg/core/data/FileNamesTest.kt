@@ -2,6 +2,7 @@ package app.ottermsg.core.data
 
 import app.ottermsg.core.data.media.FileKind
 import app.ottermsg.core.data.media.FileNames
+import app.ottermsg.core.data.media.mimeFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

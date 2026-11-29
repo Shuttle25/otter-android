@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
+import app.ottermsg.core.data.media.AndroidExifStripper
 import app.ottermsg.core.data.media.ExifStripper
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -100,8 +101,8 @@ class ExifStripperTest {
         tagAndLocate(f)
         assertTrue("fixture has XMP", String(f.readBytes(), Charsets.ISO_8859_1).contains("xmpmeta"))
         val before = pixels(f)
-        assertEquals("image/jpeg", ExifStripper.mimeOf(f))
-        assertEquals(ExifStripper.Result.Stripped, ExifStripper.strip(f, "image/jpeg"))
+        assertEquals("image/jpeg", AndroidExifStripper.mimeOf(f))
+        assertEquals(ExifStripper.Result.Stripped, AndroidExifStripper.strip(f, "image/jpeg"))
         assertClean(f)
         assertArrayEquals(before, pixels(f))
     }
@@ -129,8 +130,8 @@ class ExifStripperTest {
         val f = png()
         assertTrue(String(f.readBytes(), Charsets.ISO_8859_1).contains("xmpmeta"))
         val before = pixels(f)
-        assertEquals("image/png", ExifStripper.mimeOf(f))
-        assertEquals(ExifStripper.Result.Stripped, ExifStripper.strip(f, "image/png"))
+        assertEquals("image/png", AndroidExifStripper.mimeOf(f))
+        assertEquals(ExifStripper.Result.Stripped, AndroidExifStripper.strip(f, "image/png"))
         assertClean(f)
         assertArrayEquals(before, pixels(f))
     }
@@ -157,8 +158,8 @@ class ExifStripperTest {
         val f = webp()
         assertTrue(String(f.readBytes(), Charsets.ISO_8859_1).contains("xmpmeta"))
         val before = pixels(f)
-        assertEquals("image/webp", ExifStripper.mimeOf(f))
-        assertEquals(ExifStripper.Result.Stripped, ExifStripper.strip(f, "image/webp"))
+        assertEquals("image/webp", AndroidExifStripper.mimeOf(f))
+        assertEquals(ExifStripper.Result.Stripped, AndroidExifStripper.strip(f, "image/webp"))
         assertClean(f)
         assertArrayEquals(before, pixels(f))
     }
@@ -181,7 +182,7 @@ class ExifStripperTest {
             o.write(hex("FF D9"))
         }
         val size = big.length()
-        assertEquals(ExifStripper.Result.Stripped, ExifStripper.strip(big, "image/jpeg"))
+        assertEquals(ExifStripper.Result.Stripped, AndroidExifStripper.strip(big, "image/jpeg"))
         assertNull(ExifInterface(big).latLong)
         assertTrue("scan kept: ${big.length()}", big.length() > size - small.size && big.length() <= size)
         noTemps()
@@ -192,7 +193,7 @@ class ExifStripperTest {
         val f = jpeg().also { tagAndLocate(it) }
         val before = pixels(f)
         f.appendBytes(latin("ftypmp42 MOTIONTRAILER") + hex("FF D8 FF E1 00 04 00 00 FF D9"))
-        assertEquals(ExifStripper.Result.Stripped, ExifStripper.strip(f, "image/jpeg"))
+        assertEquals(ExifStripper.Result.Stripped, AndroidExifStripper.strip(f, "image/jpeg"))
         assertFalse(String(f.readBytes(), Charsets.ISO_8859_1).contains("MOTIONTRAILER"))
         assertArrayEquals(before, pixels(f))
         val b = f.readBytes()
@@ -217,7 +218,7 @@ class ExifStripperTest {
             writeBytes(hex("FF D8") + app0 + icc + mpf + app3 + hex("FF FF") + app14 + com + dqt + sof + dht + sos + scan1 +
                 com + dht + seg(0xE1, latin("Exif\u0000\u0000late")) + sos + scan2 + hex("FF D9") + latin("trailer"))
         }
-        assertEquals(ExifStripper.Result.Stripped, ExifStripper.strip(f, "image/jpeg"))
+        assertEquals(ExifStripper.Result.Stripped, AndroidExifStripper.strip(f, "image/jpeg"))
         val want = hex("FF D8") + app0 + icc + app14 + dqt + sof + dht + sos + scan1 + dht + sos + scan2 + hex("FF D9")
         assertArrayEquals(want, f.readBytes())
         noTemps()
@@ -234,7 +235,7 @@ class ExifStripperTest {
         val f = File(ctx.cacheDir, "jfif.jpg").apply {
             writeBytes(hex("FF D8") + withThumb + jfxx + other + short + sos + hex("01 FF D9"))
         }
-        assertEquals(ExifStripper.Result.Stripped, ExifStripper.strip(f, "image/jpeg"))
+        assertEquals(ExifStripper.Result.Stripped, AndroidExifStripper.strip(f, "image/jpeg"))
         assertArrayEquals(hex("FF D8") + seg(0xE0, head + hex("00 00")) + sos + hex("01 FF D9"), f.readBytes())
     }
 
@@ -247,7 +248,7 @@ class ExifStripperTest {
         )
         cases.forEachIndexed { i, bytes ->
             val f = File(ctx.cacheDir, "bad$i.jpg").apply { writeBytes(bytes) }
-            assertEquals("case $i", ExifStripper.Result.Unsupported, ExifStripper.strip(f, "image/jpeg"))
+            assertEquals("case $i", ExifStripper.Result.Unsupported, AndroidExifStripper.strip(f, "image/jpeg"))
             assertArrayEquals("case $i", bytes, f.readBytes())
         }
         noTemps()
@@ -259,7 +260,7 @@ class ExifStripperTest {
             writeBytes(hex("FF D8 FF FF FF") + seg(0xE1, latin("Exif")).copyOfRange(1, 8) + hex("00 00") + seg(0xDB, byteArrayOf(9)) +
                 hex("FF 01 FF D0") + sos + hex("01 FF D9"))
         }
-        assertEquals(ExifStripper.Result.Stripped, ExifStripper.strip(f, "image/jpeg"))
+        assertEquals(ExifStripper.Result.Stripped, AndroidExifStripper.strip(f, "image/jpeg"))
         assertArrayEquals(hex("FF D8") + seg(0xDB, byteArrayOf(9)) + hex("FF 01 FF D0") + sos + hex("01 FF D9"), f.readBytes())
     }
 
@@ -281,7 +282,7 @@ class ExifStripperTest {
         val b = f.readBytes()
         val iccp = pngChunk("iCCP", latin("sRGB\u0000\u0000") + byteArrayOf(0x78, 0x9C.toByte(), 3, 0, 0, 0, 0, 1))
         f.writeBytes(b.copyOfRange(0, 33) + iccp + b.copyOfRange(33, b.size) + latin("trailer"))
-        assertEquals(ExifStripper.Result.Stripped, ExifStripper.strip(f, "image/png"))
+        assertEquals(ExifStripper.Result.Stripped, AndroidExifStripper.strip(f, "image/png"))
         val chunks = pngChunks(f.readBytes())
         assertTrue(chunks.toString(), chunks.all { it.second })
         assertTrue(chunks.toString(), chunks.any { it.first == "iCCP" })
@@ -298,7 +299,7 @@ class ExifStripperTest {
         ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN).putInt(4, out.size - 8)
         out[20] = (out[20].toInt() or 0x20).toByte()
         f.writeBytes(out + latin("trailer"))
-        assertEquals(ExifStripper.Result.Stripped, ExifStripper.strip(f, "image/webp"))
+        assertEquals(ExifStripper.Result.Stripped, AndroidExifStripper.strip(f, "image/webp"))
         val r = f.readBytes()
         assertTrue(String(r, Charsets.ISO_8859_1).contains("prof!!"))
         assertEquals(0x20, r[20].toInt() and 0x20)
@@ -314,7 +315,7 @@ class ExifStripperTest {
         val png = byteArrayOf(0x89.toByte()) + latin("PNG\r\n\u001a\n") + ByteBuffer.allocate(4).putInt(1000).array() + latin("IHDR") + ByteArray(8)
         listOf("image/webp" to webp, "image/png" to png).forEach { (mime, bytes) ->
             val f = File(ctx.cacheDir, "bad.${mime.substringAfter('/')}").apply { writeBytes(bytes) }
-            assertEquals(mime, ExifStripper.Result.Unsupported, ExifStripper.strip(f, mime))
+            assertEquals(mime, ExifStripper.Result.Unsupported, AndroidExifStripper.strip(f, mime))
             assertArrayEquals(mime, bytes, f.readBytes())
         }
         noTemps()
@@ -325,12 +326,12 @@ class ExifStripperTest {
     @Test fun otherFormatsAreUnsupportedAndUntouched() {
         val f = File(ctx.cacheDir, "photo.heic").apply { writeBytes(bmp()) }
         val bytes = f.readBytes()
-        assertEquals("image/bmp", ExifStripper.mimeOf(f)) // the header decides, not the name
-        assertEquals(ExifStripper.Result.Unsupported, ExifStripper.strip(f, "image/bmp"))
-        assertEquals(ExifStripper.Result.Unsupported, ExifStripper.strip(f, "image/heif"))
-        assertEquals(ExifStripper.Result.Unsupported, ExifStripper.strip(f, "image/x-adobe-dng"))
+        assertEquals("image/bmp", AndroidExifStripper.mimeOf(f)) // the header decides, not the name
+        assertEquals(ExifStripper.Result.Unsupported, AndroidExifStripper.strip(f, "image/bmp"))
+        assertEquals(ExifStripper.Result.Unsupported, AndroidExifStripper.strip(f, "image/heif"))
+        assertEquals(ExifStripper.Result.Unsupported, AndroidExifStripper.strip(f, "image/x-adobe-dng"))
         assertArrayEquals(bytes, f.readBytes())
-        assertNull(ExifStripper.mimeOf(File(ctx.cacheDir, "noise.jpg").apply { writeBytes(ByteArray(64) { it.toByte() }) }))
+        assertNull(AndroidExifStripper.mimeOf(File(ctx.cacheDir, "noise.jpg").apply { writeBytes(ByteArray(64) { it.toByte() }) }))
     }
 
     companion object {

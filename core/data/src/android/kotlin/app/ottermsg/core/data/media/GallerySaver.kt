@@ -17,12 +17,12 @@ import javax.inject.Singleton
 
 /** Writes a decrypted photo to Pictures/Otter (the only place plaintext lands on storage, at the user's request). */
 @Singleton
-class GallerySaver @Inject constructor(@ApplicationContext private val context: Context, private val loader: PhotoLoader) {
+class GallerySaver @Inject constructor(@ApplicationContext private val context: Context, private val loader: PhotoLoader) : GallerySink {
     /** API 26–28 need WRITE_EXTERNAL_STORAGE for the public Pictures directory. */
-    fun needsPermission(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+    override fun needsPermission(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
         context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
 
-    suspend fun save(localId: Long): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun save(localId: Long): Boolean = withContext(Dispatchers.IO) {
         if (needsPermission()) return@withContext false
         val jpeg = loader.jpeg(localId) ?: return@withContext false
         val name = "Otter_${System.currentTimeMillis()}.jpg"

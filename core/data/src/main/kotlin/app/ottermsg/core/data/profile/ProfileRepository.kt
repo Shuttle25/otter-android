@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.profile
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.account.DirectoryEntries
@@ -49,7 +49,7 @@ class ProfileRepository @Inject constructor(
         DirectoryEntries.validate(name)?.let { return Result.failure(it) }
         val me = accounts.require()
         if (name == me.displayName) return Result.success(Unit)
-        db.withTransaction {
+        db.tx {
             db.accountDao().setDisplayName(name)
             settings.setProfilePending(true)
         }
@@ -61,7 +61,7 @@ class ProfileRepository @Inject constructor(
     /** «Показывать меня в каталоге сети» (D136): saved at once, published as a new version of our entry when online. */
     suspend fun setListed(v: Boolean) {
         if (v == settings.catalogListed() && !settings.profilePending()) return
-        db.withTransaction {
+        db.tx {
             settings.setCatalogListed(v)
             settings.setProfilePending(true)
         }
@@ -96,7 +96,7 @@ class ProfileRepository @Inject constructor(
             val listed = settings.catalogListed()
             try {
                 api.updateDirectory(DirectoryEntries.record(me, me.displayName, version, clock.now(), ownInvite(api, me.userId), listed))
-                db.withTransaction {
+                db.tx {
                     settings.setEntryVersion(version)
                     // an edit made during the call keeps the flag: compare with what we sent
                     if (db.accountDao().get()?.displayName == me.displayName && settings.catalogListed() == listed)
