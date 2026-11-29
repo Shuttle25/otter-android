@@ -65,7 +65,9 @@ object DataModule {
     @Provides fun networkMonitor(n: app.ottermsg.core.data.sync.AndroidNetworkMonitor): app.ottermsg.core.data.sync.NetworkMonitor = n
     @Provides fun photoStore(r: MediaRepository): PhotoStore = r
     @Provides fun fileStore(r: MediaRepository): app.ottermsg.core.data.media.FileStore = r
-    @Provides fun fileSender(r: MessageRepository): app.ottermsg.core.data.media.FileSender = r
+    @Provides fun fileSender(r: MessageRepository, @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context): app.ottermsg.core.data.media.FileSender =
+        app.ottermsg.core.data.media.UriFileSender(r, context.contentResolver)
+    @Provides fun gallerySink(g: app.ottermsg.core.data.media.GallerySaver): app.ottermsg.core.data.media.GallerySink = g
     @Provides fun fileSealer(): app.ottermsg.core.data.media.FileSealer = app.ottermsg.core.data.media.FileSealer()
     @Provides fun fileShareCheck(): app.ottermsg.core.data.media.FileShareCheck = app.ottermsg.core.data.media.FileShareCheck(
         mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder)

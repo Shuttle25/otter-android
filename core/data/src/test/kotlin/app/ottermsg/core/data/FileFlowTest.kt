@@ -93,11 +93,11 @@ class FileFlowTest {
     }
 
     /** A picked file of [bytes] random bytes named [name]; [declared] overrides the reported size. */
-    private fun picked(name: String, bytes: Int, declared: Long = bytes.toLong(), readable: Boolean = true): Uri {
+    private fun picked(name: String, bytes: Int, declared: Long = bytes.toLong(), readable: Boolean = true): app.ottermsg.core.data.media.PickedFile {
         val key = "f${Random.nextInt(1_000_000)}"
         val f = File(ctx.cacheDir, key).also { it.writeBytes(Random.nextBytes(bytes)) }
         TestFilesProvider.entries[key] = TestFilesProvider.Entry(name, declared, f.takeIf { readable })
-        return TestFilesProvider.uri(key)
+        return app.ottermsg.core.data.media.UriPickedFile(ctx.contentResolver, TestFilesProvider.uri(key))
     }
 
     private suspend fun TestGraph.lastIncoming() =

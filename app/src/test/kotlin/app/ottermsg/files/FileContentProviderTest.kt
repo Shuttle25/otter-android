@@ -11,6 +11,7 @@ import android.system.ErrnoException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.ottermsg.core.data.media.FileReaders
+import app.ottermsg.core.data.media.uri
 import app.ottermsg.core.data.media.FileSealer
 import app.ottermsg.core.data.media.MediaFiles
 import app.ottermsg.core.data.media.MultiPartReader

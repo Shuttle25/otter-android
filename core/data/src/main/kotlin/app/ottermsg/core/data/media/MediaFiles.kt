@@ -12,7 +12,6 @@ import javax.inject.Singleton
  */
 @Singleton
 open class MediaFiles @Inject constructor(private val dirs: AppDirs) {
-    val resolver: android.content.ContentResolver get() = (dirs as app.ottermsg.core.data.platform.AndroidAppDirs).resolver // DSK1 Task 5 removes this
 
     open val mediaDir: File get() = File(dirs.files, "media").also { it.mkdirs() }
 

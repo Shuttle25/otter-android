@@ -45,7 +45,7 @@ import kotlin.coroutines.cancellation.CancellationException
 @Singleton
 class MediaTransfers @Inject constructor(
     private val db: OtterDatabase, private val accounts: AccountRepository, private val files: MediaFiles,
-    private val settings: Settings, private val network: NetworkInfo, private val gallery: GallerySaver,
+    private val settings: Settings, private val network: NetworkInfo, private val gallery: GallerySink,
     private val outbox: Outbox, private val clock: Clock,
 ) {
     private val dao = db.attachmentDao()

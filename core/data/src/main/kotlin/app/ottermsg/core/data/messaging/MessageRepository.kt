@@ -9,7 +9,8 @@ import app.ottermsg.core.data.media.ExifStripper
 import app.ottermsg.core.data.media.FileLimits
 import app.ottermsg.core.data.media.FileNames
 import app.ottermsg.core.data.media.FileSealer
-import app.ottermsg.core.data.media.FileSender
+import app.ottermsg.core.data.media.PickedFile
+import app.ottermsg.core.data.media.PickedFileSender
 import app.ottermsg.core.data.media.FreeSpace
 import app.ottermsg.core.data.media.SendFileResult
 import app.ottermsg.core.data.media.MediaFiles
@@ -106,7 +107,7 @@ class MessageRepository @Inject constructor(
     /** DSK1 seams (phone: AndroidExifStripper, AndroidMimeTypes). */
     private val stripper: ExifStripper,
     private val mimes: app.ottermsg.core.data.media.MimeTypes,
-) : ConversationStore, FileSender {
+) : ConversationStore, PickedFileSender {
     private val conversations = db.conversationDao()
     private val messages = db.messageDao()
     private val contacts = db.contactDao()
@@ -247,12 +248,12 @@ class MessageRepository @Inject constructor(
         return localId
     }
 
-    override suspend fun sendFile(conversationId: Long, uri: android.net.Uri, caption: String): Pair<SendFileResult, Long?> {
-        val (name, declared) = withContext(Dispatchers.IO) { queryNameAndSize(uri) }
+    override suspend fun sendFile(conversationId: Long, file: PickedFile, caption: String): Pair<SendFileResult, Long?> {
+        val (name, declared) = withContext(Dispatchers.IO) { file.nameAndSize() }
         if (declared > FileLimits.MAX_FILE) return SendFileResult.TooLarge to null
         if (declared > 0 && withContext(Dispatchers.IO) { freeSpace.bytes() } < declared + FileLimits.FREE_SPACE_MARGIN)
             return SendFileResult.NoSpace to null
-        val input = withContext(Dispatchers.IO) { runCatching { files.resolver.openInputStream(uri) }.getOrNull() }
+        val input = withContext(Dispatchers.IO) { runCatching { file.open() }.getOrNull() }
             ?: return SendFileResult.Unreadable to null
         return closing(input) { sendStream(conversationId, it, FileNames.sanitize(name), caption, thumb = null, w = 0, h = 0, original = false) }
     }
@@ -309,21 +310,6 @@ class MessageRepository @Inject constructor(
             else -> "img"
         }
         return "IMG_$stamp.$ext"
-    }
-
-    /** Display name and declared size from the provider; the size is -1 when unknown. */
-    private fun queryNameAndSize(uri: android.net.Uri): Pair<String, Long> {
-        val cols = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE)
-        runCatching {
-            files.resolver.query(uri, cols, null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    val n = c.getColumnIndex(cols[0]).takeIf { it >= 0 && !c.isNull(it) }?.let(c::getString)
-                    val sz = c.getColumnIndex(cols[1]).takeIf { it >= 0 && !c.isNull(it) }?.let(c::getLong) ?: -1L
-                    return (n ?: uri.lastPathSegment.orEmpty()) to sz
-                }
-            }
-        }
-        return uri.lastPathSegment.orEmpty() to -1L
     }
 
     /**
