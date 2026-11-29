@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
@@ -40,6 +41,12 @@ class PhotoTransfers @Inject constructor(
 
     /** The decrypted photo (JPEG as sent), or null while it is not here. Kept in memory only; the caller decodes it. */
     suspend fun photoBytes(localId: Long): ByteArray? = PhotoReaders.bytes(db, files, localId)
+
+    /**
+     * The decrypted photo as a stream (the one PhotoLoader decodes from), or null while it is not here. Nothing is
+     * held in memory or written out; the caller closes it. A photo can be up to 100 MP: decode from this, not [photoBytes].
+     */
+    suspend fun openPhoto(localId: Long): InputStream? = PhotoReaders.open(db, files, localId)
 }
 
 /** D156: the platform-independent part of PhotoLoader: decrypting a photo blob and the C21 decode bounds. */
@@ -55,6 +62,15 @@ object PhotoReaders {
         if (!f.exists() || (a.state != AttachmentState.DOWNLOADED && a.state != AttachmentState.UPLOADED &&
                 a.state != AttachmentState.UPLOADING && !AttachmentState.uploadFailed(a.state))) return@withContext null
         runCatching { BlobCipher.decrypt(f, a.key, a.blobKey).use { it.readBytes() } }.getOrNull()
+    }
+
+    /** A decrypting stream over the photo of message [localId] while its file is here, else null. The caller closes it. */
+    suspend fun open(db: OtterDatabase, files: MediaFiles, localId: Long): InputStream? = withContext(Dispatchers.IO) {
+        val a = db.attachmentDao().forMessage(localId) ?: return@withContext null
+        val f = files.file(a.file ?: return@withContext null)
+        if (!f.exists() || (a.state != AttachmentState.DOWNLOADED && a.state != AttachmentState.UPLOADED &&
+                a.state != AttachmentState.UPLOADING && !AttachmentState.uploadFailed(a.state))) return@withContext null
+        runCatching { BlobCipher.decrypt(f, a.key, a.blobKey) }.getOrNull()
     }
 
     /** inSampleSize for a [w]×[h] source shown at about [maxPx] (≤ 2× larger, never above 4096); null = refuse (C21). */

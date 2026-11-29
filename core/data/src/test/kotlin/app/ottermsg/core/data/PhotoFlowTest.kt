@@ -78,6 +78,10 @@ class PhotoFlowTest {
         assertNotNull(b.db.attachmentDao().forMessage(inMsg.localId)!!.thumb)
         eventually(what = "B downloads") { b.db.attachmentDao().forMessage(inMsg.localId)!!.state == AttachmentState.DOWNLOADED }
         assertArrayEquals(a.photoLoader.jpeg(local), b.photoLoader.jpeg(inMsg.localId))
+        // D156: the desktop decodes from the shared stream; same plaintext, nothing for a missing photo
+        assertArrayEquals(b.photoLoader.jpeg(inMsg.localId),
+            app.ottermsg.core.data.media.PhotoReaders.open(b.db, b.files, inMsg.localId)!!.use { it.readBytes() })
+        assertNull(app.ottermsg.core.data.media.PhotoReaders.open(b.db, b.files, -1))
         assertNotNull(b.photos.load(inMsg.localId, 200))
         val key = a.db.attachmentDao().forMessage(local)!!.blobKey
         eventually(what = "node deletes the blob after B's ack") { node.blobGone(key) }
