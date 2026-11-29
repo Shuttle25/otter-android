@@ -53,6 +53,8 @@ class MediaRepository @Inject constructor(
     private val dao = db.attachmentDao()
     /** DSK1: the shared engine side of files (download, cancel, observe, open for saving). */
     private val transfers = FileTransfers(db, media, files, messages, fileCheck, freeSpace)
+    /** D156: the shared engine side of photos (state, download). */
+    private val photos = PhotoTransfers(db, media, files)
 
     override fun observeFile(localId: Long): Flow<FileUi?> = transfers.observeFile(localId)
     override fun observeFiles(conversationId: Long): Flow<Map<Long, FileUi>> = transfers.observeFiles(conversationId)
@@ -73,18 +75,9 @@ class MediaRepository @Inject constructor(
         reader.use { downloads.save(share.name, FileNames.mimeFor(share.name), it) }
     }
 
-    override fun observe(conversationId: Long): Flow<Map<Long, AttachmentEntity>> =
-        dao.observeConversation(conversationId).map { list -> list.associateBy { it.messageLocalId } }
-
-    override fun observeOne(localId: Long): Flow<AttachmentEntity?> = dao.observeMessage(localId)
-
-    override suspend fun download(localId: Long) {
-        val a = dao.forMessage(localId) ?: return
-        if (a.state == AttachmentState.REMOTE || a.state == AttachmentState.FAILED) {
-            dao.update(a.copy(state = AttachmentState.QUEUED, attempts = 0, nextAttemptMs = 0))
-            media.kick()
-        }
-    }
+    override fun observe(conversationId: Long): Flow<Map<Long, AttachmentEntity>> = photos.observe(conversationId)
+    override fun observeOne(localId: Long): Flow<AttachmentEntity?> = photos.observeOne(localId)
+    override suspend fun download(localId: Long) = photos.download(localId)
 
     override suspend fun load(localId: Long, maxPx: Int): Bitmap? = loader.load(localId, maxPx)
     override suspend fun thumb(localId: Long): Bitmap? = loader.thumb(dao.forMessage(localId)?.thumb)

@@ -11,7 +11,6 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.max
 
 /** Decodes photos into memory only (D46): decrypts the encrypted original and samples it down to the size asked for. */
 @Singleton
@@ -48,14 +47,8 @@ class PhotoLoader @Inject constructor(private val db: OtterDatabase, private val
         bmp.also { cache.put(k, it) }
     }
 
-    /** Decoded JPEG bytes of the photo (gallery save). */
-    suspend fun jpeg(localId: Long): ByteArray? = withContext(Dispatchers.IO) {
-        val a = db.attachmentDao().forMessage(localId) ?: return@withContext null
-        val f = files.file(a.file ?: return@withContext null)
-        if (!f.exists() || (a.state != AttachmentState.DOWNLOADED && a.state != AttachmentState.UPLOADED &&
-                a.state != AttachmentState.UPLOADING && !AttachmentState.uploadFailed(a.state))) return@withContext null
-        runCatching { BlobCipher.decrypt(f, a.key, a.blobKey).use { it.readBytes() } }.getOrNull()
-    }
+    /** Decoded JPEG bytes of the photo (gallery save). D156: shared ([PhotoReaders]). */
+    suspend fun jpeg(localId: Long): ByteArray? = PhotoReaders.bytes(db, files, localId)
 
     /** The sender's thumbnail (≤ 16 KiB of JPEG, but its header can claim any size): bounded like a photo. */
     fun thumb(bytes: ByteArray?): Bitmap? = bytes?.let { b ->
@@ -70,18 +63,11 @@ class PhotoLoader @Inject constructor(private val db: OtterDatabase, private val
     fun clear() = cache.evictAll()
 
     companion object {
-        const val MAX_SOURCE_PIXELS = 100_000_000L
-        const val MAX_DECODED_EDGE = 4096
-        const val THUMB_MAX_PX = 256
+        const val MAX_SOURCE_PIXELS = PhotoReaders.MAX_SOURCE_PIXELS
+        const val MAX_DECODED_EDGE = PhotoReaders.MAX_DECODED_EDGE
+        const val THUMB_MAX_PX = PhotoReaders.THUMB_MAX_PX
 
         /** inSampleSize for a [w]×[h] source shown at about [maxPx] (≤ 2× larger, never above 4096); null = refuse (C21). */
-        fun sampleFor(w: Int, h: Int, maxPx: Int): Int? {
-            if (w <= 0 || h <= 0 || w.toLong() * h > MAX_SOURCE_PIXELS) return null
-            val edge = max(w, h)
-            var s = 1
-            while (edge / (s * 2) >= minOf(maxPx, MAX_DECODED_EDGE)) s *= 2
-            while (edge / s > MAX_DECODED_EDGE) s *= 2
-            return s
-        }
+        fun sampleFor(w: Int, h: Int, maxPx: Int): Int? = PhotoReaders.sampleFor(w, h, maxPx)
     }
 }
