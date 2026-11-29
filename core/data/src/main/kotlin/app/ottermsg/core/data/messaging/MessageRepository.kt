@@ -103,6 +103,9 @@ class MessageRepository @Inject constructor(
     private val settings: Settings = Settings(db.settingsDao()),
     private val sealer: FileSealer = FileSealer(),
     private val freeSpace: FreeSpace = FreeSpace { Long.MAX_VALUE },
+    /** DSK1 seams (phone: AndroidExifStripper, AndroidMimeTypes). */
+    private val stripper: ExifStripper,
+    private val mimes: app.ottermsg.core.data.media.MimeTypes,
 ) : ConversationStore, FileSender {
     private val conversations = db.conversationDao()
     private val messages = db.messageDao()
@@ -268,7 +271,7 @@ class MessageRepository @Inject constructor(
     override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> {
         val length = withContext(Dispatchers.IO) { file.length() }
         if (length > FileLimits.MAX_FILE) return SendFileResult.TooLarge to null
-        val mime = withContext(Dispatchers.IO) { ExifStripper.mimeOf(file) } ?: return SendFileResult.Unreadable to null
+        val mime = withContext(Dispatchers.IO) { stripper.mimeOf(file) } ?: return SendFileResult.Unreadable to null
         if (!asIs && !ExifStripper.cleanable(mime)) return SendFileResult.NeedsChoice to null
         val copy = !asIs && !withContext(Dispatchers.IO) { files.owns(file) }
         val need = length * (if (asIs) 1 else if (copy) 3 else 2) + FileLimits.FREE_SPACE_MARGIN
@@ -278,7 +281,7 @@ class MessageRepository @Inject constructor(
             val cleaned: Any = withContext(Dispatchers.IO) {
                 try {
                     if (copy) file.copyTo(work, overwrite = true)
-                    if (asIs) ExifStripper.Result.Stripped else ExifStripper.strip(work, mime)
+                    if (asIs) ExifStripper.Result.Stripped else stripper.strip(work, mime)
                 } catch (e: java.io.IOException) {
                     if (e.message.orEmpty().contains("ENOSPC") || freeSpace.bytes() < FileLimits.FREE_SPACE_MARGIN) SendFileResult.NoSpace
                     else SendFileResult.Unreadable
@@ -359,7 +362,7 @@ class MessageRepository @Inject constructor(
                 is FileSealer.Result.Ok -> sealed
                 else -> error("unexpected $sealed")
             }
-            val mime = FileNames.mimeFor(name)
+            val mime = mimes.forName(name)
             // D147: hashes from the seal (the parts aren't read again); signing stays off the caller's thread too
             val parts = withContext(Dispatchers.IO) {
                 ok.parts.mapIndexed { i, p ->

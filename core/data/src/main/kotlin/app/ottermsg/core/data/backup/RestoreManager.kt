@@ -72,6 +72,7 @@ class RestoreManager @Inject constructor(
     private val db: OtterDatabase, private val connector: NodeConnector, private val vault: SeedVault,
     private val accounts: AccountRepository, private val settings: Settings, private val clock: Clock,
     @param:AllowPlaintext private val allowPlaintext: Boolean,
+    private val fileCheck: app.ottermsg.core.data.media.FileShareCheck,
 ) : Restorer {
     /** Key derivation; tests swap in cheap parameters (the profile's numbers are ignored then). */
     internal var derive: (String, ByteArray, BackupKeys.Profile) -> BackupKeys.Keys = { pw, salt, p -> BackupKeys.derive(pw, salt, p) }
@@ -223,7 +224,7 @@ class RestoreManager @Inject constructor(
             download(api, tagged, password, api.backupAuth(tagged), SigContext.of(networkPub, m))
         }
         if (!d.snapshot.seed.toByteArray().contentEquals(me.seed)) throw RestoreError.Corrupt
-        SnapshotCodec.import(d.snapshot, db, settings)
+        SnapshotCodec.import(d.snapshot, db, settings, fileCheck)
         keepBackupOn(d)
     }
 
@@ -250,7 +251,7 @@ class RestoreManager @Inject constructor(
             settings.setRestorePending(true)
             settings.setNetworkPub(net.networkPub)
             db.manifestDao().insert(ManifestEntity(net.manifest.version, net.raw, receivedMs = now))
-            SnapshotCodec.import(s, db, settings)
+            SnapshotCodec.import(s, db, settings, fileCheck)
             if (d != null) keepBackupOn(d)
         }
         accounts.load()

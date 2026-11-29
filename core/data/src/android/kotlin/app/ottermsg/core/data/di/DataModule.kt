@@ -67,7 +67,11 @@ object DataModule {
     @Provides fun fileStore(r: MediaRepository): app.ottermsg.core.data.media.FileStore = r
     @Provides fun fileSender(r: MessageRepository): app.ottermsg.core.data.media.FileSender = r
     @Provides fun fileSealer(): app.ottermsg.core.data.media.FileSealer = app.ottermsg.core.data.media.FileSealer()
-    @Provides fun fileShareCheck(): app.ottermsg.core.data.media.FileShareCheck = app.ottermsg.core.data.media.FileShareCheck()
+    @Provides fun fileShareCheck(): app.ottermsg.core.data.media.FileShareCheck = app.ottermsg.core.data.media.FileShareCheck(
+        mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder)
+    @Provides fun mimeTypes(): app.ottermsg.core.data.media.MimeTypes = app.ottermsg.core.data.media.AndroidMimeTypes
+    @Provides fun photoPrep(p: app.ottermsg.core.data.media.AndroidPhotoPrep): app.ottermsg.core.data.media.PhotoPrep = p
+    @Provides fun exifStripper(): app.ottermsg.core.data.media.ExifStripper = app.ottermsg.core.data.media.AndroidExifStripper
     @Provides fun freeSpace(@dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context): app.ottermsg.core.data.media.FreeSpace =
         app.ottermsg.core.data.media.FreeSpace { android.os.StatFs(context.filesDir.path).availableBytes }
     @Provides @CacheDir fun cacheDir(@dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context): java.io.File =

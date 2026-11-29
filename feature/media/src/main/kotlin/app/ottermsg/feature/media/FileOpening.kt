@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import app.ottermsg.core.data.media.FileKind
 import app.ottermsg.core.data.media.FileNames
+import app.ottermsg.core.data.media.mimeFor
 import app.ottermsg.core.data.media.FileState
 import app.ottermsg.core.ui.theme.OtterTheme
 

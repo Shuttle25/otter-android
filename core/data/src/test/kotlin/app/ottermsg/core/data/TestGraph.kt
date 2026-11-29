@@ -21,7 +21,6 @@ import app.ottermsg.core.data.media.MediaRepository
 import app.ottermsg.core.data.media.MediaTransfers
 import app.ottermsg.core.data.media.NetworkInfo
 import app.ottermsg.core.data.media.PhotoLoader
-import app.ottermsg.core.data.media.PhotoPrep
 import app.ottermsg.core.data.profile.ProfileRepository
 import app.ottermsg.core.data.registration.NodeConnector
 import app.ottermsg.core.data.registration.Registration
@@ -83,7 +82,7 @@ class TestGraph(
     val photoLoader = PhotoLoader(db, files)
     val gallery = GallerySaver(ApplicationProvider.getApplicationContext(), photoLoader)
     val media = MediaTransfers(db, accounts, files, settings, NetworkInfo { unmetered }, gallery, outbox, clock)
-    val incomingPhotos = IncomingPhotos(db, files, settings, media, app.ottermsg.core.data.media.FileShareCheck(slice = fileSlice))
+    val incomingPhotos = IncomingPhotos(db, files, settings, media, app.ottermsg.core.data.media.FileShareCheck(slice = fileSlice, mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
     val applier = GroupApplier(db, accounts, directory, clock)
     val resets = app.ottermsg.core.data.messaging.SessionResets(db, signal, outbox, clock)
     val live = app.ottermsg.core.data.location.LiveLocationApplier(db, clock)
@@ -95,11 +94,12 @@ class TestGraph(
         .apply { derive = { pw, salt, _ -> app.ottermsg.core.crypto.BackupKeys.derive(pw, salt, mKib = 1024, t = 1, p = 1) } }
     /** Free bytes on the data partition as the repository sees them. */
     @Volatile var freeBytes = Long.MAX_VALUE
-    val messages = MessageRepository(db, accounts, outbox, clock, files, PhotoPrep(), media, alerts,
-        sealer = app.ottermsg.core.data.media.FileSealer(slice = fileSlice), freeSpace = { freeBytes })
+    val messages = MessageRepository(db, accounts, outbox, clock, files, app.ottermsg.core.data.media.AndroidPhotoPrep(), media, alerts,
+        sealer = app.ottermsg.core.data.media.FileSealer(slice = fileSlice), freeSpace = { freeBytes },
+        stripper = app.ottermsg.core.data.media.AndroidExifStripper, mimes = app.ottermsg.core.data.media.AndroidMimeTypes)
     val photos = MediaRepository(db, photoLoader, gallery, media, files, ApplicationProvider.getApplicationContext(),
         app.ottermsg.core.data.media.DownloadsSaver(ApplicationProvider.getApplicationContext()), messages,
-        app.ottermsg.core.data.media.FileShareCheck(slice = fileSlice), { freeBytes })
+        app.ottermsg.core.data.media.FileShareCheck(slice = fileSlice, mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder), { freeBytes })
     /** Counts SendTrigger.now() calls (the app wakes WakeScheduler there). */
     val sendTriggers = java.util.concurrent.atomic.AtomicInteger()
     val location = app.ottermsg.core.data.location.LocationSender(db, outbox, messages, accounts, clock,
@@ -119,7 +119,8 @@ class TestGraph(
         }
     }
     val registration get() = Registration(db, connector, SeedVault(XorWrapper), accounts, settings, clock, allowPlaintext = true)
-    val restore get() = app.ottermsg.core.data.backup.RestoreManager(db, connector, SeedVault(XorWrapper), accounts, settings, clock, allowPlaintext = true)
+    val restore get() = app.ottermsg.core.data.backup.RestoreManager(db, connector, SeedVault(XorWrapper), accounts, settings, clock, allowPlaintext = true,
+        fileCheck = app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
         .apply { derive = { pw, salt, _ -> app.ottermsg.core.crypto.BackupKeys.derive(pw, salt, mKib = 1024, t = 1, p = 1) } }
     /** The engine's own connections (start / acquire) reach [node] through this. */
     val transport = FakeNodeTransport(node)

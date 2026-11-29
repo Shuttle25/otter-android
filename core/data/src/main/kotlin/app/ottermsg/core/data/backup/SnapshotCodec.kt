@@ -100,7 +100,7 @@ object SnapshotCodec {
      * hold contacts, chats and newer group states, which are kept (rows are merged, never replaced by older ones).
      * The account row is written by RestoreManager.
      */
-    suspend fun import(s: BackupSnapshot, db: OtterDatabase, settings: Settings) = db.tx {
+    suspend fun import(s: BackupSnapshot, db: OtterDatabase, settings: Settings, check: FileShareCheck) = db.tx {
         s.contactsList.forEach { c ->
             db.contactDao().upsert(ContactEntity(c.userId.toByteArray(), c.username, c.displayName, c.accountPub.toByteArray(),
                 c.identityPub.toByteArray(), c.verified, c.identityChanged, c.revoked, c.entryVersion))
@@ -121,7 +121,7 @@ object SnapshotCodec {
             val status = if (m.outgoing && m.status == MessageStatus.PENDING) MessageStatus.FAILED else m.status
             val data = m.systemData.toByteArray().takeIf { it.isNotEmpty() }
             // D147: a file share is checked like a received one; one that fails shows «Не удалось прочитать файл»
-            val file = if (m.kind == MessageKind.FILE) IncomingAttachments.restored(data) else null
+            val file = if (m.kind == MessageKind.FILE) IncomingAttachments.restored(data, check) else null
             val local = db.messageDao().insert(MessageEntity(messageId = m.messageId.toByteArray(), conversationId = cid,
                 senderId = m.senderId.toByteArray(), outgoing = m.outgoing, sentMs = m.sentMs, receivedMs = m.receivedMs,
                 body = IncomingAttachments.fileBody(file) ?: m.body, status = status, kind = m.kind, readReceiptSent = m.readReceiptSent,
@@ -130,7 +130,7 @@ object SnapshotCodec {
             if (file is FileShareCheck.Result.Valid) {
                 val f = file.share
                 db.attachmentDao().insert(AttachmentEntity(messageLocalId = local, partIndex = 0, blobKey = ByteArray(32), key = ByteArray(32),
-                    digest = ByteArray(32), size = 0, mime = FileNames.mimeFor(f.name), width = f.width, height = f.height,
+                    digest = ByteArray(32), size = 0, mime = check.mimes.forName(f.name), width = f.width, height = f.height,
                     thumb = f.thumbnail.toByteArray().takeIf { it.isNotEmpty() }, file = null, state = AttachmentState.NOT_IN_BACKUP))
             } else if (m.kind != MessageKind.FILE && m.hasAttachment()) {
                 val a = m.attachment

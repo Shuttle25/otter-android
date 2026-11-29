@@ -42,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarResult
 import app.ottermsg.core.data.calls.CallNotice
 import app.ottermsg.core.data.media.FileNames
+import app.ottermsg.core.data.media.mimeFor
 import app.ottermsg.core.data.media.FileState
 import app.ottermsg.core.data.media.FileUi
 import androidx.compose.material3.AlertDialog
