@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.backup
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.data.account.LocalAccount
 import app.ottermsg.core.data.bs
 import app.ottermsg.core.data.media.FileNames
@@ -100,7 +100,7 @@ object SnapshotCodec {
      * hold contacts, chats and newer group states, which are kept (rows are merged, never replaced by older ones).
      * The account row is written by RestoreManager.
      */
-    suspend fun import(s: BackupSnapshot, db: OtterDatabase, settings: Settings) = db.withTransaction {
+    suspend fun import(s: BackupSnapshot, db: OtterDatabase, settings: Settings) = db.tx {
         s.contactsList.forEach { c ->
             db.contactDao().upsert(ContactEntity(c.userId.toByteArray(), c.username, c.displayName, c.accountPub.toByteArray(),
                 c.identityPub.toByteArray(), c.verified, c.identityChanged, c.revoked, c.entryVersion))

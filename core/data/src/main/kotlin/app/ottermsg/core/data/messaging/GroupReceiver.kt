@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.messaging
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.bs
@@ -90,7 +90,7 @@ class GroupReceiver @Inject constructor(
     suspend fun onGroupReceipt(author: ByteArray, messageId: ByteArray, type: ReceiptMessage.Type): Boolean {
         val m = messages.byMessageId(messageId)?.takeIf { it.outgoing } ?: return false
         if (conversations.get(m.conversationId)?.type != ConversationType.GROUP) return false
-        db.withTransaction {
+        db.tx {
             val now = clock.now()
             if (type == ReceiptMessage.Type.READ) recipients.setRead(m.localId, author, now) else recipients.setDelivered(m.localId, author, now)
             val c = recipients.counts(m.localId)
@@ -108,7 +108,7 @@ class GroupReceiver @Inject constructor(
     suspend fun expirePending() {
         for (p in groups.pendingEnvelopesBefore(clock.now() - PENDING_SHOW_AFTER_MS)) {
             if (expired(p)) { groups.deletePendingEnvelope(p.recordKey); continue }
-            db.withTransaction {
+            db.tx {
                 val cid = p.groupId?.let { conversations.byGroup(it)?.id } ?: guessConversation(p.sender)
                 val event = GroupEvent.newBuilder().setType(GroupEvent.Type.UNDECRYPTABLE).setActor(bs(p.sender)).build()
                 messages.insert(MessageEntity(messageId = ByteArray(16).also(rng::nextBytes), conversationId = cid, senderId = p.sender,
@@ -204,7 +204,7 @@ class GroupReceiver @Inject constructor(
         }
         if (!g.iAmMember || groups.isMember(gid, me) == 0) { log.info("group message dropped: not a member"); return }
         var cidOut = 0L
-        val inserted = db.withTransaction {
+        val inserted = db.tx {
             val cid = conversations.getOrCreateGroupConversation(gid, g.name, clock.now())
             cidOut = cid
             val sent = if (content.sentMs > 0) content.sentMs else clock.now()

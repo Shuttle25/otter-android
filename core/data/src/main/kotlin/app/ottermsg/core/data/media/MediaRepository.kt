@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 import android.content.Context
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.crypto.BlobCipher
 import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.database.entity.MessageEntity
@@ -66,7 +66,7 @@ class MediaRepository @Inject constructor(
         val need = dao.parts(localId).filter(::wanted).sumOf { it.size }
         if (need == 0L) return DownloadResult.NotAvailable
         if (withContext(Dispatchers.IO) { freeSpace.bytes() } < need + FileLimits.FREE_SPACE_MARGIN) return DownloadResult.NoSpace
-        val queued = db.withTransaction {
+        val queued = db.tx {
             dao.parts(localId).filter(::wanted)
                 .onEach { dao.update(it.copy(state = AttachmentState.QUEUED, attempts = 0, nextAttemptMs = 0)) }.isNotEmpty()
         }
@@ -81,7 +81,7 @@ class MediaRepository @Inject constructor(
             if (m.status == MessageStatus.PENDING) messages.deleteLocal(localId)
             return
         }
-        val names = db.withTransaction {
+        val names = db.tx {
             dao.parts(localId).filter { it.state == AttachmentState.QUEUED }.mapNotNull { p ->
                 dao.update(p.copy(state = AttachmentState.REMOTE, doneChunks = 0, attempts = 0, nextAttemptMs = 0))
                 p.file

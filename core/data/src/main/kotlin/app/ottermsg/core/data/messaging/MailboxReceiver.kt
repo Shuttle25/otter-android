@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.messaging
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.crypto.RecordCodec
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.data.account.AccountRepository
@@ -126,7 +126,7 @@ class MailboxReceiver @Inject constructor(
                 Content.BodyCase.SESSION_RESET -> { resets.onReceived(sender.userId); markSeen(key); acks += key; continue }
                 else -> {}
             }
-            val shown = db.withTransaction {
+            val shown = db.tx {
                 seen.insert(SeenEnvelopeEntity(key, clock.now() + SEEN_TTL_MS)) // C15: seen commits with the message
                 // A receipt never creates a chat (group members we never wrote to send receipts too).
                 val cid = if (content?.bodyCase == Content.BodyCase.RECEIPT) conversations.byPeer(sender.userId)?.id ?: -1L

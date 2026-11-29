@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.group
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.directory.Membership
@@ -61,7 +61,7 @@ class GroupRevocations @Inject constructor(
                 val key = "${c.userId.hex()}:${gid.hex()}"
                 if (key in done) continue
                 if ("$key:rotated" !in done) {
-                    db.withTransaction {
+                    db.tx {
                         dao.deleteMyDistribution(gid) // the next group send makes a fresh key, shared with the rest only
                         dao.clearShared(gid)
                     }

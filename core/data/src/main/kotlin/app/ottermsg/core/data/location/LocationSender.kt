@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.location
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.bs
@@ -63,17 +63,17 @@ class LocationSender @Inject constructor(
     }
 
     private suspend fun update(shareId: ByteArray, fix: Fix?, stopped: Boolean): Boolean {
-        val queued = db.withTransaction {
-            val row = shares.get(shareId) ?: return@withTransaction false
-            if (!row.outgoing || row.stopped) return@withTransaction false
+        val queued = db.tx {
+            val row = shares.get(shareId) ?: return@tx false
+            if (!row.outgoing || row.stopped) return@tx false
             val now = clock.now()
             // marked stopped even when nothing is sent below (share already over, conversation gone, left the group)
             if (stopped) shares.markStopped(shareId)
             // past its end the receivers already show it as over and the record would be dropped unsent
-            if (row.liveUntilMs <= now) return@withTransaction false
-            val conv = db.conversationDao().get(row.conversationId) ?: return@withTransaction false
+            if (row.liveUntilMs <= now) return@tx false
+            val conv = db.conversationDao().get(row.conversationId) ?: return@tx false
             val gid = conv.groupId
-            if (gid != null && db.groupDao().get(gid)?.iAmMember != true) return@withTransaction false
+            if (gid != null && db.groupDao().get(gid)?.iAmMember != true) return@tx false
             val f = fix ?: Fix(row.latE7, row.lonE7, row.accuracyM, row.headingDeg, row.speedCms, row.fixMs)
             val u = LocationUpdate.newBuilder().setMessageId(bs(shareId)).setLatE7(f.latE7).setLonE7(f.lonE7)
                 .setAccuracyM(f.accuracyM).setHeadingDeg(f.headingDeg).setSpeedCms(f.speedCms).setFixMs(f.fixMs).setStopped(stopped)

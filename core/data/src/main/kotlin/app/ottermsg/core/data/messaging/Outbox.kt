@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.messaging
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.crypto.RecordCodec
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.data.account.AccountRepository
@@ -90,7 +90,7 @@ class Outbox @Inject constructor(
                 e.status in setOf(Status.STATUS_INVALID, Status.STATUS_NOT_FOUND))
             if (permanent) {
                 if (item.groupId != null && item.recipientUserId.isNotEmpty()) groupSender.forgetShare(item)
-                db.withTransaction {
+                db.tx {
                     item.messageLocalId?.let { messages.markFailed(it) }
                     outbox.delete(item.id)
                 }
@@ -109,7 +109,7 @@ class Outbox @Inject constructor(
         if (item.expiresMs in 1..clock.now()) { outbox.delete(item.id); return } // a live location past its expiry (D140)
         val groupId = checkNotNull(item.groupId)
         val nobodyLeft: suspend () -> Unit = {
-            db.withTransaction {
+            db.tx {
                 item.messageLocalId?.let { messages.advanceStatusLocal(it, MessageStatus.SENT) }
                 outbox.delete(item.id)
             }
@@ -191,7 +191,7 @@ class Outbox @Inject constructor(
 
     /** The account was disabled (verified): nothing will be sent again; unsent messages show as failed. */
     suspend fun cancelAll() = mutex.withLock {
-        db.withTransaction {
+        db.tx {
             outbox.unsentMessageIds().forEach { messages.markFailed(it) }
             outbox.deleteAll()
         }
@@ -199,7 +199,7 @@ class Outbox @Inject constructor(
 
     private suspend fun afterSend(item: OutboxEntity) {
         val localId = item.messageLocalId
-        db.withTransaction {
+        db.tx {
             when {
                 item.sentMs != null -> outbox.markResent(item.id) // 24 h without a receipt: re-sent once
                 localId != null -> { // data message: keep until a receipt arrives (or 7 days)

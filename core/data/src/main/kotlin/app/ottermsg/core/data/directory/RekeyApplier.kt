@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.directory
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.crypto.RekeyVerifier
 import app.ottermsg.core.crypto.SigContext
 import app.ottermsg.core.data.Clock
@@ -64,7 +64,7 @@ class RekeyApplier @Inject constructor(private val db: OtterDatabase, private va
         }
     }
 
-    private suspend fun moveChat(old: ByteArray, new: ByteArray) = db.withTransaction {
+    private suspend fun moveChat(old: ByteArray, new: ByteArray) = db.tx {
         val contacts = db.contactDao()
         val prev = contacts.get(old)
         if (prev != null) {

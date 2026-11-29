@@ -1,6 +1,6 @@
 package app.ottermsg.core.data.backup
 
-import androidx.room.withTransaction
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.crypto.BackupKeys
 import app.ottermsg.core.crypto.Bip39
 import app.ottermsg.core.crypto.BlobCipher
@@ -243,7 +243,7 @@ class RestoreManager @Inject constructor(
         val seed = s.seed.toByteArray()
         val userId = Ids.id16(SeedKeys.accountKeyPair(seed).publicKey)
         val now = clock.now()
-        db.withTransaction {
+        db.tx {
             db.accountDao().insert(AccountEntity(userId, s.username, s.displayName, vault.wrap(seed), s.registeredMs))
             settings.setRegistrationId(SecureRandom().nextInt(16380) + 1) // a new install (D52)
             settings.setInstalledMs(now)
