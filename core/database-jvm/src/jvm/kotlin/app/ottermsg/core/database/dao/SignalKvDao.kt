@@ -10,14 +10,16 @@ import kotlinx.coroutines.runBlocking
 /**
  * DSK1: desktop side of the phone's SignalKvDao (src/android/kotlin), same blocking API for libsignal store callbacks.
  * Room allows blocking DAO functions only when it targets Android, so on desktop the queries are suspend and the
- * public calls block on them. Caveat for DSK2: a call made inside OtterDatabase.tx { } runs outside that transaction's
- * connection and would wait for it (the phone's Registration does this); DSK2 must route that path differently.
+ * public calls block on them. Caveat: a blocking call made inside OtterDatabase.tx { } runs outside that transaction's
+ * connection and would wait for it, so none may be made there on desktop; registration uses the suspend putAll.
  */
 @Dao abstract class SignalKvDao {
     @Query("SELECT v FROM signal_kv WHERE table_id = :t AND k = :k") protected abstract suspend fun getAsync(t: Int, k: String): ByteArray?
     @Insert(onConflict = OnConflictStrategy.REPLACE) protected abstract suspend fun putAsync(e: SignalKvEntity)
     @Query("DELETE FROM signal_kv WHERE table_id = :t AND k = :k") protected abstract suspend fun deleteAsync(t: Int, k: String)
     @Query("SELECT k FROM signal_kv WHERE table_id = :t") protected abstract suspend fun keysAsync(t: Int): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun putAll(es: List<SignalKvEntity>)
 
     fun get(t: Int, k: String): ByteArray? = runBlocking { getAsync(t, k) }
     fun put(e: SignalKvEntity) = runBlocking { putAsync(e) }

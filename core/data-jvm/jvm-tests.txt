@@ -16,6 +16,7 @@ app/ottermsg/core/data/FakeNodeVisibilityTest.kt
 app/ottermsg/core/data/FileSealerTest.kt
 app/ottermsg/core/data/ForegroundSyncTest.kt
 app/ottermsg/core/data/location/UpdatePolicyTest.kt
+app/ottermsg/core/data/media/ExifContainersTest.kt
 app/ottermsg/core/data/network/NetworkStatusTest.kt
 app/ottermsg/core/data/news/ApkUpdaterTest.kt
 app/ottermsg/core/data/news/NewsTextTest.kt
