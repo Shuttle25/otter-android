@@ -61,6 +61,12 @@ object DataModule {
     @Provides fun groupStore(r: GroupRepository): GroupStore = r
     @Provides fun networkInfo(n: AndroidNetworkInfo): NetworkInfo = n
     @Provides fun photoStore(r: MediaRepository): PhotoStore = r
+    @Provides fun fileStore(r: MediaRepository): app.ottermsg.core.data.media.FileStore = r
+    @Provides fun fileSender(r: MessageRepository): app.ottermsg.core.data.media.FileSender = r
+    @Provides fun fileSealer(): app.ottermsg.core.data.media.FileSealer = app.ottermsg.core.data.media.FileSealer()
+    @Provides fun fileShareCheck(): app.ottermsg.core.data.media.FileShareCheck = app.ottermsg.core.data.media.FileShareCheck()
+    @Provides fun freeSpace(@dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context): app.ottermsg.core.data.media.FreeSpace =
+        app.ottermsg.core.data.media.FreeSpace { android.os.StatFs(context.filesDir.path).availableBytes }
     @Provides @CacheDir fun cacheDir(@dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context): java.io.File =
         context.cacheDir
     @Provides fun updateDownloader(u: app.ottermsg.core.data.news.ApkUpdater): app.ottermsg.core.data.news.UpdateDownloader = u
@@ -68,6 +74,8 @@ object DataModule {
     @Provides fun callStarter(m: app.ottermsg.core.data.calls.CallManager): app.ottermsg.core.data.calls.CallStarter = m
     @Provides fun callTransport(s: app.ottermsg.core.data.calls.CallSignaling): app.ottermsg.core.data.calls.CallTransport = s
     @Provides fun callLink(l: app.ottermsg.core.data.calls.SyncCallLink): app.ottermsg.core.data.calls.CallLink = l
+    @Provides fun transferLink(l: app.ottermsg.core.data.media.EngineTransferLink): app.ottermsg.core.data.media.TransferLink = l
+    @Provides fun sharedMedia(m: app.ottermsg.core.data.media.SharedMedia): app.ottermsg.core.data.media.SharedMediaSource = m
     @Provides fun newsKeys(m: app.ottermsg.core.data.sync.ManifestUpdater): app.ottermsg.core.data.sync.NewsKeys = m
     @Provides fun sigContexts(m: app.ottermsg.core.data.sync.ManifestUpdater): app.ottermsg.core.data.sync.SigContexts = m
 }

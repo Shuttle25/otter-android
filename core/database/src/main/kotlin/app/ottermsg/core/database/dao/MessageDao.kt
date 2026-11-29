@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.Flow
     @Query("UPDATE messages SET status = ${MessageStatus.FAILED} WHERE local_id = :localId") suspend fun markFailed(localId: Long)
     @Query("UPDATE messages SET status = ${MessageStatus.PENDING} WHERE local_id = :localId AND status = ${MessageStatus.FAILED}")
     suspend fun resetFailed(localId: Long): Int
-    @Query("SELECT * FROM messages WHERE conversation_id = :cid AND outgoing = 0 AND kind IN (${MessageKind.TEXT}, ${MessageKind.PHOTO}, ${MessageKind.LOCATION}) AND read_receipt_sent = 0")
+    @Query("SELECT * FROM messages WHERE conversation_id = :cid AND outgoing = 0 AND kind IN (${MessageKind.TEXT}, ${MessageKind.PHOTO}, ${MessageKind.LOCATION}, ${MessageKind.FILE}) AND read_receipt_sent = 0")
     suspend fun unreadReceiptsPending(cid: Long): List<MessageEntity>
     @Query("UPDATE messages SET read_receipt_sent = 1 WHERE local_id IN (:ids)") suspend fun markReadReceiptSent(ids: List<Long>)
     @Query("DELETE FROM messages WHERE local_id = :localId") suspend fun delete(localId: Long)
@@ -39,4 +39,15 @@ import kotlinx.coroutines.flow.Flow
     @Query("SELECT * FROM messages WHERE conversation_id = :cid ORDER BY sent_ms, local_id") suspend fun forConversation(cid: Long): List<MessageEntity>
     /** A re-key (D111): the messages of chat [from] join chat [to]. */
     @Query("UPDATE messages SET conversation_id = :to WHERE conversation_id = :from") suspend fun moveConversation(from: Long, to: Long)
+
+    /** D149 shared media, newest first (a deleted message's row is gone). Photo/file split is decided from system_data. */
+    @Query("""SELECT * FROM messages WHERE conversation_id = :cid AND kind IN (${MessageKind.PHOTO}, ${MessageKind.FILE})
+              ORDER BY sent_ms DESC, local_id DESC""")
+    fun observeMediaAndFiles(cid: Long): Flow<List<MessageEntity>>
+    @Query("SELECT * FROM messages WHERE conversation_id = :cid AND kind = ${MessageKind.LOCATION} ORDER BY sent_ms DESC, local_id DESC")
+    fun observePlaces(cid: Long): Flow<List<MessageEntity>>
+    /** Bodies that may hold a link or `@username`; the links themselves are found in Kotlin. */
+    @Query("""SELECT * FROM messages WHERE conversation_id = :cid AND kind IN (${MessageKind.TEXT}, ${MessageKind.PHOTO}, ${MessageKind.FILE})
+              AND (body LIKE '%http://%' OR body LIKE '%https://%' OR body LIKE '%@%') ORDER BY sent_ms DESC, local_id DESC""")
+    fun observeLinkCandidates(cid: Long): Flow<List<MessageEntity>>
 }

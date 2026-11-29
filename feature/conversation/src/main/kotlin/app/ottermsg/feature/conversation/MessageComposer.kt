@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -37,13 +38,15 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import app.ottermsg.core.ui.theme.Dimens
 
 /**
- * Guide §7: attach button (📎, D143) at the start with «Фото» (gallery) and «Местоположение» (the picker), a growing 1–5 line field (Enter = new line) with the camera as its trailing
+ * Guide §7: attach button (📎, D143) at the start with «Фото» (gallery), «Файл» (D147) and «Местоположение» (the picker), a growing 1–5 line field (Enter = new line) with the camera as its trailing
  * icon, and a round 48 dp send button, disabled when blank or while sending. Photo buttons work with an empty field.
  */
 @Composable
 fun MessageComposer(
     text: String, sending: Boolean, onText: (String) -> Unit, onSend: () -> Unit, modifier: Modifier = Modifier,
     onPickPhoto: () -> Unit = {}, onTakePhoto: () -> Unit = {}, onPickLocation: () -> Unit = {},
+    /** 📎 → «Файл» (D147): the system document picker. */
+    onPickFile: () -> Unit = {},
 ) {
     var attach by remember { mutableStateOf(false) }
     Row(modifier.fillMaxWidth().padding(horizontal = Dimens.s8, vertical = Dimens.s8),
@@ -57,6 +60,9 @@ fun MessageComposer(
                 DropdownMenuItem(text = { Text(stringResource(R.string.conv_attach_photo)) },
                     leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, contentDescription = null) },
                     onClick = { attach = false; onPickPhoto() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.conv_attach_file)) },
+                    leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+                    onClick = { attach = false; onPickFile() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.conv_attach_location)) },
                     leadingIcon = { Icon(Icons.Outlined.LocationOn, contentDescription = null) },
                     onClick = { attach = false; onPickLocation() })

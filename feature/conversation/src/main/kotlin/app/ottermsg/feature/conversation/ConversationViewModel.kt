@@ -13,7 +13,14 @@ import app.ottermsg.core.data.calls.Peer
 import app.ottermsg.core.data.directory.FoundPerson
 import app.ottermsg.core.data.directory.PersonFinder
 import app.ottermsg.core.data.directory.UsernameLookup
+import app.ottermsg.core.data.media.DownloadResult
+import app.ottermsg.core.data.di.ApplicationScope
+import app.ottermsg.core.data.media.FileReaders
+import app.ottermsg.core.data.media.FileSender
+import app.ottermsg.core.data.media.FileStore
+import app.ottermsg.core.data.media.FileUi
 import app.ottermsg.core.data.media.PhotoStore
+import app.ottermsg.core.data.media.SendFileResult
 import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.data.messaging.GroupView
 import app.ottermsg.core.data.push.ActiveConversation
@@ -38,7 +45,11 @@ import app.ottermsg.feature.location.LiveShareStopper
 import app.ottermsg.feature.location.LocationMapping
 import app.ottermsg.feature.location.LocationUi
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -97,6 +108,9 @@ data class ConversationUi(
 
 enum class PhotoEvent { Unreadable, Saved, SaveFailed }
 
+/** D147: snackbars of the file actions. */
+enum class FileEvent { TooLarge, NoSpace, Unreadable, NotMember, Saved, SaveFailed }
+
 /** The «Обновить» row of a news message with an app update (D68). */
 sealed interface UpdateUi {
     data object Idle : UpdateUi
@@ -127,7 +141,9 @@ fun conversationUi(
             else -> title
         }
         val location = it.kind == MessageKind.LOCATION
-        MessageUi(it.localId, it.outgoing, if (location) "" else it.body, it.sentMs, it.status, it.kind == MessageKind.SYSTEM_UNDECRYPTABLE, author,
+        // D147: a file shows its caption, never the fallback line an older app stored as the body
+        val text = when { location -> ""; it.kind == MessageKind.FILE -> FileReaders.caption(it); else -> it.body }
+        MessageUi(it.localId, it.outgoing, text, it.sentMs, it.status, it.kind == MessageKind.SYSTEM_UNDECRYPTABLE, author,
             authorKey = if (it.outgoing) "me" else it.senderId.hex(),
             event = if (it.kind == MessageKind.SYSTEM_GROUP) parseGroupEvent(it.systemData) else null,
             inGroup = isGroup && !it.outgoing,
@@ -138,7 +154,8 @@ fun conversationUi(
             memberNote = if (it.kind == MessageKind.SYSTEM_MEMBER) it.systemData?.decodeToString() ?: "" else null,
             keyChangedName = if (it.kind == MessageKind.SYSTEM_KEY_CHANGED) (names[it.senderId.hex()] ?: title) else null,
             location = if (location) it.messageId.hex().let { id ->
-                LocationMapping.ui(it.systemData, id, liveById[id], now, zone) ?: LocationUi.unreadable(id) } else null)
+                LocationMapping.ui(it.systemData, id, liveById[id], now, zone) ?: LocationUi.unreadable(id) } else null,
+            file = if (it.kind == MessageKind.FILE) it.localId else null)
     }
     return ConversationUi(true, title, conv?.peerUserId ?: conv?.groupId ?: ByteArray(0), groupMessages(list, zone),
         msgs.lastOrNull { !it.outgoing && it.kind != MessageKind.SYSTEM_GROUP && it.kind != MessageKind.SYSTEM_RESET &&
@@ -166,9 +183,18 @@ class ConversationViewModel @Inject constructor(
     private val calls: CallStarter = CallStarter.NONE,
     private val people: PersonFinder = PersonFinder.NONE,
     private val stopper: LiveShareStopper = LiveShareStopper.NONE,
+    private val files: FileSender = FileSender.NONE,
+    private val fileStore: FileStore = FileStore.NONE,
+    /** D147: sealing outlives the screen, so leaving the chat mid-seal still queues the message. */
+    @param:ApplicationScope private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) : ViewModel() {
     val conversationId: Long = checkNotNull(savedState.get<Long>(ARG_ID)) { "conversation id missing" }
     var zone: ZoneId = ZoneId.systemDefault()
+
+    private val _focus = MutableStateFlow(savedState.get<Long>(ARG_FOCUS) ?: -1L)
+    /** D149: the message the chat opens scrolled to, once (cleared after the scroll, also in the saved state). */
+    val focus: StateFlow<Long> = _focus
+    fun focusShown() { savedState[ARG_FOCUS] = -1L; _focus.value = -1L }
     var now: () -> Long = System::currentTimeMillis
 
     /** Live shares with the time they were read at; re-read every 30 s while any can still change (live lines, strip). */
@@ -267,7 +293,7 @@ class ConversationViewModel @Inject constructor(
         if (uri == null) return
         viewModelScope.launch {
             val f = photos.importPicked(uri)
-            if (f == null) _events.tryEmit(PhotoEvent.Unreadable) else savedState[KEY_PENDING] = f.path
+            if (f == null) _events.tryEmit(PhotoEvent.Unreadable) else showPhoto(f.path)
         }
     }
 
@@ -277,22 +303,46 @@ class ConversationViewModel @Inject constructor(
     fun onCameraResult(taken: Boolean) {
         val p = savedState.get<String>(KEY_CAMERA) ?: return
         savedState[KEY_CAMERA] = null
-        if (taken && File(p).length() > 0) savedState[KEY_PENDING] = p else photos.discard(File(p))
+        if (taken && File(p).length() > 0) showPhoto(p) else photos.discard(File(p))
     }
 
-    /** One send per tap; on success the preview closes and the draft is cleared. */
-    fun sendPhoto(caption: String) {
+    /** Every new photo starts compressed («Без сжатия» off). */
+    private fun showPhoto(path: String) {
+        savedState[KEY_ORIGINAL] = false
+        savedState[KEY_PENDING] = path
+    }
+
+    /** «Без сжатия» in the photo preview (D147); kept in the saved state so rotation keeps it. */
+    val photoOriginal: StateFlow<Boolean> = savedState.getStateFlow(KEY_ORIGINAL, false)
+    fun setPhotoOriginal(on: Boolean) { savedState[KEY_ORIGINAL] = on }
+
+    private val _stripChoice = MutableStateFlow<String?>(null)
+    /** The caption of an original photo whose format can't be cleaned: «Сжать» / «Отправить как есть» / «Отмена» (D147). */
+    val stripChoice: StateFlow<String?> = _stripChoice
+
+    /** One send per tap; on success the preview closes and the draft is cleared. «Без сжатия» sends the photo as a file. */
+    fun sendPhoto(caption: String) = sendPhoto(caption, photoOriginal.value)
+
+    fun sendPhoto(caption: String, original: Boolean, asIs: Boolean = false) {
         val path = pendingPhoto.value ?: return
         if (_photoSending.value) return
         _photoSending.value = true
+        // sealed in the app scope; the result comes back only while this screen is alive
+        val sealing = if (original) appScope.async {
+            files.sendOriginalPhoto(conversationId, File(path), caption, asIs).also { (_, id) -> if (id != null) photos.discard(File(path)) }
+        } else null
         viewModelScope.launch {
             try {
-                val id = store.sendPhoto(conversationId, File(path), caption)
-                if (id == null) _events.tryEmit(PhotoEvent.Unreadable)
-                else {
-                    savedState[KEY_PENDING] = null
-                    _text.value = ""
-                    _sent.tryEmit(id)
+                if (sealing != null) {
+                    val (r, id) = sealing.await()
+                    when {
+                        r == SendFileResult.NeedsChoice -> _stripChoice.value = caption
+                        id != null -> photoSent(id)
+                        else -> fileEvent(r)
+                    }
+                } else {
+                    val id = store.sendPhoto(conversationId, File(path), caption)
+                    if (id == null) _events.tryEmit(PhotoEvent.Unreadable) else photoSent(id)
                 }
             } finally {
                 _photoSending.value = false
@@ -300,10 +350,79 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
+    private fun photoSent(id: Long) {
+        savedState[KEY_PENDING] = null
+        savedState[KEY_ORIGINAL] = false
+        _text.value = ""
+        _sent.tryEmit(id)
+    }
+
+    /** «Сжать»: the usual compressed photo. */
+    fun compressInstead() { val c = _stripChoice.value ?: return; _stripChoice.value = null; sendPhoto(c, original = false) }
+    /** «Отправить как есть»: the original unchanged, location included. */
+    fun sendAsIs() { val c = _stripChoice.value ?: return; _stripChoice.value = null; sendPhoto(c, original = true, asIs = true) }
+    /** «Отмена»: back to the preview. */
+    fun dismissStripChoice() { _stripChoice.value = null }
+
     /** Closes the preview; the draft stays. */
     fun cancelPhoto() {
         pendingPhoto.value?.let { photos.discard(File(it)) }
         savedState[KEY_PENDING] = null
+        savedState[KEY_ORIGINAL] = false
+    }
+
+    // ---- files (D147) ----
+    /** The picked document shown in the preview sheet (survives process death; its read grant may not). */
+    val pendingFile: StateFlow<Uri?> = savedState.getStateFlow(KEY_FILE, null)
+    private val _fileSending = MutableStateFlow(false)
+    val fileSending: StateFlow<Boolean> = _fileSending
+    private val _fileEvents = MutableSharedFlow<FileEvent>(extraBufferCapacity = 4)
+    /** One-off file messages for a snackbar. */
+    val fileEvents: SharedFlow<FileEvent> = _fileEvents
+
+    fun onFilePicked(uri: Uri?) { if (uri != null) savedState[KEY_FILE] = uri }
+    fun closeFileSheet() { savedState[KEY_FILE] = null }
+
+    /**
+     * «Отправить» in the sheet: sealed right away, while the picker's grant is alive. Any result closes the sheet (a
+     * refusal won't change on a second try, and the snackbar must be visible); Ok also clears the draft.
+     */
+    fun sendFile(caption: String) {
+        val uri = pendingFile.value ?: return
+        if (_fileSending.value) return
+        _fileSending.value = true
+        // sealed in the app scope: a dismissed sheet or Back doesn't lose the file; the result comes back while alive
+        val sealing = appScope.async { files.sendFile(conversationId, uri, caption) }
+        viewModelScope.launch {
+            try {
+                val (r, id) = sealing.await()
+                savedState[KEY_FILE] = null
+                if (id != null) { _text.value = ""; _sent.tryEmit(id) } else fileEvent(r)
+            } finally {
+                _fileSending.value = false
+            }
+        }
+    }
+
+    private fun fileEvent(r: SendFileResult) {
+        _fileEvents.tryEmit(when (r) {
+            SendFileResult.TooLarge -> FileEvent.TooLarge
+            SendFileResult.NoSpace -> FileEvent.NoSpace
+            SendFileResult.NotAllowed -> FileEvent.NotMember
+            else -> FileEvent.Unreadable
+        })
+    }
+
+    fun observeFile(localId: Long): Flow<FileUi?> = fileStore.observeFile(localId)
+    fun downloadFile(localId: Long) = viewModelScope.launch {
+        if (fileStore.downloadFile(localId) == DownloadResult.NoSpace) _fileEvents.tryEmit(FileEvent.NoSpace)
+    }
+    fun cancelFile(localId: Long) = viewModelScope.launch { fileStore.cancel(localId) }
+    /** content:// URI to open or share (the caller adds the read grant), or null when the file isn't readable. */
+    suspend fun openFile(localId: Long): Uri? = fileStore.contentUri(localId)
+    fun downloadsNeedPermission() = fileStore.downloadsNeedPermission()
+    fun saveFile(localId: Long) = viewModelScope.launch {
+        _fileEvents.tryEmit(if (fileStore.saveToDownloads(localId)) FileEvent.Saved else FileEvent.SaveFailed)
     }
 
     fun download(localId: Long) = viewModelScope.launch { photos.download(localId) }
@@ -411,7 +530,11 @@ class ConversationViewModel @Inject constructor(
     companion object {
         const val KEY_PENDING = "pending_photo"
         const val KEY_CAMERA = "camera_photo"
+        const val KEY_ORIGINAL = "photo_original"
+        const val KEY_FILE = "pending_file"
         const val ARG_ID = "id"
+        /** D149: «Показать в чате» — the message to scroll to (−1: none). */
+        const val ARG_FOCUS = "focus"
         const val DRAFT_DEBOUNCE_MS = 500L
         const val LIVE_TICK_MS = 30_000L
     }

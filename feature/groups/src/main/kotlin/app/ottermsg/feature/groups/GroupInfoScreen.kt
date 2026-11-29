@@ -55,16 +55,23 @@ import app.ottermsg.core.ui.components.OtterAvatar
 import app.ottermsg.core.ui.components.OtterSettingsRow
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.theme.Dimens
+import app.ottermsg.feature.media.ChatMediaCard
 
 @Composable
-fun GroupInfoRoute(onBack: () -> Unit, onAddMembers: (String) -> Unit, vm: GroupInfoViewModel = hiltViewModel()) {
+fun GroupInfoRoute(
+    onBack: () -> Unit, onAddMembers: (String) -> Unit,
+    /** D149: the shared media screen of the group's chat (conversation id). */
+    onOpenMedia: (Long) -> Unit = {},
+    vm: GroupInfoViewModel = hiltViewModel(),
+) {
     val meLabel = stringResource(R.string.group_you)
     LaunchedEffect(meLabel) { vm.meLabel.value = meLabel }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val media by vm.media.collectAsStateWithLifecycle()
     GroupInfoScreen(ui, error, onBack, { onAddMembers(vm.groupId.toHex()) }, GroupActions(
         rename = vm::rename, setAdmin = vm::setAdmin, remove = vm::remove, leave = vm::leave, leaveAfterPromoting = vm::leaveAfterPromoting,
-    ))
+    ), media = media, onOpenMedia = { media?.let { onOpenMedia(it.cid) } })
 }
 
 class GroupActions(
@@ -73,7 +80,10 @@ class GroupActions(
 )
 
 @Composable
-fun GroupInfoScreen(ui: GroupInfoUi, error: Boolean, onBack: () -> Unit, onAddMembers: () -> Unit, actions: GroupActions) {
+fun GroupInfoScreen(
+    ui: GroupInfoUi, error: Boolean, onBack: () -> Unit, onAddMembers: () -> Unit, actions: GroupActions,
+    media: GroupMediaCard? = null, onOpenMedia: () -> Unit = {},
+) {
     var renaming by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<MemberUi?>(null) }
     var confirmRemove by remember { mutableStateOf<MemberUi?>(null) }
@@ -101,6 +111,11 @@ fun GroupInfoScreen(ui: GroupInfoUi, error: Boolean, onBack: () -> Unit, onAddMe
                     if (error) Text(stringResource(R.string.group_action_failed), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error)
                 }
+            }
+            // D149 (mockup 7): the attachments card first after the header
+            if (media != null && media.count > 0) item(key = "media") {
+                ChatMediaCard(media.count, media.previews, onClick = onOpenMedia,
+                    modifier = Modifier.padding(horizontal = Dimens.screenGutter).padding(bottom = Dimens.s16))
             }
             if (ui.iAmAdmin) item { OtterSettingsRow(stringResource(R.string.group_add_members), icon = Icons.Outlined.PersonAdd, onClick = onAddMembers) }
             item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }

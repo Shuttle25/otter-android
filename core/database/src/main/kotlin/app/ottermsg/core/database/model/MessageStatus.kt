@@ -12,7 +12,9 @@ object MessageKind { const val TEXT = 0; const val SYSTEM_UNDECRYPTABLE = 1; con
     /** M9.3 (D111): a contact's account was re-keyed (lost phone); sender = the new account. Local only, never sent. */
     const val SYSTEM_KEY_CHANGED = 8
     /** M11 (D140): a location pin or the start of a live share; body = fallback text, system_data = Location bytes. */
-    const val LOCATION = 9 }
+    const val LOCATION = 9
+    /** D147: a file in 1-11 parts; system_data = FileShare without part keys. */
+    const val FILE = 10 }
 
 /** attachments.state (D48). */
 object AttachmentState {
@@ -25,4 +27,14 @@ object AttachmentState {
     const val FAILED = 6        // incoming, gave up after 3 digest/IO failures; tap retries
     const val GONE = 7          // incoming, the node no longer has it: «Фото недоступно»
     const val NOT_IN_BACKUP = 8 // restored from a backup: thumbnail only (D55)
+    const val UPLOAD_QUOTA = 9  // like UPLOAD_FAILED, refused with STATUS_QUOTA (too many undelivered files, D147)
+
+    /** UPLOAD_FAILED or UPLOAD_QUOTA: the message is FAILED, «Повторить» re-signs and uploads again. */
+    fun uploadFailed(state: Int) = state == UPLOAD_FAILED || state == UPLOAD_QUOTA
 }
+
+/**
+ * D148: a part this many backoffs deep (offline, node unreachable) no longer counts as moving, so the transfer service
+ * lets the lease go; a chunk that goes through resets its attempts and it counts again.
+ */
+object TransferStall { const val ATTEMPTS = 3 }

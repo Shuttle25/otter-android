@@ -3,6 +3,9 @@ package app.ottermsg.core.data.backup
 import androidx.room.withTransaction
 import app.ottermsg.core.data.account.LocalAccount
 import app.ottermsg.core.data.bs
+import app.ottermsg.core.data.media.FileNames
+import app.ottermsg.core.data.media.FileShareCheck
+import app.ottermsg.core.data.media.IncomingAttachments
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.entity.AttachmentEntity
@@ -24,6 +27,7 @@ import app.ottermsg.proto.v1.BackupGroupMember
 import app.ottermsg.proto.v1.BackupMessage
 import app.ottermsg.proto.v1.BackupRecipient
 import app.ottermsg.proto.v1.BackupSnapshot
+import app.ottermsg.proto.v1.FileShare
 import app.ottermsg.proto.v1.Location
 import com.google.protobuf.InvalidProtocolBufferException
 import java.io.ByteArrayOutputStream
@@ -33,7 +37,7 @@ import java.util.zip.GZIPOutputStream
 
 /**
  * DB ↔ BackupSnapshot (D55). Signal state, outbox, seen envelopes, pending group items, endpoint stats and live location
- * shares (D140) are never included.
+ * shares (D140), files and their part keys (D147) are never included.
  */
 object SnapshotCodec {
     const val FORMAT = 1
@@ -58,11 +62,19 @@ object SnapshotCodec {
         b.setNewsMuted(db.conversationDao().news()?.muted == true) // the news chat itself is not backed up (D67)
         // News and call lines (D80) are not backed up.
         db.messageDao().all().filter { it.kind != MessageKind.NEWS && it.kind != MessageKind.CALL }.forEach { m ->
+            // D147: a file's body is the fallback text, so an older app restoring this snapshot still shows it (import uses the caption)
+            val share = if (m.kind == MessageKind.FILE) m.systemData?.let(::parsedShare) else null
             val mb = BackupMessage.newBuilder().setMessageId(bs(m.messageId)).setConversationId(m.conversationId)
                 .setSenderId(bs(m.senderId)).setOutgoing(m.outgoing).setSentMs(m.sentMs).setReceivedMs(m.receivedMs)
-                .setBody(m.body).setStatus(m.status).setKind(m.kind).setReadReceiptSent(m.readReceiptSent)
-            m.systemData?.let { mb.setSystemData(bs(if (m.kind == MessageKind.LOCATION) plainPin(it) else it)) }
-            db.attachmentDao().forMessage(m.localId)?.let { a ->
+                .setBody(share?.let { FileNames.fallbackText(FileNames.sanitize(it.name), it.size, it.caption) } ?: m.body)
+                .setStatus(m.status).setKind(m.kind).setReadReceiptSent(m.readReceiptSent)
+            when {
+                share != null -> mb.setSystemData(bs(IncomingAttachments.stored(share))) // no parts, no unknown fields
+                m.kind == MessageKind.FILE -> {} // bytes that don't parse are not exported
+                else -> m.systemData?.let { mb.setSystemData(bs(if (m.kind == MessageKind.LOCATION) plainPin(it) else it)) }
+            }
+            // D147: file parts (keys included) are never backed up; the restored file shows «Файл не входит в резервную копию»
+            if (m.kind != MessageKind.FILE) db.attachmentDao().forMessage(m.localId)?.let { a ->
                 val ab = BackupAttachment.newBuilder().setBlobKey(bs(a.blobKey)).setKey(bs(a.key)).setDigest(bs(a.digest))
                     .setSize(a.size).setMime(a.mime).setWidth(a.width).setHeight(a.height)
                 a.thumb?.let { ab.setThumb(bs(it)) }
@@ -107,12 +119,20 @@ object SnapshotCodec {
             if (m.kind == MessageKind.NEWS || m.kind == MessageKind.CALL) return@forEach
             // an unsent message can't be sent from the backup (no outbox): it shows as failed, «Повторить» re-sends it
             val status = if (m.outgoing && m.status == MessageStatus.PENDING) MessageStatus.FAILED else m.status
+            val data = m.systemData.toByteArray().takeIf { it.isNotEmpty() }
+            // D147: a file share is checked like a received one; one that fails shows «Не удалось прочитать файл»
+            val file = if (m.kind == MessageKind.FILE) IncomingAttachments.restored(data) else null
             val local = db.messageDao().insert(MessageEntity(messageId = m.messageId.toByteArray(), conversationId = cid,
-                senderId = m.senderId.toByteArray(), outgoing = m.outgoing, sentMs = m.sentMs, receivedMs = m.receivedMs, body = m.body,
-                status = status, kind = m.kind, readReceiptSent = m.readReceiptSent,
-                systemData = m.systemData.toByteArray().takeIf { it.isNotEmpty() }))
+                senderId = m.senderId.toByteArray(), outgoing = m.outgoing, sentMs = m.sentMs, receivedMs = m.receivedMs,
+                body = IncomingAttachments.fileBody(file) ?: m.body, status = status, kind = m.kind, readReceiptSent = m.readReceiptSent,
+                systemData = if (file != null) IncomingAttachments.fileData(file) else data))
             if (local <= 0) return@forEach
-            if (m.hasAttachment()) {
+            if (file is FileShareCheck.Result.Valid) {
+                val f = file.share
+                db.attachmentDao().insert(AttachmentEntity(messageLocalId = local, partIndex = 0, blobKey = ByteArray(32), key = ByteArray(32),
+                    digest = ByteArray(32), size = 0, mime = FileNames.mimeFor(f.name), width = f.width, height = f.height,
+                    thumb = f.thumbnail.toByteArray().takeIf { it.isNotEmpty() }, file = null, state = AttachmentState.NOT_IN_BACKUP))
+            } else if (m.kind != MessageKind.FILE && m.hasAttachment()) {
                 val a = m.attachment
                 db.attachmentDao().insert(AttachmentEntity(messageLocalId = local, blobKey = a.blobKey.toByteArray(), key = a.key.toByteArray(),
                     digest = a.digest.toByteArray(), size = a.size, mime = a.mime, width = a.width, height = a.height,
@@ -143,6 +163,8 @@ object SnapshotCodec {
         val loc = try { Location.parseFrom(data) } catch (_: InvalidProtocolBufferException) { return data }
         return if (loc.livePeriodS == 0) data else loc.toBuilder().setLivePeriodS(0).build().toByteArray()
     }
+
+    private fun parsedShare(data: ByteArray): FileShare? = try { FileShare.parseFrom(data) } catch (_: InvalidProtocolBufferException) { null }
 
     fun gzip(s: BackupSnapshot): ByteArray = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { s.writeTo(it) } }.toByteArray()
     fun gunzip(input: InputStream): BackupSnapshot = GZIPInputStream(input).use { BackupSnapshot.parseFrom(it) }

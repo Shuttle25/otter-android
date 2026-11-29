@@ -21,6 +21,7 @@ kotlin { jvmToolchain(21) }
 dependencies {
     implementation(project(":core:ui")); implementation(project(":core:data"))
     implementation(project(":feature:location")) // location bubble, sharing strip (M11, D143)
+    implementation(project(":feature:media")) // file taps, risky warning, kind icons shared with the media tabs (D149)
     implementation(libs.androidx.lifecycle.runtime.compose); implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.hilt.android); ksp(libs.hilt.compiler); implementation(libs.hilt.navigation.compose)
     implementation(libs.compose.material.icons); implementation(libs.androidx.activity.compose); implementation(libs.androidx.core.ktx); implementation(libs.androidx.exifinterface)

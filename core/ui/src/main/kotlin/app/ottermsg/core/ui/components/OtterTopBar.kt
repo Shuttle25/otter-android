@@ -31,6 +31,8 @@ fun OtterTopBar(
     onBack: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     onTitleClick: (() -> Unit)? = null,
+    /** What TalkBack says the title tap does («Открыть профиль»); null = the default «activate». */
+    onTitleClickLabel: String? = null,
     subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -38,7 +40,7 @@ fun OtterTopBar(
         title = {
             // Avatar, title and subtitle form one target when the title opens details (guide §7: group → info).
             Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = if (onTitleClick != null) Modifier.clickable(onClick = onTitleClick) else Modifier) {
+                modifier = if (onTitleClick != null) Modifier.clickable(onClickLabel = onTitleClickLabel, onClick = onTitleClick) else Modifier) {
                 leading?.invoke()
                 Column {
                     Text(

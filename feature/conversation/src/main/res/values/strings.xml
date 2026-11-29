@@ -56,6 +56,7 @@
     <string name="conv_camera_settings">Настройки</string>
     <string name="conv_camera_gallery">Выбрать из галереи</string>
     <string name="viewer_back">Назад</string>
+    <string name="viewer_show_in_chat">Показать в чате</string>
     <string name="conv_system_reset">%1$s восстановил(а) аккаунт</string>
     <string name="conv_system_key_changed">%1$s: ключ безопасности изменился</string>
     <string name="conv_photo_not_in_backup">Нет в резервной копии</string>
@@ -83,4 +84,39 @@
     <string name="conv_unmute">Включить уведомления</string>
     <string name="conv_muted_done">Уведомления выключены</string>
     <string name="conv_unmuted_done">Уведомления включены</string>
+    <!-- M13 files (D147) -->
+    <string name="conv_attach_file">Файл</string>
+    <string name="file_send">Отправить</string>
+    <string name="file_caption">Подпись</string>
+    <string name="file_too_large">Файл больше 1 ГБ — отправить нельзя</string>
+    <string name="file_no_space">Недостаточно места на телефоне</string>
+    <string name="file_unreadable">Не удалось прочитать файл</string>
+    <string name="file_not_member">Вы не участник этой группы</string>
+    <string name="file_download_size">%1$s · %2$s</string>
+    <string name="file_uploading">Отправка · %1$s из %2$s</string>
+    <string name="file_downloading">Загрузка · %1$s из %2$s</string>
+    <string name="file_gone">Файл больше недоступен — попросите отправить снова</string>
+    <string name="file_not_in_backup">Файл не входит в резервную копию</string>
+    <string name="file_invalid">Не удалось прочитать файл</string>
+    <string name="file_original">без сжатия</string>
+    <string name="file_retry">Повторить</string>
+    <string name="file_cancel">Отменить</string>
+    <string name="file_open_with">Открыть в…</string>
+    <string name="file_no_app">Нет приложения, чтобы открыть этот файл</string>
+    <string name="file_save_downloads">Сохранить в Загрузки</string>
+    <string name="file_saved">Сохранено в «Загрузки»</string>
+    <string name="file_share">Поделиться</string>
+    <string name="file_label">Файл</string>
+    <string name="file_download">Скачать</string>
+    <string name="file_open">Открыть</string>
+    <string name="file_failed">Не удалось загрузить</string>
+    <string name="file_send_failed">Не удалось отправить</string>
+    <string name="file_quota">Слишком много неполученных файлов — попробуйте позже</string>
+    <string name="photo_original">Без сжатия</string>
+    <string name="photo_original_hint">Оригинал как файл. Геометка и данные камеры будут удалены</string>
+    <string name="photo_strip_unsupported_title">Местоположение из этого формата убрать нельзя</string>
+    <string name="photo_strip_compress">Сжать</string>
+    <string name="photo_strip_send_as_is">Отправить как есть</string>
+    <string name="risky_cancel">Отмена</string>
+    <string name="conv_open_profile">Открыть профиль</string>
 </resources>

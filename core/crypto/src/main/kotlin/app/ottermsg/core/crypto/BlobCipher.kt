@@ -16,24 +16,59 @@ object BlobCipher {
     const val SEGMENT = 1 shl 20
     const val CHUNK = 256 * 1024
 
-    class Sealed(val size: Long, val sha256: ByteArray)
+    /** [chunkSha256]: the BLOB_META hashes of every [CHUNK] of the ciphertext, taken while it was written. */
+    class Sealed(val size: Long, val sha256: ByteArray, val chunkSha256: List<ByteArray>)
 
     fun newKey(): ByteArray = ByteArray(32).also { SecureRandom().nextBytes(it) }
 
     private fun aead(key: ByteArray) = AesGcmHkdfStreaming(key, "HmacSha256", 32, SEGMENT, 0)
 
-    /** Encrypts [input] into [out]; returns the ciphertext size and SHA-256. */
+    /** Exact ciphertext bytes Tink produces for [plaintext] bytes with this blob setup (D147 receiver checks). */
+    fun ciphertextSize(plaintext: Long): Long = aead(ByteArray(32)).expectedCiphertextSize(plaintext)
+
+    /** Encrypts [input] into [out]; returns the ciphertext size, SHA-256 and chunk hashes (one pass, no re-read). */
     fun encrypt(input: InputStream, out: File, key: ByteArray, aad: ByteArray): Sealed {
         val md = MessageDigest.getInstance("SHA-256")
-        DigestOutputStream(out.outputStream().buffered(), md).use { o ->
+        val chunks = ChunkHasher(out.outputStream().buffered())
+        DigestOutputStream(chunks, md).use { o ->
             aead(key).newEncryptingStream(o, aad).use { input.copyTo(it) }
         }
-        return Sealed(out.length(), md.digest())
+        return Sealed(out.length(), md.digest(), chunks.hashes())
+    }
+
+    /** Passes bytes through and hashes every [CHUNK]-sized piece, like [chunkHashes] on the written file. */
+    private class ChunkHasher(out: java.io.OutputStream) : java.io.FilterOutputStream(out) {
+        private val done = ArrayList<ByteArray>()
+        private var md = MessageDigest.getInstance("SHA-256")
+        private var n = 0
+        override fun write(b: Int) { out.write(b); md.update(b.toByte()); if (++n == CHUNK) next() }
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            out.write(b, off, len)
+            var o = off; var left = len
+            while (left > 0) {
+                val c = minOf(left, CHUNK - n)
+                md.update(b, o, c); o += c; left -= c; n += c
+                if (n == CHUNK) next()
+            }
+        }
+        private fun next() { done += md.digest(); md = MessageDigest.getInstance("SHA-256"); n = 0 }
+        fun hashes(): List<ByteArray> = if (n > 0) done + md.digest() else done
     }
 
     /** Plaintext stream; reading fails with an IOException on a wrong key, wrong aad or tampered bytes. */
     fun decrypt(file: File, key: ByteArray, aad: ByteArray): InputStream =
         aead(key).newDecryptingStream(file.inputStream().buffered(), aad)
+
+    /** Random-access plaintext of a blob file (D147 open-in-app); tampering fails the read with an IOException. */
+    fun seekable(file: File, key: ByteArray, aad: ByteArray): java.nio.channels.SeekableByteChannel {
+        val ch = java.io.RandomAccessFile(file, "r").channel
+        try {
+            return aead(key).newSeekableDecryptingChannel(ch, aad)
+        } catch (e: Exception) {
+            runCatching { ch.close() }
+            throw if (e is java.io.IOException) e else java.io.IOException("cannot open blob", e)
+        }
+    }
 
     /** SHA-256 of every [chunk]-sized piece of [file] (the hashes in BLOB_META). */
     fun chunkHashes(file: File, chunk: Int = CHUNK): List<ByteArray> = file.inputStream().buffered().use { s ->

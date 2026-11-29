@@ -10,6 +10,14 @@ import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.core.ui.theme.OtterTheme
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
+import app.ottermsg.core.data.media.FileKind
+import app.ottermsg.core.data.media.FileState
+import app.ottermsg.core.data.media.FileUi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -45,5 +53,30 @@ class RestoredMessagesTest {
         compose.setContent { OtterTheme { ConversationScreen(ui, "", false, {}, {}, {}, {}, {}) } }
         compose.onNodeWithText("Борис восстановил(а) аккаунт").assertExists()
         compose.onNodeWithText("Нет в резервной копии", useUnmergedTree = true).assertExists()
+    }
+
+    /** D55/D147: a restored failed file or photo has nothing to re-send, so «Повторить» is not offered (menu or TalkBack). */
+    @Test fun restoredFailedMediaIsNotRetried() {
+        val failed = listOf(
+            MessageEntity(1, id(21), 5, me, true, t0, t0, "", MessageStatus.FAILED, MessageKind.FILE),
+            MessageEntity(2, id(22), 5, me, true, t0 + 1000, t0, "кот", MessageStatus.FAILED, MessageKind.PHOTO),
+            MessageEntity(3, id(23), 5, me, true, t0 + 2000, t0, "привет", MessageStatus.FAILED),
+        )
+        val ui = conversationUi(conv, failed, null, contacts, me, ZoneId.of("UTC"), mapOf(2L to att.copy(messageLocalId = 2)))
+        val files = FileActions(observe = { kotlinx.coroutines.flow.flowOf(
+            FileUi("отчёт.pdf", 3000, FileKind.DOCUMENT, false, FileState.NOT_IN_BACKUP, 0f, true, false, null)) })
+        compose.setContent { OtterTheme { ConversationScreen(ui, "", false, {}, {}, {}, {}, {}, files = files) } }
+        compose.waitForIdle()
+        fun retries(n: androidx.compose.ui.semantics.SemanticsNode) =
+            n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString() to
+                n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.CustomActions).orEmpty().any { it.label == "Повторить" }
+        val withRetry = compose.onAllNodes(SemanticsMatcher("any") { true }).fetchSemanticsNodes().map(::retries).filter { it.second }
+        assertEquals(1, withRetry.size)
+        assertTrue(withRetry.single().first, withRetry.single().first.contains("привет"))
+        compose.onNode(SemanticsMatcher("file") { n ->
+            n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString().orEmpty().contains("отчёт.pdf")
+        }).performTouchInput { longClick() }
+        compose.onNodeWithText("Удалить у меня").assertExists()
+        compose.onNodeWithText("Повторить").assertDoesNotExist()
     }
 }

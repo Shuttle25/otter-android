@@ -20,7 +20,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,9 +50,13 @@ import kotlin.math.max
 
 const val PHOTO_PREVIEW_TAG = "photo_preview"
 
-/** Full-screen preview before sending (guide §9): the photo fit, a caption (prefilled with the draft), Cancel / Send. */
+/**
+ * Full-screen preview before sending (guide §9): the photo fit, a caption (prefilled with the draft), Cancel / Send.
+ * With [onOriginal], the «Без сжатия» switch (D147, default off; the state lives in the VM so rotation keeps it).
+ */
 @Composable
-fun PhotoPreview(path: String, draft: String, sending: Boolean, onCancel: () -> Unit, onSend: (String) -> Unit) {
+fun PhotoPreview(path: String, draft: String, sending: Boolean, onCancel: () -> Unit, onSend: (String) -> Unit,
+                 original: Boolean = false, onOriginal: ((Boolean) -> Unit)? = null) {
     var caption by remember(path) { mutableStateOf(draft) }
     var image by remember(path) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(path) {
@@ -74,6 +81,17 @@ fun PhotoPreview(path: String, draft: String, sending: Boolean, onCancel: () -> 
             image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
         }
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(Dimens.s8)) {
+            if (onOriginal != null) Row(Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch)
+                .toggleable(value = original, role = Role.Switch, onValueChange = onOriginal)
+                .padding(start = Dimens.s8, end = Dimens.s8, bottom = Dimens.s8),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s12)) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.photo_original), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.photo_original_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = original, onCheckedChange = null)
+            }
             TextField(value = caption, onValueChange = { caption = it }, minLines = 1, maxLines = 5,
                 placeholder = { Text(stringResource(R.string.conv_photo_caption)) },
                 shape = RoundedCornerShape(Dimens.inputRadius), modifier = Modifier.fillMaxWidth(),

@@ -204,10 +204,14 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
     private val goneBlobs = HashSet<String>()
     /** If set, blob.create and blob.put fail with this status (e.g. QUOTA). */
     @Volatile var failBlobPut: Status? = null
+    /** If set, blob.create and blob.put of a blob fail with the status it returns for that blob key (null: no failure). */
+    @Volatile var failBlobFor: ((ByteArray) -> Status?)? = null
     /** If set, blob.get fails with this status. */
     @Volatile var failBlobGet: Status? = null
     /** Delay per blob.get (lets tests observe download progress). */
     @Volatile var blobGetDelayMs = 0L
+    /** If set, sees every blob.get chunk (key, index, data) before the client and may replace it or throw. */
+    @Volatile var blobGetHook: (suspend (ByteArray, Int, ByteArray) -> ByteArray)? = null
     var blobPuts = 0; private set
     fun blobChunks(key: ByteArray): Int = synchronized(lock) { blobs[key.hex()]?.chunks?.size ?: 0 }
     fun blobGone(key: ByteArray): Boolean = synchronized(lock) { key.hex() in goneBlobs }
@@ -519,6 +523,7 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
             failBlobPut?.let { fail(it, "blob refused") }
             val b = verifyUser(meta)
             if (b.type != RecordType.BLOB_META) fail(Status.STATUS_INVALID, "not a blob meta")
+            failBlobFor?.invoke(keyOf(b))?.let { fail(it, "blob refused") }
             if (!b.author.toByteArray().contentEquals(me())) fail(Status.STATUS_UNAUTHORIZED, "author")
             val m = BlobMeta.parseFrom(b.payload)
             val n = ((m.size + m.chunkSize - 1) / m.chunkSize).toInt()
@@ -535,6 +540,7 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
 
         override suspend fun blobPut(key: ByteArray, index: Int, data: ByteArray) { check(); synchronized(lock) {
             failBlobPut?.let { fail(it, "blob refused") }
+            failBlobFor?.invoke(key)?.let { fail(it, "blob refused") }
             if (!key.copyOf(16).contentEquals(me())) fail(Status.STATUS_UNAUTHORIZED, "only the author uploads")
             val blob = blobs[key.hex()] ?: fail(Status.STATUS_NOT_FOUND, "unknown blob")
             val m = blob.meta
@@ -548,15 +554,16 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
         override suspend fun blobGet(key: ByteArray, index: Int): ByteArray {
             check()
             if (blobGetDelayMs > 0) kotlinx.coroutines.delay(blobGetDelayMs)
-            synchronized(lock) {
+            val data = synchronized(lock) {
                 failBlobGet?.let { fail(it, "get refused") }
                 val granted = user == null && grantBlob?.contentEquals(key) == true
                 val u = if (granted) key.copyOf(16).hex() else me().hex()
                 if (key.hex() in goneBlobs) fail(Status.STATUS_NOT_FOUND, "deleted")
                 val blob = blobs[key.hex()] ?: fail(Status.STATUS_RETRY_LATER, "not here yet")
                 if (blob.author != u && blob.meta.readersList.none { it.hex() == u }) fail(Status.STATUS_UNAUTHORIZED, "not a reader")
-                return blob.chunks[index] ?: fail(Status.STATUS_RETRY_LATER, "chunk not here yet")
+                blob.chunks[index] ?: fail(Status.STATUS_RETRY_LATER, "chunk not here yet")
             }
+            return blobGetHook?.invoke(key, index, data) ?: data
         }
 
         override suspend fun blobAck(record: Record) { check(); synchronized(lock) {

@@ -30,6 +30,8 @@ data class MessageUi(
     val keyChangedName: String? = null,
     /** kind = LOCATION (D140): pin or live share; [text] stays empty (the coordinate fallback body is never shown). */
     val location: LocationUi? = null,
+    /** kind = FILE (D147): the message's local id for the file bubble; [text] is the caption. Set even for unreadable shares. */
+    val file: Long? = null,
 ) {
     val isEvent: Boolean get() = event != null || resetName != null || call != null || memberNote != null || keyChangedName != null
 }

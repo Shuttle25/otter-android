@@ -14,10 +14,20 @@ import app.ottermsg.core.database.entity.GroupMemberEntity
 import app.ottermsg.core.database.entity.LiveLocationEntity
 import app.ottermsg.core.database.entity.MessageEntity
 import app.ottermsg.core.database.entity.MessageRecipientEntity
+import app.ottermsg.core.database.entity.OutboxEntity
 import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.model.MessageStatus
+import app.ottermsg.core.data.media.DownloadResult
+import app.ottermsg.core.data.media.FileNames
+import app.ottermsg.core.data.media.FileState
+import app.ottermsg.core.data.media.IncomingAttachments
+import app.ottermsg.proto.v1.FileShare
 import app.ottermsg.proto.v1.Location
+import android.graphics.Bitmap
+import android.graphics.Color
+import com.google.protobuf.ByteString
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -28,15 +38,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
+import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // thumbnails are decoded on import (D147)
 class SnapshotCodecTest {
     private val clock = TestClock()
     private val node = FakeNode(clock::now)
     private val a = TestGraph(node, clock)
     private val fresh = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), OtterDatabase::class.java).build()
 
-    @After fun tearDown() { a.close(); fresh.close() }
+    private var restored: TestGraph? = null
+
+    @After fun tearDown() { a.close(); fresh.close(); restored?.close() }
 
     private fun id(n: Int) = ByteArray(16) { n.toByte() }
 
@@ -174,5 +190,150 @@ class SnapshotCodecTest {
         SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()))
         assertTrue(fresh.conversationDao().all().isNotEmpty())
         assertTrue(fresh.conversationDao().all().none { it.muted })
+    }
+
+    private fun image(w: Int, h: Int, format: Bitmap.CompressFormat): ByteArray = ByteArrayOutputStream().also { o ->
+        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(30, 140, 120)) }.compress(format, 70, o)
+    }.toByteArray()
+
+    /** D147/D55: file messages keep name, size, caption and thumbnail; the files and their part keys never enter a backup. */
+    @Test fun fileMessagesWithoutTheirFiles() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val db = a.db
+        val boris = id(2)
+        val direct = db.conversationDao().insert(ConversationEntity(peerUserId = boris, title = "Борис", lastActivityMs = 100))
+        val jpeg = image(64, 48, Bitmap.CompressFormat.JPEG)
+        val png = image(64, 48, Bitmap.CompressFormat.PNG)
+        val keys = mutableListOf<ByteArray>()
+        fun file(n: Int, share: FileShare?, raw: ByteArray? = share?.toByteArray(), parts: Int = 0): Long = runBlocking {
+            val local = db.messageDao().insert(MessageEntity(messageId = id(80 + n), conversationId = direct, senderId = boris, outgoing = false,
+                sentMs = n.toLong(), receivedMs = n.toLong(), body = share?.caption ?: "", status = MessageStatus.DELIVERED, kind = MessageKind.FILE,
+                systemData = raw))
+            repeat(parts) { i ->
+                val k = List(3) { Random.nextBytes(32) }.also { keys += it }
+                db.attachmentDao().insert(AttachmentEntity(messageLocalId = local, partIndex = i, blobKey = k[0], key = k[1], digest = k[2],
+                    size = 1100, mime = "application/pdf", width = 0, height = 0, thumb = null, file = "p$n-$i.bin", state = AttachmentState.DOWNLOADED))
+            }
+            local
+        }
+        val pdf = FileShare.newBuilder().setName("отчёт.pdf").setSize(3000).setMime("application/pdf").setCaption("квартал").build()
+        file(1, pdf, parts = 3)
+        val photo = FileShare.newBuilder().setName("IMG_1.jpg").setSize(2000).setMime("image/jpeg").setCaption("кот").setOriginalPhoto(true)
+            .setWidth(4000).setHeight(3000).setThumbnail(ByteString.copyFrom(jpeg)).build()
+        file(2, photo, parts = 2)
+        // a damaged row that still holds part keys: they are stripped on export
+        val leaky = FileShare.newBuilder(pdf).setName("leak.txt").addParts(app.ottermsg.proto.v1.Attachment.newBuilder()
+            .setBlobKey(ByteString.copyFrom(Random.nextBytes(32).also { keys += it })).setKey(ByteString.copyFrom(Random.nextBytes(32).also { keys += it }))
+            .setDigest(ByteString.copyFrom(Random.nextBytes(32).also { keys += it })).setSize(1100)).build()
+        file(3, leaky, parts = 1)
+        file(4, null, raw = byteArrayOf(-1, -1, -1, 7)) // unparsable
+        file(5, FileShare.newBuilder(pdf).setName("a.png").setThumbnail(ByteString.copyFrom(png)).build()) // not a JPEG thumbnail
+        file(6, FileShare.newBuilder(pdf).setSize(0).build()) // fails the receivers' size rule
+        file(7, pdf, raw = pdf.toByteArray() + byteArrayOf(0x98.toByte(), 0x06, 0x01)) // field 99 = 1, unknown to this build
+
+        val snap = SnapshotCodec.export(db, a.me, a.settings, 999)
+        val bytes = snap.toByteArray()
+        fun ByteArray.contains(k: ByteArray) = (0..size - k.size).any { o -> k.indices.all { this[o + it] == k[it] } }
+        assertEquals(21, keys.size)
+        keys.forEach { assertFalse("a part key in the snapshot", bytes.contains(it)) }
+        val files = snap.messagesList.filter { it.kind == MessageKind.FILE }
+        assertEquals(7, files.size)
+        assertTrue(files.none { it.hasAttachment() })
+        assertEquals(pdf, FileShare.parseFrom(files[0].systemData))
+        // an older app restoring this snapshot shows the same text a sender's old app gets
+        assertEquals("📎 Файл: отчёт.pdf (2,9 КБ) — обновите Otter, чтобы открыть\nквартал", files[0].body)
+        assertEquals(FileNames.fallbackText("отчёт.pdf", 3000, "квартал"), files[0].body)
+        assertTrue(files[3].systemData.isEmpty) // unparsable bytes are not exported
+        assertArrayEquals(pdf.toByteArray(), files[6].systemData.toByteArray()) // unknown fields are dropped
+        assertEquals(0, FileShare.parseFrom(files[2].systemData).partsCount)
+
+        val r = TestGraph(node, clock).also { restored = it }
+        SnapshotCodec.import(SnapshotCodec.gunzip(SnapshotCodec.gzip(snap).inputStream()), r.db, r.settings)
+        val msgs = r.db.messageDao().all()
+        assertEquals(7, msgs.size)
+        val rows = r.db.attachmentDao()
+        // pdf: one empty row, NOT_IN_BACKUP
+        rows.parts(msgs[0].localId).single().let {
+            assertEquals(0, it.partIndex); assertEquals(AttachmentState.NOT_IN_BACKUP, it.state); assertNull(it.file); assertNull(it.thumb)
+            assertArrayEquals(ByteArray(32), it.key); assertArrayEquals(ByteArray(32), it.blobKey); assertArrayEquals(ByteArray(32), it.digest)
+            assertEquals(0L, it.size); assertEquals("application/pdf", it.mime)
+        }
+        r.photos.observeFile(msgs[0].localId).first()!!.let {
+            assertEquals(FileState.NOT_IN_BACKUP, it.state); assertEquals("отчёт.pdf", it.name); assertEquals(3000L, it.size)
+        }
+        assertEquals("квартал", msgs[0].body)
+        // original photo: thumbnail and size from the share
+        rows.parts(msgs[1].localId).single().let {
+            assertArrayEquals(jpeg, it.thumb); assertEquals(4000, it.width); assertEquals(3000, it.height); assertEquals("image/jpeg", it.mime)
+        }
+        r.photos.observeFile(msgs[1].localId).first()!!.let {
+            assertEquals(FileState.NOT_IN_BACKUP, it.state); assertTrue(it.original); assertArrayEquals(jpeg, it.thumb)
+        }
+        assertEquals(0, FileShare.parseFrom(msgs[2].systemData).partsCount)
+        // unparsable and invalid shares: «Не удалось прочитать файл», no rows
+        listOf(msgs[3], msgs[5]).forEach { m ->
+            assertNull(m.systemData); assertEquals("", m.body); assertTrue(rows.parts(m.localId).isEmpty())
+            assertEquals(FileState.INVALID, r.photos.observeFile(m.localId).first()!!.state)
+        }
+        assertEquals(listOf("квартал", "кот", "квартал", "", "квартал", "", "квартал"), msgs.map { it.body }) // body = caption again
+        assertArrayEquals(pdf.toByteArray(), msgs[6].systemData)
+        // a PNG thumbnail is dropped, the file stays
+        assertTrue(FileShare.parseFrom(msgs[4].systemData).thumbnail.isEmpty)
+        assertNull(rows.parts(msgs[4].localId).single().thumb)
+        // nothing to move: the transfers never pick these rows and a tap has nothing to fetch
+        assertTrue(rows.due(Long.MAX_VALUE).isEmpty())
+        msgs.forEach { assertEquals(DownloadResult.NotAvailable, r.photos.downloadFile(it.localId)) }
+        assertTrue(rows.due(Long.MAX_VALUE).isEmpty())
+        assertEquals(FileState.NOT_IN_BACKUP, r.photos.observeFile(msgs[0].localId).first()!!.state)
+    }
+
+    /** A restored outgoing file that failed can't be re-sent: its parts are not on the phone. */
+    @Test fun restoredFailedFileIsNotRetried() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val cid = a.db.conversationDao().insert(ConversationEntity(peerUserId = id(2), title = "Борис", lastActivityMs = 100))
+        val share = FileShare.newBuilder().setName("a.pdf").setSize(3000).build()
+        val local = a.db.messageDao().insert(MessageEntity(messageId = id(90), conversationId = cid, senderId = a.me.userId, outgoing = true,
+            sentMs = 1, receivedMs = 1, body = "", status = MessageStatus.FAILED, kind = MessageKind.FILE, systemData = share.toByteArray()))
+        a.db.attachmentDao().insert(AttachmentEntity(messageLocalId = local, blobKey = ByteArray(32), key = ByteArray(32), digest = ByteArray(32),
+            size = 0, mime = "application/pdf", width = 0, height = 0, thumb = null, file = null, state = AttachmentState.NOT_IN_BACKUP))
+        assertFalse(a.messages.retry(local))
+        assertEquals(MessageStatus.FAILED, a.db.messageDao().get(local)!!.status)
+    }
+
+    /** A restored failed photo can't be re-sent either: no outbox row, it stays failed. */
+    @Test fun restoredFailedPhotoIsNotRetried() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val cid = a.db.conversationDao().insert(ConversationEntity(peerUserId = id(2), title = "Борис", lastActivityMs = 100))
+        val local = a.db.messageDao().insert(MessageEntity(messageId = id(91), conversationId = cid, senderId = a.me.userId, outgoing = true,
+            sentMs = 1, receivedMs = 1, body = "кот", status = MessageStatus.FAILED, kind = MessageKind.PHOTO))
+        a.db.attachmentDao().insert(AttachmentEntity(messageLocalId = local, blobKey = ByteArray(32), key = ByteArray(32), digest = ByteArray(32),
+            size = 100, mime = "image/jpeg", width = 640, height = 480, thumb = null, file = null, state = AttachmentState.NOT_IN_BACKUP))
+        assertFalse(a.messages.retry(local))
+        assertEquals(MessageStatus.FAILED, a.db.messageDao().get(local)!!.status)
+        assertTrue(a.db.outboxDao().forMessage(local).isEmpty())
+    }
+
+    /** Deleting a message drops its held envelope whatever its parts' state (an orphan left by an earlier retry). */
+    @Test fun deleteDropsAHeldEnvelope() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val cid = a.db.conversationDao().insert(ConversationEntity(peerUserId = id(2), title = "Борис", lastActivityMs = 100))
+        val local = a.db.messageDao().insert(MessageEntity(messageId = id(92), conversationId = cid, senderId = a.me.userId, outgoing = true,
+            sentMs = 1, receivedMs = 1, body = "кот", status = MessageStatus.PENDING, kind = MessageKind.PHOTO))
+        a.db.attachmentDao().insert(AttachmentEntity(messageLocalId = local, blobKey = ByteArray(32), key = ByteArray(32), digest = ByteArray(32),
+            size = 100, mime = "image/jpeg", width = 640, height = 480, thumb = null, file = null, state = AttachmentState.NOT_IN_BACKUP))
+        a.db.outboxDao().insert(OutboxEntity(recipientUserId = id(2), contentBytes = byteArrayOf(1), messageLocalId = local, urgent = true,
+            createdMs = 1, held = true))
+        a.messages.deleteLocal(local)
+        assertTrue(a.db.outboxDao().forMessage(local).isEmpty())
+        assertNull(a.db.messageDao().get(local))
+    }
+
+    /** What a FILE row stores is rebuilt from the known fields: unknown ones never reach the database or a backup. */
+    @Test fun storedShareDropsUnknownFields() {
+        val share = FileShare.newBuilder().setName("a.pdf").setMime("application/pdf").setSize(3000).setCaption("к")
+            .setWidth(1).setHeight(2).setOriginalPhoto(true).setThumbnail(ByteString.copyFrom(byteArrayOf(1, 2)))
+            .addParts(app.ottermsg.proto.v1.Attachment.newBuilder().setSize(5)).build()
+        val withUnknown = FileShare.parseFrom(share.toByteArray() + byteArrayOf(0x98.toByte(), 0x06, 0x01))
+        assertArrayEquals(share.toBuilder().clearParts().build().toByteArray(), IncomingAttachments.stored(withUnknown))
     }
 }

@@ -7,6 +7,7 @@ import app.ottermsg.core.data.bs
 import app.ottermsg.core.data.group.GroupApplier
 import app.ottermsg.core.data.location.LiveLocationApplier
 import app.ottermsg.core.data.location.LocationCodec
+import app.ottermsg.core.data.media.FileShareCheck
 import app.ottermsg.core.data.media.IncomingAttachments
 import app.ottermsg.core.data.media.IncomingPhotos
 import app.ottermsg.core.data.push.MessageAlerts
@@ -207,15 +208,17 @@ class GroupReceiver @Inject constructor(
             val cid = conversations.getOrCreateGroupConversation(gid, g.name, clock.now())
             cidOut = cid
             val sent = if (content.sentMs > 0) content.sentMs else clock.now()
-            val photo = IncomingAttachments.photoOrNull(d)
-            val loc = if (photo == null) LiveLocationApplier.locationOf(d) else null
+            val file = photos.fileOf(d)
+            val photo = if (file == null) IncomingAttachments.photoOrNull(d) else null
+            val loc = if (photo == null && file == null) LiveLocationApplier.locationOf(d) else null
             val id = messages.insert(MessageEntity(messageId = d.messageId.toByteArray(), conversationId = cid, senderId = sender,
                 outgoing = false, sentMs = sent, receivedMs = clock.now(),
-                body = loc?.let { LocationCodec.fallbackText(it.latE7, it.lonE7) } ?: d.text, status = MessageStatus.DELIVERED,
-                kind = when { photo != null -> MessageKind.PHOTO; loc != null -> MessageKind.LOCATION; else -> MessageKind.TEXT },
-                systemData = loc?.toByteArray()))
+                body = IncomingAttachments.fileBody(file) ?: loc?.let { LocationCodec.fallbackText(it.latE7, it.lonE7) } ?: d.text, status = MessageStatus.DELIVERED,
+                kind = when { file != null -> MessageKind.FILE; photo != null -> MessageKind.PHOTO; loc != null -> MessageKind.LOCATION; else -> MessageKind.TEXT },
+                systemData = IncomingAttachments.fileData(file) ?: loc?.toByteArray()))
             if (id != -1L) {
                 if (photo != null) photos.store(id, photo)
+                if (file is FileShareCheck.Result.Valid) photos.storeFile(id, file.share)
                 // a parked start keeps its first receive time: the share cannot outlive what the sender asked for
                 if (loc != null) live?.onStart(cid, sender, d.messageId.toByteArray(), loc, sent, receivedMs)
                 conversations.incrementUnread(cid); conversations.touch(cid, sent)

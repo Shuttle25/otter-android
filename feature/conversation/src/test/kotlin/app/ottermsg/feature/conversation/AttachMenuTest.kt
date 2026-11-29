@@ -35,7 +35,8 @@ class AttachMenuTest {
         OtterTheme(mode) {
             Box(Modifier.height(220.dp)) {
                 MessageComposer(text = "", sending = false, onText = {}, onSend = {},
-                    onPickPhoto = { picked("photo") }, onTakePhoto = { picked("camera") }, onPickLocation = { picked("location") })
+                    onPickPhoto = { picked("photo") }, onTakePhoto = { picked("camera") }, onPickLocation = { picked("location") },
+                    onPickFile = { picked("file") })
             }
         }
     }
@@ -48,6 +49,18 @@ class AttachMenuTest {
         compose.onNodeWithText("Местоположение").performClick()
         assertEquals("location", picked)
         compose.onNodeWithText("Местоположение").assertDoesNotExist() // the menu closed
+    }
+
+    /** D147: «Фото», «Файл», «Местоположение» in that order; «Файл» opens the document picker. */
+    @Test fun attachMenuHasFileBetweenPhotoAndLocation() {
+        var picked = ""
+        composer { picked = it }
+        compose.onNodeWithContentDescription("Прикрепить").performClick()
+        val tops = listOf("Фото", "Файл", "Местоположение").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(tops.sorted(), tops)
+        assertEquals(3, tops.toSet().size)
+        compose.onNodeWithText("Файл").performClick()
+        assertEquals("file", picked)
     }
 
     @Test fun photoItemOpensTheGalleryAndCameraStaysInTheField() {

@@ -35,6 +35,11 @@ class UsernameLinksTest {
         assertEquals(emptyList<String>(), names("@@vera"))
     }
 
+    /** D149: a path segment like `/@user` belongs to the URL, as in the links tab. */
+    @Test fun mentionInsideAUrlIsNotAMention() {
+        assertEquals(listOf("@vera"), names("https://x.org/@user и @vera"))
+    }
+
     @Test fun mentionIsATalkBackButtonThatLooksUp() {
         val tapped = mutableListOf<String>()
         val m = MessageUi(1, outgoing = false, text = "Пиши @vera_k", sentMs = 0, status = DeliveryStatus.DELIVERED, system = false,

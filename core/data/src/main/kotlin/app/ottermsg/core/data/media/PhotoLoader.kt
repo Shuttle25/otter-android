@@ -34,7 +34,7 @@ class PhotoLoader @Inject constructor(private val db: OtterDatabase, private val
         cache.get(k)?.let { return@withContext it }
         val a = db.attachmentDao().forMessage(localId) ?: return@withContext null
         if (a.state != AttachmentState.DOWNLOADED && a.state != AttachmentState.UPLOADED && a.state != AttachmentState.UPLOADING &&
-            a.state != AttachmentState.UPLOAD_FAILED) return@withContext null
+            !AttachmentState.uploadFailed(a.state)) return@withContext null
         val f = files.file(a.file ?: return@withContext null)
         if (!f.exists()) return@withContext null
         val bmp = runCatching {
@@ -53,7 +53,7 @@ class PhotoLoader @Inject constructor(private val db: OtterDatabase, private val
         val a = db.attachmentDao().forMessage(localId) ?: return@withContext null
         val f = files.file(a.file ?: return@withContext null)
         if (!f.exists() || (a.state != AttachmentState.DOWNLOADED && a.state != AttachmentState.UPLOADED &&
-                a.state != AttachmentState.UPLOADING && a.state != AttachmentState.UPLOAD_FAILED)) return@withContext null
+                a.state != AttachmentState.UPLOADING && !AttachmentState.uploadFailed(a.state))) return@withContext null
         runCatching { BlobCipher.decrypt(f, a.key, a.blobKey).use { it.readBytes() } }.getOrNull()
     }
 

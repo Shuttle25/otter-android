@@ -21,6 +21,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +57,8 @@ import javax.inject.Inject
 @HiltViewModel
 class PhotoViewerViewModel @Inject constructor(private val photos: PhotoStore, savedState: SavedStateHandle) : ViewModel() {
     val localId: Long = checkNotNull(savedState.get<Long>(ARG_LOCAL_ID)) { "localId missing" }
+    /** D149: the chat when opened from «Вложения» («Показать в чате»), else −1. */
+    val chatId: Long = savedState.get<Long>(ARG_CHAT) ?: -1L
     private val _image = MutableStateFlow<ImageBitmap?>(null)
     val image: StateFlow<ImageBitmap?> = _image
     private val _corrupt = MutableStateFlow(false)
@@ -77,13 +80,17 @@ class PhotoViewerViewModel @Inject constructor(private val photos: PhotoStore, s
 
     companion object {
         const val ARG_LOCAL_ID = "localId"
+        const val ARG_CHAT = "chat"
         const val MAX_PX = 4096
     }
 }
 
-/** Full screen on black in both themes; pinch 1–5×, pan clamped, double tap 1×/2.5× (guide §9). */
+/**
+ * Full screen on black in both themes; pinch 1–5×, pan clamped, double tap 1×/2.5× (guide §9). Opened from «Вложения»
+ * ([PhotoViewerViewModel.chatId] ≥ 0), [onShowInChat] gets the chat and the message for «Показать в чате» (D149).
+ */
 @Composable
-fun PhotoViewerRoute(onBack: () -> Unit, vm: PhotoViewerViewModel = hiltViewModel()) {
+fun PhotoViewerRoute(onBack: () -> Unit, onShowInChat: (Long, Long) -> Unit = { _, _ -> }, vm: PhotoViewerViewModel = hiltViewModel()) {
     val image by vm.image.collectAsStateWithLifecycle()
     val corrupt by vm.corrupt.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -91,6 +98,16 @@ fun PhotoViewerRoute(onBack: () -> Unit, vm: PhotoViewerViewModel = hiltViewMode
     val failed = stringResource(R.string.conv_photo_save_failed)
     LaunchedEffect(Unit) { vm.events.collect { snackbar.showSnackbar(if (it == PhotoEvent.Saved) saved else failed) } }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) vm.save() }
+    PhotoViewerScreen(image, corrupt, onBack,
+        onSave = { if (vm.needsPermission()) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else vm.save() },
+        onShowInChat = if (vm.chatId >= 0) ({ onShowInChat(vm.chatId, vm.localId) }) else null, snackbar = snackbar)
+}
+
+@Composable
+fun PhotoViewerScreen(
+    image: ImageBitmap?, corrupt: Boolean, onBack: () -> Unit, onSave: () -> Unit, onShowInChat: (() -> Unit)? = null,
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
+) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         image?.let { ZoomableImage(it) } ?: if (corrupt) Text(stringResource(R.string.conv_photo_corrupt), color = Color.White,
             modifier = Modifier.align(Alignment.Center)) else CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))
@@ -99,8 +116,10 @@ fun PhotoViewerRoute(onBack: () -> Unit, vm: PhotoViewerViewModel = hiltViewMode
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.viewer_back), tint = Color.White)
             }
             Box(Modifier.weight(1f))
-            IconButton(onClick = { if (vm.needsPermission()) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else vm.save() },
-                enabled = image != null) {
+            if (onShowInChat != null) TextButton(onClick = onShowInChat) {
+                Text(stringResource(R.string.viewer_show_in_chat), color = Color.White)
+            }
+            IconButton(onClick = onSave, enabled = image != null) {
                 Icon(Icons.Outlined.Download, contentDescription = stringResource(R.string.conv_photo_save), tint = Color.White)
             }
         }

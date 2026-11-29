@@ -34,7 +34,7 @@ android {
     defaultConfig {
         applicationId = "app.ottermsg"
         minSdk = 26; targetSdk = 36
-        versionCode = 18; versionName = "0.14.0"
+        versionCode = 19; versionName = "0.15.0"
         buildConfigField("String", "GIT_HASH", "\"${gitHash.get()}\"")
         ndk { abiFilters += "arm64-v8a" } // 64-bit phones only (D145); x86_64 only for emulator builds
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -106,7 +106,7 @@ val coreDataReleaseTestJar = coreDataTestJar("Release")
 dependencies {
     implementation(project(":core:ui")); implementation(project(":core:database")); implementation(project(":core:crypto"))
     implementation(project(":core:data"))
-    implementation(project(":feature:onboarding")); implementation(project(":feature:chats")); implementation(project(":feature:conversation")); implementation(project(":feature:groups")); implementation(project(":feature:settings")); implementation(project(":feature:calls")); implementation(project(":feature:location"))
+    implementation(project(":feature:onboarding")); implementation(project(":feature:chats")); implementation(project(":feature:conversation")); implementation(project(":feature:groups")); implementation(project(":feature:settings")); implementation(project(":feature:calls")); implementation(project(":feature:location")); implementation(project(":feature:media"))
     implementation(libs.libsignal.android)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.core.ktx); implementation(libs.androidx.activity.compose)

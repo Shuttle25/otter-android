@@ -33,12 +33,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.IntOffset
 import app.ottermsg.core.data.directory.UsernameLookup
+import app.ottermsg.core.data.media.TextLinks
 import app.ottermsg.core.ui.R as UiR
 
-/** `@name` or `@name#1a2b3c4d` not preceded by a letter, digit, `_` or `@` (so e-mail addresses are skipped). */
-internal val usernameRegex = Regex("""(?<![\p{L}\p{N}_@])@[A-Za-z0-9_]{3,32}(?:#[0-9a-fA-F]{8})?(?![\p{L}\p{N}_])""")
-
-internal fun findUsernames(text: String): List<IntRange> = usernameRegex.findAll(text).map { it.range }.toList()
+/** Mentions only; a `@` inside a URL belongs to the URL (D149, as in the links tab). */
+internal fun findUsernames(text: String): List<IntRange> = TextLinks.findAll(text).filter { !it.isUrl }.map { it.range }
 
 /** The snackbar text for a mention that found nobody (null for a hit). */
 internal fun lookupMessage(r: UsernameLookup.Result): Int? = when (r) {

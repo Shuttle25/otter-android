@@ -103,7 +103,7 @@ class PhotoFlowTest {
         val cid = a.messages.conversationWith(b.me.userId)
         val local = a.messages.sendPhoto(cid, picture(), "")!!
         eventually(what = "FAILED") { a.db.messageDao().get(local)!!.status == MessageStatus.FAILED }
-        assertEquals(AttachmentState.UPLOAD_FAILED, a.db.attachmentDao().forMessage(local)!!.state)
+        assertEquals(AttachmentState.UPLOAD_QUOTA, a.db.attachmentDao().forMessage(local)!!.state)
         assertTrue(a.db.outboxDao().forMessage(local).isEmpty())
         val oldMeta = a.db.attachmentDao().forMessage(local)!!.metaRecord!!
         node.failBlobPut = null

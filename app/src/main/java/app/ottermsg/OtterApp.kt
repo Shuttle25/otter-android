@@ -18,6 +18,9 @@ import app.ottermsg.core.data.push.PushMonitor
 import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.data.sync.ForegroundSync
+import app.ottermsg.files.FileContentProvider
+import app.ottermsg.files.LockGrants
+import app.ottermsg.files.TransferWatcher
 import app.ottermsg.notify.Channels
 import app.ottermsg.notify.MessageNotifier
 import app.ottermsg.push.PushAvailability
@@ -46,6 +49,8 @@ class OtterApp : Application(), Configuration.Provider {
     @Inject lateinit var notifier: dagger.Lazy<MessageNotifier>
     @Inject lateinit var liveShares: dagger.Lazy<LiveShares>
     @Inject lateinit var online: dagger.Lazy<OnlineApi>
+    @Inject lateinit var transfers: dagger.Lazy<TransferWatcher>
+    @Inject lateinit var sweeper: dagger.Lazy<app.ottermsg.core.data.media.MediaSweeper>
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -56,15 +61,21 @@ class OtterApp : Application(), Configuration.Provider {
         // Map pieces only from our node (D141, D144); MapLibre itself starts with the first map, not here.
         MapInit.configure { online.get().current() }
         // App lock (D121): read its state at once (MainActivity shows nothing until then), lock on leaving the screen.
+        // D147: file grants follow the lock (LockGrants), never revoked while the viewer takes over.
+        val grants = LockGrants(appLock) { FileContentProvider.revokeAll(this) }
         appScope.launch {
             appLock.init()
+            grants.afterInit()
             var was = appLock.enabled.value
             // Turned on just now: notifications already shown may carry text and «Ответить».
-            appLock.enabled.collect { on -> if (on && !was) notifier.get().hideAll(); was = on }
+            appLock.enabled.collect { on ->
+                if (on && !was) { notifier.get().hideAll(); grants.turnedOn() }
+                was = on
+            }
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStop(owner: LifecycleOwner) = appLock.onBackground()
-            override fun onStart(owner: LifecycleOwner) = appLock.onForeground() // synchronous: no chat frame before the lock
+            override fun onStop(owner: LifecycleOwner) = grants.onStop()
+            override fun onStart(owner: LifecycleOwner) = grants.onStart()
         })
         // Sync while visible, once an account exists (loaded at start, or right after registration).
         appScope.launch(Dispatchers.Main) {
@@ -76,6 +87,10 @@ class OtterApp : Application(), Configuration.Provider {
             accounts.account.filterNotNull().first() // loaded below (or right after registration)
             liveShares.get().stopOrphans()
         }
+        // D148: the transfer notification (and its lease) only while file parts move.
+        appScope.launch { accounts.account.filterNotNull().first(); transfers.get().run() }
+        // D147: leftovers of a killed send (strip copies, unreferenced parts), once per process
+        appScope.launch { accounts.account.filterNotNull().first(); sweeper.get().sweep() }
         appScope.launch {
             val available = PushAvailability.check(this@OtterApp)
             settings.setPushAvailable(available)

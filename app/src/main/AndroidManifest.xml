@@ -59,10 +59,16 @@
         <service android:name=".location.LiveLocationService" android:exported="false"
             android:foregroundServiceType="location|shortService" />
         <receiver android:name=".location.StopShareReceiver" android:exported="false" />
+        <!-- D148: holds the node connection only while file parts upload or download -->
+        <service android:name=".files.FileTransferService" android:exported="false"
+            android:foregroundServiceType="dataSync|shortService" />
         <provider android:name=".update.ApkFileProvider" android:authorities="${applicationId}.files"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
+        <!-- D147: decrypting proxy descriptors for «Открыть в…» / «Поделиться»; read grants per intent only -->
+        <provider android:name=".files.FileContentProvider" android:authorities="${applicationId}.filecontent"
+            android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".push.OtterMessagingService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>

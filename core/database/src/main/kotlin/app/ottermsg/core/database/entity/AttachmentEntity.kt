@@ -5,11 +5,13 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/** A photo of a message (D46/D48). The ciphertext file in filesDir/media is the phone's encrypted original. */
-@Entity(tableName = "attachments", indices = [Index(value = ["message_local_id"], unique = true), Index("state")])
+/** A photo or one part of a file (D46/D48/D147). The ciphertext file in filesDir/media is the phone's encrypted original. */
+@Entity(tableName = "attachments", indices = [Index(value = ["message_local_id", "part_index"], unique = true), Index("state")])
 data class AttachmentEntity(
     @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
     @ColumnInfo(name = "message_local_id") val messageLocalId: Long,
+    /** D147: part of a file (0-based); photos and single-part files have 0. */
+    @ColumnInfo(name = "part_index", defaultValue = "0") val partIndex: Int = 0,
     @ColumnInfo(name = "blob_key") val blobKey: ByteArray,
     @ColumnInfo(name = "key") val key: ByteArray,
     @ColumnInfo(name = "digest") val digest: ByteArray,

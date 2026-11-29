@@ -56,6 +56,8 @@ data class ChatRow(
     val location: LocationPreview? = null,
     /** D146: muted on this phone: 🔕 after the title, grey unread badge. */
     val muted: Boolean = false,
+    /** Last message is a file (D147): «📎 Файл» / «📎 подпись»; the preview is its caption. */
+    val file: Boolean = false,
 )
 
 enum class LocationPreview { PIN, LIVE }
@@ -97,7 +99,7 @@ fun chatRows(list: List<ConversationSummary>, nowMs: Long, zone: ZoneId, locale:
             unread = s.unread,
             isGroup = s.groupId != null, family = s.family,
             authorName = if (s.groupId != null && s.lastOutgoing == false && (s.lastKind == MessageKind.TEXT || s.lastKind == MessageKind.PHOTO ||
-                    location))
+                    s.lastKind == MessageKind.FILE || location))
                 s.lastSenderId?.let(names::of) else null,
             event = if (s.lastKind == MessageKind.SYSTEM_GROUP) parseGroupEvent(s.lastSystemData) else null,
             photo = s.lastKind == MessageKind.PHOTO,
@@ -109,6 +111,7 @@ fun chatRows(list: List<ConversationSummary>, nowMs: Long, zone: ZoneId, locale:
             callOutcome = if (call) s.lastCallOutcome ?: 0 else null, callDurationS = if (call) s.lastCallDurationS ?: 0 else 0,
             location = if (location) locationPreview(s.lastSystemData) else null,
             muted = s.muted,
+            file = s.lastKind == MessageKind.FILE,
         )
     }
 }

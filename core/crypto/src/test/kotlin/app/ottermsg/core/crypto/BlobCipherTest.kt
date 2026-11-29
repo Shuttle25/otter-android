@@ -28,6 +28,16 @@ class BlobCipherTest {
         val hashes = BlobCipher.chunkHashes(f)
         assertEquals(((f.length() + BlobCipher.CHUNK - 1) / BlobCipher.CHUNK).toInt(), hashes.size)
         assertArrayEquals(MessageDigest.getInstance("SHA-256").digest(f.readBytes().copyOfRange(0, minOf(BlobCipher.CHUNK, f.length().toInt()))), hashes[0])
+        // the seal's own chunk hashes (D147: parts aren't read again for BLOB_META)
+        assertEquals(hashes.map { it.toList() }, sealed.chunkSha256.map { it.toList() })
+    }
+
+    @Test fun ciphertextSizeMatchesEncryption() {
+        for (n in listOf(0L, 1L, BlobCipher.SEGMENT - 1L, BlobCipher.SEGMENT.toLong(), 3L * BlobCipher.SEGMENT + 5)) {
+            val f = tmp.newFile()
+            BlobCipher.encrypt(Random.nextBytes(n.toInt()).inputStream(), f, BlobCipher.newKey(), aad)
+            assertEquals("plain $n", f.length(), BlobCipher.ciphertextSize(n))
+        }
     }
 
     @Test fun oneByte() = roundtrip(1)
