@@ -2,6 +2,7 @@ package app.ottermsg.core.data.backup
 
 import app.ottermsg.core.database.tx
 import app.ottermsg.core.data.account.LocalAccount
+import app.ottermsg.core.data.avatar.AvatarRules
 import app.ottermsg.core.data.bs
 import app.ottermsg.core.data.media.FileNames
 import app.ottermsg.core.data.media.FileShareCheck
@@ -10,6 +11,7 @@ import app.ottermsg.core.data.pins.PinRules
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.entity.AttachmentEntity
+import app.ottermsg.core.database.entity.AvatarEntity
 import app.ottermsg.core.database.entity.ContactEntity
 import app.ottermsg.core.database.entity.ConversationEntity
 import app.ottermsg.core.database.entity.ConversationType
@@ -22,6 +24,7 @@ import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.proto.v1.BackupAttachment
+import app.ottermsg.proto.v1.BackupAvatar
 import app.ottermsg.proto.v1.BackupContact
 import app.ottermsg.proto.v1.BackupConversation
 import app.ottermsg.proto.v1.BackupGroup
@@ -40,7 +43,7 @@ import java.util.zip.GZIPOutputStream
 
 /**
  * DB ↔ BackupSnapshot (D55). Signal state, outbox, seen envelopes, pending group items, endpoint stats and live location
- * shares (D140), files and their part keys (D147) and pending pins (D161) are never included.
+ * shares (D140), files and their part keys (D147), pending pins (D161) and `avatar_sent` (D162) are never included.
  */
 object SnapshotCodec {
     const val FORMAT = 1
@@ -103,6 +106,11 @@ object SnapshotCodec {
             db.groupDao().members(g.groupId).forEach { gb.addMembers(BackupGroupMember.newBuilder().setUserId(bs(it.userId)).setAdmin(it.admin)) }
             b.addGroups(gb)
         }
+        // D162: profile photos, mine included, and removal tombstones (empty jpeg: the proto has no removed flag), so a
+        // stale older photo can't come back after a restore. avatar_sent is left out: my next message to each target re-sends mine.
+        db.avatarDao().everything().forEach { a ->
+            b.addAvatars(BackupAvatar.newBuilder().setUserId(bs(a.userId)).setVersion(a.version).apply { a.jpeg?.let { setJpeg(bs(it)) } })
+        }
         return b.build()
     }
 
@@ -161,6 +169,7 @@ object SnapshotCodec {
             db.groupDao().replaceMembers(g.groupId.toByteArray(), g.membersList.map { GroupMemberEntity(g.groupId.toByteArray(), it.userId.toByteArray(), it.admin) })
         }
         importPins(s, db, ids)
+        importAvatars(s, db)
         if (s.newsMuted) db.conversationDao().setMuted(db.conversationDao().getOrCreateNews(0), true) // 0: news sort by their own time
         settings.setPhotoAutoDownload(s.photoAutoDownload)
         settings.setPhotoSaveToGallery(s.photoSaveToGallery)
@@ -189,6 +198,28 @@ object SnapshotCodec {
     }
 
     private const val MESSAGE_ID_SIZE = 16
+
+    /**
+     * D162: a photo needs a 16-byte user id, a version > 0 (a uint64 above Long.MAX_VALUE reads as negative) and either an
+     * empty jpeg (a removal tombstone) or one passing [AvatarRules.valid]; anything else is dropped. A row already on the
+     * phone (words-only restore, or an earlier entry of the same snapshot) is replaced only by a strictly newer version.
+     * The local change time is not backed up: the restored row takes its version (the owner's change time).
+     */
+    private suspend fun importAvatars(s: BackupSnapshot, db: OtterDatabase) {
+        val avatars = db.avatarDao()
+        s.avatarsList.forEach { a ->
+            val user = a.userId.toByteArray()
+            val v = a.version
+            if (user.size != USER_ID_SIZE || v <= 0) return@forEach
+            val jpeg = a.jpeg.toByteArray().takeIf { it.isNotEmpty() }
+            if (jpeg != null && !AvatarRules.valid(jpeg)) return@forEach
+            val have = avatars.get(user)
+            if (have != null && have.version >= v) return@forEach
+            avatars.upsert(AvatarEntity(user, v, jpeg, v))
+        }
+    }
+
+    private const val USER_ID_SIZE = 16
 
     /**
      * A live share start is backed up as a plain pin (live_period_s = 0, D140): live_locations is never exported, so a
