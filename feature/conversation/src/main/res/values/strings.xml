@@ -152,4 +152,7 @@
     <string name="pin_snippet_photo">📷 Фото</string>
     <string name="pin_snippet_location">📍 Местоположение</string>
     <string name="pin_snippet_gone">сообщение</string>
+    <string name="pins_title">Закреплённые сообщения</string>
+    <string name="pins_empty">Нет закреплённых сообщений</string>
+    <string name="pins_you">Вы</string>
 </resources>

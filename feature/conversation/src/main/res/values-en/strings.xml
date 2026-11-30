@@ -150,4 +150,7 @@
     <string name="pin_snippet_photo">📷 Photo</string>
     <string name="pin_snippet_location">📍 Location</string>
     <string name="pin_snippet_gone">a message</string>
+    <string name="pins_title">Pinned messages</string>
+    <string name="pins_empty">No pinned messages</string>
+    <string name="pins_you">You</string>
 </resources>

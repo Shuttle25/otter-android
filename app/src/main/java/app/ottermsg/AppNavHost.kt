@@ -19,6 +19,8 @@ import app.ottermsg.feature.conversation.ConversationRoute
 import app.ottermsg.feature.conversation.ConversationViewModel
 import app.ottermsg.feature.conversation.MessageInfoRoute
 import app.ottermsg.feature.conversation.MessageInfoViewModel
+import app.ottermsg.feature.conversation.PinnedListRoute
+import app.ottermsg.feature.conversation.PinnedListViewModel
 import app.ottermsg.feature.groups.AddMembersRoute
 import app.ottermsg.feature.groups.GroupInfoRoute
 import app.ottermsg.feature.groups.GroupInfoViewModel
@@ -76,6 +78,9 @@ object Routes {
     const val ADD_MEMBERS = "addMembers/{${GroupInfoViewModel.ARG_GROUP}}"
     fun conversation(id: Long) = "conversation/$id"
     fun conversation(id: Long, focus: Long) = "conversation/$id?${ConversationViewModel.ARG_FOCUS}=$focus"
+    /** D161: «Закреплённые сообщения» of a chat. */
+    const val PINS = "pins/{${PinnedListViewModel.ARG_CID}}"
+    fun pins(cid: Long) = "pins/$cid"
     fun groupInfo(groupIdHex: String) = "groupInfo/$groupIdHex"
     const val MESSAGE_INFO = "messageInfo/{${MessageInfoViewModel.ARG_LOCAL_ID}}"
     fun messageInfo(localId: Long) = "messageInfo/$localId"
@@ -143,6 +148,7 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
                 onOpenProfile = { nav.navigate(Routes.profile(cid)) },
                 onPickLocation = { nav.navigate(Routes.locationPick(cid)) },
                 onOpenLocation = { focus -> nav.navigate(Routes.locationMap(cid, focus)) },
+                onOpenPins = { nav.navigate(Routes.pins(cid)) },
                 onMessageInfo = { nav.navigate(Routes.messageInfo(it)) }, onOpenPhoto = { nav.navigate(Routes.photo(it)) },
                 onCallStarted = { context.startActivity(CallActivity.outgoing(context)) },
                 onOpenConversation = { id -> nav.navigate(Routes.conversation(id)) { popUpTo(Routes.CHATS) } })
@@ -159,6 +165,12 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
             SharedMediaRoute(onBack = { nav.popBackStack() }, onOpenPhoto = { nav.navigate(Routes.photo(it, cid)) },
                 onOpenPlace = { focus -> nav.navigate(Routes.locationMap(cid, focus)) },
                 onOpenConversation = { id -> nav.navigate(Routes.conversation(id)) { popUpTo(Routes.CHATS) } })
+        }
+        composable(Routes.PINS, arguments = listOf(navArgument(PinnedListViewModel.ARG_CID) { type = NavType.LongType })) { entry ->
+            val cid = entry.arguments?.getLong(PinnedListViewModel.ARG_CID) ?: 0L
+            // a tap on a pin: back to the chat, opened at that message (M13 focus)
+            PinnedListRoute(onBack = { nav.popBackStack() },
+                onOpenMessage = { id -> nav.navigate(Routes.conversation(cid, id)) { popUpTo(Routes.CHATS) } })
         }
         composable(Routes.MESSAGE_INFO, arguments = listOf(navArgument(MessageInfoViewModel.ARG_LOCAL_ID) { type = NavType.LongType })) {
             MessageInfoRoute(onBack = { nav.popBackStack() })
