@@ -19,6 +19,7 @@ import app.ottermsg.core.data.media.FileReaders
 import app.ottermsg.core.data.media.FileSender
 import app.ottermsg.core.data.media.FileStore
 import app.ottermsg.core.data.media.FileUi
+import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.core.data.media.PhotoStore
 import app.ottermsg.core.data.media.SendFileResult
 import app.ottermsg.core.data.messaging.ConversationStore
@@ -309,12 +310,18 @@ class ConversationViewModel @Inject constructor(
     /** Every new photo starts compressed («Без сжатия» off). */
     private fun showPhoto(path: String) {
         savedState[KEY_ORIGINAL] = false
+        savedState[KEY_EDIT] = null
         savedState[KEY_PENDING] = path
     }
 
     /** «Без сжатия» in the photo preview (D147); kept in the saved state so rotation keeps it. */
     val photoOriginal: StateFlow<Boolean> = savedState.getStateFlow(KEY_ORIGINAL, false)
     fun setPhotoOriginal(on: Boolean) { savedState[KEY_ORIGINAL] = on }
+
+    /** D159: the editor's crop/turn/mirror for the pending photo; kept in the saved state like the photo itself. */
+    val photoEdit: StateFlow<PhotoEdit?> = savedState.getStateFlow<String?>(KEY_EDIT, null)
+        .map { PhotoEdit.decode(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    fun setPhotoEdit(e: PhotoEdit?) { savedState[KEY_EDIT] = e?.takeUnless { it.isIdentity }?.encode() }
 
     private val _stripChoice = MutableStateFlow<String?>(null)
     /** The caption of an original photo whose format can't be cleaned: «Сжать» / «Отправить как есть» / «Отмена» (D147). */
@@ -327,9 +334,10 @@ class ConversationViewModel @Inject constructor(
         val path = pendingPhoto.value ?: return
         if (_photoSending.value) return
         _photoSending.value = true
+        val edit = PhotoEdit.decode(savedState.get<String>(KEY_EDIT))
         // sealed in the app scope; the result comes back only while this screen is alive
         val sealing = if (original) appScope.async {
-            files.sendOriginalPhoto(conversationId, File(path), caption, asIs).also { (_, id) -> if (id != null) photos.discard(File(path)) }
+            files.sendOriginalPhoto(conversationId, File(path), caption, asIs, edit).also { (_, id) -> if (id != null) photos.discard(File(path)) }
         } else null
         viewModelScope.launch {
             try {
@@ -341,7 +349,7 @@ class ConversationViewModel @Inject constructor(
                         else -> fileEvent(r)
                     }
                 } else {
-                    val id = store.sendPhoto(conversationId, File(path), caption)
+                    val id = store.sendPhoto(conversationId, File(path), caption, edit)
                     if (id == null) _events.tryEmit(PhotoEvent.Unreadable) else photoSent(id)
                 }
             } finally {
@@ -353,6 +361,7 @@ class ConversationViewModel @Inject constructor(
     private fun photoSent(id: Long) {
         savedState[KEY_PENDING] = null
         savedState[KEY_ORIGINAL] = false
+        savedState[KEY_EDIT] = null
         _text.value = ""
         _sent.tryEmit(id)
     }
@@ -369,6 +378,7 @@ class ConversationViewModel @Inject constructor(
         pendingPhoto.value?.let { photos.discard(File(it)) }
         savedState[KEY_PENDING] = null
         savedState[KEY_ORIGINAL] = false
+        savedState[KEY_EDIT] = null
     }
 
     // ---- files (D147) ----
@@ -531,6 +541,7 @@ class ConversationViewModel @Inject constructor(
         const val KEY_PENDING = "pending_photo"
         const val KEY_CAMERA = "camera_photo"
         const val KEY_ORIGINAL = "photo_original"
+        const val KEY_EDIT = "photo_edit"
         const val KEY_FILE = "pending_file"
         const val ARG_ID = "id"
         /** D149: «Показать в чате» — the message to scroll to (−1: none). */

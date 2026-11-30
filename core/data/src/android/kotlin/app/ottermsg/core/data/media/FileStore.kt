@@ -9,15 +9,15 @@ interface FileSender {
     /**
      * Sends the photo at [file] in original quality as a file (`original_photo`), without location and camera details
      * (D147). An Otter-owned [file] (app cache/files) is cleaned in place, any other is copied first and left untouched.
-     * A format that can't be cleaned returns NeedsChoice unless [asIs].
+     * A format that can't be cleaned returns NeedsChoice unless [asIs]; an [edit] (D159) is rendered first (no question).
      */
-    suspend fun sendOriginalPhoto(conversationId: Long, file: java.io.File, caption: String, asIs: Boolean = false): Pair<SendFileResult, Long?>
+    suspend fun sendOriginalPhoto(conversationId: Long, file: java.io.File, caption: String, asIs: Boolean = false, edit: PhotoEdit? = null): Pair<SendFileResult, Long?>
 
     companion object {
         /** Default for screens and tests without files: nothing is sent. */
         val NONE: FileSender = object : FileSender {
             override suspend fun sendFile(conversationId: Long, uri: Uri, caption: String) = SendFileResult.NotAllowed to null
-            override suspend fun sendOriginalPhoto(conversationId: Long, file: java.io.File, caption: String, asIs: Boolean) =
+            override suspend fun sendOriginalPhoto(conversationId: Long, file: java.io.File, caption: String, asIs: Boolean, edit: PhotoEdit?) =
                 SendFileResult.NotAllowed to null
         }
     }

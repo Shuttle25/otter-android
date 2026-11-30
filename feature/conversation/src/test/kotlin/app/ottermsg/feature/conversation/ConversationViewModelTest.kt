@@ -49,7 +49,7 @@ class ConversationViewModelTest {
         override suspend fun setDraft(conversationId: Long, draft: String) { drafts += draft }
         override suspend fun markConversationRead(conversationId: Long) { reads++ }
         val photos = mutableListOf<String>(); var photoGate: CompletableDeferred<Unit>? = null; var photoResult: Long? = 1
-        override suspend fun sendPhoto(conversationId: Long, source: File, caption: String): Long? {
+        override suspend fun sendPhoto(conversationId: Long, source: File, caption: String, edit: app.ottermsg.core.data.media.PhotoEdit?): Long? {
             photoGate?.await(); photos += "${source.name}:$caption"; return photoResult
         }
     }
