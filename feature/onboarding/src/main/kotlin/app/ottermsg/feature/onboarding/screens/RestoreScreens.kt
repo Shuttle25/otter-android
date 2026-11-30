@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -102,17 +103,18 @@ fun RestoreWordsScreen(state: OnboardingUiState, onWord: (Int, String) -> Unit, 
         PrimaryButton(stringResource(R.string.onb_restore_do), onSubmit, enabled = state.restoreWords.all { Bip39.isWord(it) })
     }) {
         BodyText(stringResource(R.string.onb_restore_words_text))
+        // D160 item 25: the number is a prefix, always inside the field (filled or empty)
         for (row in 0 until 12) {
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s8)) {
                 for (col in 0 until 2) {
                     val i = col * 12 + row
                     val w = state.restoreWords[i]
                     OutlinedTextField(w, { onWord(i, it) }, singleLine = true,
-                        label = { Text("${i + 1}") },
+                        prefix = { Text("${i + 1}.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = Dimens.s4)) },
                         isError = w.isNotEmpty() && !Bip39.isWord(w),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
                             keyboardType = KeyboardType.Password, imeAction = if (i < 23) ImeAction.Next else ImeAction.Done),
-                        modifier = Modifier.weight(1f))
+                        modifier = Modifier.weight(1f).testTag("restore_word_$i"))
                 }
             }
         }
@@ -122,12 +124,8 @@ fun RestoreWordsScreen(state: OnboardingUiState, onWord: (Int, String) -> Unit, 
 
 @Composable
 fun RestoringScreen() {
-    OnboardingScaffold(title = stringResource(R.string.onb_restore_title), onBack = null, bottom = {}) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s16),
-            modifier = Modifier.padding(top = Dimens.s24).semantics { liveRegion = LiveRegionMode.Polite }) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            Text(stringResource(R.string.onb_restore_searching), style = MaterialTheme.typography.bodyLarge)
-        }
+    OnboardingScaffold(title = stringResource(R.string.onb_restore_title), onBack = null, bottom = {}, centred = true) {
+        ProgressBlock(stringResource(R.string.onb_restore_searching), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 

@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -197,7 +198,7 @@ private fun On(state: BackupState.On, online: Boolean, onRunNow: () -> Unit, onC
     if (state.running) Busy(stringResource(R.string.backup_running))
     PrimaryButton(stringResource(R.string.backup_now), enabled = online && !state.running, onClick = onRunNow)
     OutlinedButton(onClick = onChange, enabled = !state.running, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch)) {
-        Text(stringResource(R.string.backup_change))
+        Text(stringResource(R.string.backup_change), textAlign = TextAlign.Center)
     }
 }
 
@@ -250,6 +251,6 @@ private fun Busy(text: String) {
 private fun PrimaryButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
-        Text(text)
+        Text(text, textAlign = TextAlign.Center)
     }
 }

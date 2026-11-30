@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import app.ottermsg.core.ui.theme.Dimens
 import app.ottermsg.feature.onboarding.OnboardingUiState
 import app.ottermsg.feature.onboarding.R
@@ -51,7 +52,7 @@ fun InviteScreen(state: OnboardingUiState, onLink: (String) -> Unit, onSubmit: (
             modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch),
         ) {
             Icon(Icons.Outlined.QrCodeScanner, contentDescription = null)
-            Text("  " + stringResource(R.string.onb_invite_scan))
+            Text("  " + stringResource(R.string.onb_invite_scan), textAlign = TextAlign.Center)
         }
         if (cameraDenied) Text(stringResource(R.string.onb_camera_denied), color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium)

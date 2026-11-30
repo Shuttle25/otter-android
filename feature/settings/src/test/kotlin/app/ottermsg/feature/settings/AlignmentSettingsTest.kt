@@ -154,4 +154,14 @@ class AlignmentSettingsTest {
         near(oneTextLine(9), 56.dp, 0.5.dp)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/m14_network.png")
     }
+
+    @Test fun recoveryPhraseUsesTheGrid() { // D160 item 21: fixed right-aligned number column, words on one line
+        compose.setContent { OtterTheme(ThemeMode.LIGHT) { Column { // the route puts it in a Column
+            RecoveryPhraseContent(List(24) { "слово$it" }, canAuthenticate = true, pinPad = false, check = { PinResult.Ok },
+                onPinOk = {}, onAuthenticate = {})
+        } } }
+        near(compose.bounds("phrase_word_8").left, compose.bounds("phrase_word_9").left, 0.5.dp)
+        assertTrue(compose.bounds("phrase_word_12").left > compose.bounds("phrase_word_11").right)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/m14_phrase.png")
+    }
 }

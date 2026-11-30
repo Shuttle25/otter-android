@@ -32,6 +32,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ottermsg.core.ui.components.OtterTopBar
@@ -70,7 +71,7 @@ fun EditNameRoute(onBack: () -> Unit, vm: EditNameViewModel = hiltViewModel()) {
             Spacer(Modifier.height(Dimens.s16))
             Button(onClick = { vm.save(onBack) }, enabled = s.canSave,
                 modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch)) {
-                Text(stringResource(R.string.edit_name_save))
+                Text(stringResource(R.string.edit_name_save), textAlign = TextAlign.Center)
             }
         }
     }

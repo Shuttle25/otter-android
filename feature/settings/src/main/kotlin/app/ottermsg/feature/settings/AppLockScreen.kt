@@ -165,7 +165,7 @@ fun AppLockSetupContent(
             Text(stringResource(R.string.app_lock_explain), style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(Dimens.s24))
             Button(onClick = { if (state.deviceSecure) step = Step.NEW_PIN else warnNoScreenLock = true }, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch)) {
-                Text(stringResource(R.string.app_lock_enable))
+                Text(stringResource(R.string.app_lock_enable), textAlign = TextAlign.Center)
             }
         } else Column(Modifier.fillMaxWidth()) {
             if (state.biometricAvailable) SwitchRow(stringResource(R.string.app_lock_biometric), null, state.biometric, onBiometric)

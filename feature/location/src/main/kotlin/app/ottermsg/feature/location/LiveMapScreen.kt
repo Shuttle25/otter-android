@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -87,25 +89,23 @@ fun LiveMapScreen(shares: List<ShareUi>, onBack: () -> Unit, onStop: (ByteArray)
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp).navigationBarsPadding()) {
                 if (pin != null) item(key = "pin") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(pinLabel, style = MaterialTheme.typography.titleMedium)
+                        Text(pinLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("livemap_name"))
                         Text(coordinatesText(pin.point, pin.accuracyM), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { onOpenInMaps(pin.point) }, modifier = Modifier.padding(top = 4.dp)) {
-                            Text(stringResource(R.string.loc_open_maps))
-                        }
+                        OpenInMapsButton({ onOpenInMaps(pin.point) }, Modifier.padding(top = 4.dp))
                     }
                     HorizontalDivider()
                 }
                 items(shares, key = { it.id.hexId() }) { s ->
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(label(s), style = MaterialTheme.typography.titleMedium)
+                        Text(label(s), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("livemap_name"))
                         Text(coordinatesText(s.point, s.accuracyM), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (s.staleSince != null) Text(stringResource(R.string.loc_no_updates, s.staleSince),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(top = 4.dp)) {
-                            TextButton(onClick = { onOpenInMaps(s.point) }) { Text(stringResource(R.string.loc_open_maps)) }
+                            OpenInMapsButton({ onOpenInMaps(s.point) })
                             if (s.own) Button(onClick = { onStop(s.id) }) { Text(stringResource(R.string.loc_stop)) }
                         }
                     }
@@ -113,5 +113,13 @@ fun LiveMapScreen(shares: List<ShareUi>, onBack: () -> Unit, onStop: (ByteArray)
                 }
             }
         }
+    }
+}
+
+/** D160 item 25: no inner start padding, so the label starts on the card's text line (the name above it). */
+@Composable
+private fun OpenInMapsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onClick = onClick, modifier = modifier, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)) {
+        Text(stringResource(R.string.loc_open_maps), modifier = Modifier.testTag("livemap_open"))
     }
 }
