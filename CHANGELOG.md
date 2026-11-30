@@ -5,6 +5,21 @@ Design decisions are numbered `Dnnn` in [otter-docs](https://github.com/Shuttle2
 milestones are in `09-roadmap.md`. The matching node changes are in
 [otter-server/CHANGELOG.md](https://github.com/Shuttle25/otter-server/blob/main/CHANGELOG.md).
 
+## 0.17.0 (21) — 2026-11-30 — M14 photo editor and alignment
+
+- Photo editor before sending (D159): «Изменить» in the photo preview opens crop (Свободно · Исходный · 1:1 · 4:3 ·
+  3:4 · 16:9, pinch to zoom for fine crops), «Повернуть» (90° counter-clockwise) and «Отразить»; the preview then shows
+  the result with «Изменено». The edit is applied once to the full-resolution photo at send time; edited photos carry
+  no metadata. «Без сжатия» + edit sends a JPEG (quality 95, long edge ≤ 4096 px) without the «Сжать / Отправить как
+  есть» question.
+- Alignment pass (D160), 25 fixes from the 2026-11-30 audit: composer buttons and field on one axis (48 dp field, camera
+  beside it); file bubble tile slot; undecryptable message as a centred chip; message info names; group name centred;
+  group and new-chat rows on one text line; call buttons on one grid; initials no longer grow with the font setting,
+  status icons do; settings, notifications, photo storage and network screens on one text line and one trailing edge;
+  recovery phrase grid with a fixed number column; centred button labels; centred welcome and progress screens;
+  restore word numbers inside the fields; «Открыть в картах» aligned with the names.
+- Screenshot and bounds tests guard every fix. No server change, no protocol change, Room schema unchanged (v13).
+
 ## 0.16.0 (20) — 2026-11-29 — DSK1 engine split
 
 - Internal: engine split for the desktop app (D152); no visible change.
