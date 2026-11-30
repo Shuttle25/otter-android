@@ -86,8 +86,12 @@ class TestGraph(
     val applier = GroupApplier(db, accounts, directory, clock)
     val resets = app.ottermsg.core.data.messaging.SessionResets(db, signal, outbox, clock)
     val live = app.ottermsg.core.data.location.LiveLocationApplier(db, clock)
-    val groupReceiver = GroupReceiver(db, accounts, signal, applier, outbox, clock, incomingPhotos, resets, alerts, live)
-    val receiver = MailboxReceiver(db, accounts, signal, directory, outbox, clock, groupReceiver, incomingPhotos, resets, alerts, calls, live)
+    /** Counts SendTrigger.now() calls (the app wakes WakeScheduler there). */
+    val sendTriggers = java.util.concurrent.atomic.AtomicInteger()
+    val pins = app.ottermsg.core.data.pins.PinRepository(db, accounts, outbox, clock,
+        app.ottermsg.core.data.location.SendTrigger { sendTriggers.incrementAndGet() })
+    val groupReceiver = GroupReceiver(db, accounts, signal, applier, outbox, clock, incomingPhotos, resets, alerts, live, pins)
+    val receiver = MailboxReceiver(db, accounts, signal, directory, outbox, clock, groupReceiver, incomingPhotos, resets, alerts, calls, live, pins)
     val guard = app.ottermsg.core.data.backup.InstallGuard(db, accounts, settings, signal, resets, clock, directory)
     val backups = app.ottermsg.core.data.backup.BackupManager(AndroidAppDirs(ApplicationProvider.getApplicationContext()), db, accounts, settings,
         SeedVault(XorWrapper), { app.ottermsg.core.data.invite.OnlineApi { session } }, clock)
@@ -100,8 +104,6 @@ class TestGraph(
     val photos = MediaRepository(db, photoLoader, gallery, media, files, ApplicationProvider.getApplicationContext(),
         app.ottermsg.core.data.media.DownloadsSaver(ApplicationProvider.getApplicationContext()), messages,
         app.ottermsg.core.data.media.FileShareCheck(slice = fileSlice, mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder), { freeBytes })
-    /** Counts SendTrigger.now() calls (the app wakes WakeScheduler there). */
-    val sendTriggers = java.util.concurrent.atomic.AtomicInteger()
     val location = app.ottermsg.core.data.location.LocationSender(db, outbox, messages, accounts, clock,
         app.ottermsg.core.data.location.SendTrigger { sendTriggers.incrementAndGet() })
     val groups = GroupRepository(db, accounts, applier, outbox, clock, location)

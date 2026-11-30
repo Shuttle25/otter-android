@@ -10,6 +10,7 @@ import app.ottermsg.core.data.location.LocationCodec
 import app.ottermsg.core.data.media.FileShareCheck
 import app.ottermsg.core.data.media.IncomingAttachments
 import app.ottermsg.core.data.media.IncomingPhotos
+import app.ottermsg.core.data.pins.PinRepository
 import app.ottermsg.core.data.push.MessageAlerts
 import app.ottermsg.core.data.signal.SignalService
 import app.ottermsg.core.database.OtterDatabase
@@ -48,6 +49,7 @@ class GroupReceiver @Inject constructor(
     private val photos: IncomingPhotos, private val resets: SessionResets,
     private val alerts: MessageAlerts = MessageAlerts.NONE,
     private val live: LiveLocationApplier? = null,
+    private val pins: PinRepository? = null,
 ) {
     private val groups = db.groupDao()
     private val conversations = db.conversationDao()
@@ -191,6 +193,11 @@ class GroupReceiver @Inject constructor(
             if (u.stopped || (groups.get(ugid)?.iAmMember == true && groups.isMember(ugid, sender) > 0)) live?.apply(sender, ugid, u)
             return
         }
+        // D161: a group pin is applied only if its author is a current member and I am one (checked there); never parked
+        if (content.bodyCase == Content.BodyCase.PIN) {
+            if (content.pin.hasGroup()) pins?.onIncoming(sender, content.pin.group.groupId.toByteArray(), content.pin, content.sentMs)
+            return
+        }
         if (content.bodyCase != Content.BodyCase.DATA || !content.data.hasGroup()) return
         val d = content.data
         val gid = d.group.groupId.toByteArray()
@@ -221,6 +228,7 @@ class GroupReceiver @Inject constructor(
                 if (file is FileShareCheck.Result.Valid) photos.storeFile(id, file.share)
                 // a parked start keeps its first receive time: the share cannot outlive what the sender asked for
                 if (loc != null) live?.onStart(cid, sender, d.messageId.toByteArray(), loc, sent, receivedMs)
+                pins?.onMessageStored(cid, d.messageId.toByteArray(), sender) // D161: a pin that came first
                 conversations.incrementUnread(cid); conversations.touch(cid, sent)
             }
             id != -1L
