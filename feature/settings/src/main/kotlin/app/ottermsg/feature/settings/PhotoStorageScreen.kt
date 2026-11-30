@@ -28,7 +28,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -40,7 +42,10 @@ import app.ottermsg.core.data.media.GallerySaver
 import app.ottermsg.core.data.media.MediaFiles
 import app.ottermsg.core.data.media.PhotoLoader
 import app.ottermsg.core.data.settings.Settings
+import app.ottermsg.core.ui.components.LeadingSlot
 import app.ottermsg.core.ui.components.OtterTopBar
+import app.ottermsg.core.ui.components.ROW_TEXT_TAG
+import app.ottermsg.core.ui.components.ROW_TRAILING_TAG
 import app.ottermsg.core.ui.theme.Dimens
 import dagger.Binds
 import dagger.Module
@@ -135,35 +140,49 @@ fun PhotoStorageScreen(
                     Row(Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowMin)
                         .selectable(selected = auto == value, onClick = { onAuto(value) }, role = Role.RadioButton)
                         .padding(horizontal = Dimens.screenGutter), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = auto == value, onClick = null)
+                        LeadingSlot(TextIndentSlot) { RadioButton(selected = auto == value, onClick = null) }
                         Spacer(Modifier.width(Dimens.s16))
-                        Text(stringResource(label), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(label), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag(ROW_TEXT_TAG))
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowWithCaptionMin)
                 .toggleable(value = save, onValueChange = onSave, role = Role.Switch)
                 .padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+                EmptySlot()
+                Column(Modifier.weight(1f).testTag(ROW_TEXT_TAG)) {
                     Text(stringResource(R.string.photos_save), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.photos_save_sub), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = save, onCheckedChange = null)
+                Switch(checked = save, onCheckedChange = null, modifier = Modifier.testTag(ROW_TRAILING_TAG))
             }
             Header(stringResource(R.string.photos_cache))
             Row(Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowWithCaptionMin).padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8),
                 verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+                EmptySlot()
+                Column(Modifier.weight(1f).testTag(ROW_TEXT_TAG)) {
                     Text(Formatter.formatShortFileSize(context, sizes.first), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.photos_cache_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = onClear, modifier = Modifier.heightIn(min = Dimens.minTouch)) { Text(stringResource(R.string.photos_cache_clear)) }
             }
             Header(stringResource(R.string.photos_stored))
-            Text(Formatter.formatShortFileSize(context, sizes.second), style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8))
+            Row(Modifier.padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8)) {
+                EmptySlot()
+                Text(Formatter.formatShortFileSize(context, sizes.second), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.testTag(ROW_TEXT_TAG))
+            }
         }
     }
+}
+
+/** The radio buttons' column: rows without a radio button keep it empty, so every text starts on one line (D160). */
+private val TextIndentSlot = 24.dp
+
+@Composable
+private fun EmptySlot() {
+    LeadingSlot(TextIndentSlot) {}
+    Spacer(Modifier.width(Dimens.s16))
 }
 
 @Composable

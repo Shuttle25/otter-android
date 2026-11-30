@@ -15,10 +15,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
 import app.ottermsg.core.ui.R
 import app.ottermsg.core.ui.theme.Dimens
 import app.ottermsg.core.ui.theme.OtterTheme
@@ -52,9 +54,15 @@ fun OtterAvatar(name: String, seed: ByteArray, size: Dp = Dimens.avatarList, mod
         modifier.size(size).background(Color(c.background), CircleShape).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
-        Text(initials(name), color = Color(c.text), fontSize = (size.value * 0.38f).sp, style = MaterialTheme.typography.labelLarge)
+        // D160: sized from the circle in dp, so the initials never outgrow it at a large font setting; the line height
+        // comes from the font itself (not labelLarge's 20 sp) so it does not grow either.
+        Text(initials(name), color = Color(c.text), style = MaterialTheme.typography.labelLarge.copy(lineHeight = TextUnit.Unspecified),
+            fontSize = with(LocalDensity.current) { (size * 0.38f).toSp() }, modifier = Modifier.testTag(AVATAR_INITIALS_TAG))
     }
 }
+
+/** Test tag of the initials text. */
+const val AVATAR_INITIALS_TAG = "avatar_initials"
 
 fun initials(name: String): String =
     name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" }

@@ -6,9 +6,12 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -16,12 +19,14 @@ import androidx.compose.material.icons.automirrored.outlined.ListAlt
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.BatteryFull
 import androidx.compose.material.icons.outlined.BatterySaver
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.SettingsApplications
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -31,7 +36,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -52,7 +59,9 @@ import app.ottermsg.core.data.settings.Settings as AppSettings
 import app.ottermsg.core.data.sync.SyncEngine
 import app.ottermsg.core.network.ConnectionState
 import app.ottermsg.core.ui.components.OtterSettingsRow
+import app.ottermsg.core.ui.components.LeadingSlot
 import app.ottermsg.core.ui.components.OtterTopBar
+import app.ottermsg.core.ui.components.ROW_TEXT_TAG
 import app.ottermsg.core.ui.theme.Dimens
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -230,15 +239,20 @@ private fun NowRow(u: NetworkStatusUi, time: TimeText) {
 /** One node: its manifest label, then one line per endpoint with this phone's history. */
 @Composable
 private fun NodeCard(node: NodeRow, time: TimeText, nowMs: Long) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8)) {
-        Text(node.label, style = MaterialTheme.typography.titleMedium)
-        node.version?.let {
-            Text(stringResource(R.string.network_node_version, it), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        node.endpoints.forEach { e ->
-            Text(endpointLine(e, time, nowMs), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // D160: a server icon in the rows' icon column, so the node text starts on the rows' text line
+    Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8)) {
+        LeadingSlot(24.dp) { Icon(Icons.Outlined.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Spacer(Modifier.width(Dimens.s16))
+        Column(Modifier.weight(1f).testTag(ROW_TEXT_TAG)) {
+            Text(node.label, style = MaterialTheme.typography.titleMedium)
+            node.version?.let {
+                Text(stringResource(R.string.network_node_version, it), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            node.endpoints.forEach { e ->
+                Text(endpointLine(e, time, nowMs), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
