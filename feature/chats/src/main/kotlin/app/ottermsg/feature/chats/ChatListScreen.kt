@@ -42,9 +42,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import app.ottermsg.core.ui.callLineText
 import app.ottermsg.core.ui.components.DeliveryStatusIcon
 import app.ottermsg.core.ui.components.OtterAvatar
@@ -141,7 +143,7 @@ internal fun ChatRowItem(row: ChatRow, me: ByteArray, names: Names, onToggleMute
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (row.muted) Icon(Icons.Outlined.NotificationsOff, contentDescription = null,
-                        modifier = Modifier.padding(start = Dimens.s4).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        modifier = Modifier.padding(start = Dimens.s4).size(with(LocalDensity.current) { 16.sp.toDp() }), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(row.time, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

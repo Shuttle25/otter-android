@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -106,6 +108,25 @@ fun MessageBubble(
     val mentions = remember(text, m.system) { if (m.system) emptyList() else findUsernames(text) }
     val spots = remember { UsernameSpots() }
     val linkColor = if (m.outgoing) onContainer else MaterialTheme.colorScheme.primary
+
+    // D160: an undecryptable message is a centred grey chip like the group events (no time column); the TalkBack
+    // label (text, time) and the tap / long-press menu stay as before.
+    if (m.system) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = Dimens.messageListGutter)
+            .padding(top = if (firstInGroup) Dimens.groupGap else Dimens.sameAuthorGap)
+            .wrapContentWidth(Alignment.CenterHorizontally)) {
+            SystemChipSurface(text, Modifier.testTag("undecryptable_chip")
+                .combinedClickable(onClick = onTap, onLongClick = onLongPress)
+                .clearAndSetSemantics {
+                    contentDescription = description
+                    onClick(label = null) { onTap(); true }
+                    customActions = actions
+                    set(ShowsAuthor, false)
+                })
+            menu()
+        }
+        return
+    }
 
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Dimens.messageListGutter)
         .padding(top = if (firstInGroup) Dimens.groupGap else Dimens.sameAuthorGap)) {

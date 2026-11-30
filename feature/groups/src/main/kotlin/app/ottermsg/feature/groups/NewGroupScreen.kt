@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,7 +53,7 @@ fun NewGroupScreen(
         bottomBar = {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(Dimens.screenGutter)) {
                 Button(onClick = onCreate, enabled = ui.canCreate, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch)) {
-                    Text(stringResource(R.string.newgroup_create))
+                    Text(stringResource(R.string.newgroup_create), textAlign = TextAlign.Center)
                 }
             }
         },

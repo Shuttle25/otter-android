@@ -15,11 +15,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.ottermsg.core.ui.R
 import app.ottermsg.core.ui.theme.OtterPalette
 
@@ -42,14 +43,16 @@ fun DeliveryStatusIcon(
     onPhoto: Boolean = false,
 ) {
     val label = stringResource(deliveryStatusLabel(status))
+    // D160: icons next to text follow the text size (16 sp in dp)
+    val iconSize = with(LocalDensity.current) { 16.sp.toDp() }
     if (status == DeliveryStatus.READ) {
         val bg = if (onPhoto) Color(OtterPalette.Dark.primary) else MaterialTheme.colorScheme.primary
         val fg = if (onPhoto) Color(OtterPalette.Dark.onPrimary) else MaterialTheme.colorScheme.onPrimary
         Box(
-            modifier.size(16.dp).background(bg, CircleShape).testTag(READ_BADGE_TAG)
+            modifier.size(iconSize).background(bg, CircleShape).testTag(READ_BADGE_TAG)
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Outlined.DoneAll, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp)) }
+        ) { Icon(Icons.Outlined.DoneAll, contentDescription = null, tint = fg, modifier = Modifier.size(iconSize * 0.75f)) }
         return
     }
     val icon = when (status) {
@@ -63,7 +66,7 @@ fun DeliveryStatusIcon(
         onPhoto -> Color.White
         else -> ink
     }
-    Icon(icon, contentDescription = label, tint = tint, modifier = modifier.size(16.dp))
+    Icon(icon, contentDescription = label, tint = tint, modifier = modifier.size(iconSize))
 }
 
 fun deliveryStatusLabel(status: Int): Int = when (status) {

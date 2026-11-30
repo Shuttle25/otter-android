@@ -117,4 +117,17 @@
     <string name="photo_strip_send_as_is">Send as is</string>
     <string name="risky_cancel">Cancel</string>
     <string name="conv_open_profile">Open profile</string>
+    <string name="photo_edit">Edit</string>
+    <string name="photo_edit_cd">Edit photo</string>
+    <string name="photo_edited">Edited</string>
+    <string name="photo_edit_cancel">Cancel</string>
+    <string name="photo_edit_reset">Reset</string>
+    <string name="photo_edit_done">Done</string>
+    <string name="photo_edit_rotate">Rotate</string>
+    <string name="photo_edit_flip">Mirror</string>
+    <string name="photo_edit_ratio">Aspect ratio</string>
+    <string name="photo_ratio_free">Free</string>
+    <string name="photo_ratio_original">Original</string>
+    <string name="photo_edit_failed">Couldn\'t edit the photo</string>
+    <string name="photo_edit_photo">Photo</string>
 </resources>

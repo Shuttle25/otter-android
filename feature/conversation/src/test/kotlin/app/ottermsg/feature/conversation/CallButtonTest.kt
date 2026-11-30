@@ -46,7 +46,7 @@ class CallButtonTest {
         override suspend fun deleteLocal(localId: Long) {}
         override suspend fun setDraft(conversationId: Long, draft: String) {}
         override suspend fun markConversationRead(conversationId: Long) {}
-        override suspend fun sendPhoto(conversationId: Long, source: File, caption: String): Long? = null
+        override suspend fun sendPhoto(conversationId: Long, source: File, caption: String, edit: app.ottermsg.core.data.media.PhotoEdit?): Long? = null
     }
 
     private class Photos : PhotoStore {

@@ -9,6 +9,11 @@ android {
     defaultConfig { minSdk = 26 }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // Roborazzi screenshots (test-only): always recorded into build/, which git ignores
+        unitTests.all { it.systemProperty("roborazzi.test.record", "true") }
+    }
 }
 kotlin { jvmToolchain(21) }
 dependencies {
@@ -16,5 +21,7 @@ dependencies {
     api(libs.compose.ui.tooling.preview); debugImplementation(libs.compose.ui.tooling)
     api(libs.compose.material.icons)
     implementation(project(":core:proto")) // GroupEvent rendering
-    testImplementation(libs.junit)
+    testImplementation(libs.junit); testImplementation(libs.robolectric)
+    testImplementation(libs.compose.ui.test.junit4); testImplementation(libs.compose.ui.test.manifest)
+    testImplementation(libs.roborazzi); testImplementation(libs.roborazzi.compose)
 }

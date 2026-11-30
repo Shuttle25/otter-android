@@ -2,9 +2,7 @@ package app.ottermsg.feature.settings
 
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -41,6 +40,7 @@ import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.security.PinResult
 import app.ottermsg.core.ui.components.OtterTopBar
+import app.ottermsg.core.ui.components.PhraseGrid
 import app.ottermsg.core.ui.components.SecureWindow
 import app.ottermsg.core.ui.theme.Dimens
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -123,15 +123,8 @@ fun RecoveryPhraseContent(
             SecureWindow()
             Text(stringResource(R.string.phrase_warning), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.error, modifier = text)
-            val half = (words.size + 1) / 2
-            Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s16)) {
-                listOf(0 until half, half until words.size).forEach { range ->
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.s8)) {
-                        range.forEach { i -> Text("${i + 1}. ${words[i]}", style = MaterialTheme.typography.titleMedium) }
-                    }
-                }
-            }
+            PhraseGrid(words, Modifier.padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8),
+                style = MaterialTheme.typography.titleMedium)
         }
         !canAuthenticate -> Text(stringResource(R.string.phrase_need_lock), style = MaterialTheme.typography.bodyLarge, modifier = text)
         pinPad -> Column(Modifier.fillMaxWidth().padding(vertical = Dimens.s24), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -141,7 +134,7 @@ fun RecoveryPhraseContent(
             Text(stringResource(R.string.phrase_warning), style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(Dimens.s24))
             Button(onClick = onAuthenticate, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch)) {
-                Text(stringResource(R.string.phrase_show))
+                Text(stringResource(R.string.phrase_show), textAlign = TextAlign.Center)
             }
         }
     }

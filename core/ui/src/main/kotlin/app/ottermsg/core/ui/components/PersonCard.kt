@@ -29,7 +29,7 @@ fun PersonCard(displayName: String, username: String, userId: ByteArray, hasChat
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(Dimens.s24))
         Button(onClick = onWrite, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(if (hasChat) R.string.ui_person_open_chat else R.string.ui_person_write))
+            Text(stringResource(if (hasChat) R.string.ui_person_open_chat else R.string.ui_person_write), textAlign = TextAlign.Center)
         }
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ottermsg.core.ui.components.OtterTopBar
@@ -32,7 +33,7 @@ fun AddMembersRoute(onBack: () -> Unit, vm: AddMembersViewModel = hiltViewModel(
         bottomBar = {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(Dimens.screenGutter)) {
                 Button(onClick = { vm.add(onBack) }, enabled = ui.canAdd, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch)) {
-                    Text(stringResource(R.string.group_add_button, ui.selectedCount))
+                    Text(stringResource(R.string.group_add_button, ui.selectedCount), textAlign = TextAlign.Center)
                 }
             }
         },

@@ -33,8 +33,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import app.ottermsg.core.ui.components.OtterAvatar
 import androidx.compose.material.icons.outlined.CloudDone
@@ -64,6 +62,9 @@ import app.ottermsg.core.data.sync.SyncEngine
 import app.ottermsg.core.network.ConnectionState
 import app.ottermsg.core.ui.components.OtterSettingsRow
 import app.ottermsg.core.ui.components.OtterTopBar
+import app.ottermsg.core.ui.components.SwitchRow
+import app.ottermsg.core.ui.components.TrailingChevron
+import androidx.compose.ui.platform.testTag
 import app.ottermsg.core.ui.theme.Dimens
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -108,6 +109,16 @@ fun connectionLabel(state: ConnectionState): Int = when (state) {
     else -> R.string.settings_offline
 }
 
+/** The profile row's data (from the account), kept apart so the list can be drawn without an account. */
+class ProfileHeader(val name: String, val username: String, val userId: ByteArray)
+
+/** Everything the main Settings list shows. */
+data class SettingsUi(
+    val profile: ProfileHeader? = null, val connection: ConnectionState = ConnectionState.Connecting,
+    val relayOnly: Boolean = true, val appLockOn: Boolean = false, val screenSecure: Boolean = false, val themeMode: Int = 0,
+    val catalogListed: Boolean = false, val saver: Boolean = false, val fsiBlocked: Boolean = false,
+)
+
 /** Settings: one plain list of rows, no section headers (owner 2026-11-16). */
 @Composable
 fun SettingsRoute(onBack: () -> Unit, onInvite: () -> Unit, onProfile: () -> Unit, onPhotos: () -> Unit = {}, onBackup: () -> Unit = {},
@@ -127,31 +138,46 @@ fun SettingsRoute(onBack: () -> Unit, onInvite: () -> Unit, onProfile: () -> Uni
     val fsiBlocked = remember(lifecycle) {
         Build.VERSION.SDK_INT >= 34 && !NotificationManagerCompat.from(context).canUseFullScreenIntent()
     }
+    val ui = SettingsUi(account?.let { ProfileHeader(it.displayName, it.username, it.userId) }, connection, relayOnly, appLockOn,
+        screenSecure, themeMode, catalogListed, saver, fsiBlocked)
+    SettingsScreen(ui, onBack, onInvite, onProfile, onPhotos, onBackup, onNotifications, onNetwork, onAppLock, onAppearance, onPhrase,
+        versionText, onScreenSecure = vm::setScreenSecure, onCatalogListed = vm::setCatalogListed, onRelayOnly = vm::setCallsRelayOnly,
+        onSaver = vm::setVideoSaver, onFsiFix = {
+            if (Build.VERSION.SDK_INT >= 34) runCatching {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.packageName))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        })
+}
+
+/** The main Settings list from data only (the route above reads the view model and the system). */
+@Composable
+internal fun SettingsScreen(
+    ui: SettingsUi, onBack: () -> Unit = {}, onInvite: () -> Unit = {}, onProfile: () -> Unit = {}, onPhotos: () -> Unit = {},
+    onBackup: () -> Unit = {}, onNotifications: () -> Unit = {}, onNetwork: () -> Unit = {}, onAppLock: () -> Unit = {},
+    onAppearance: () -> Unit = {}, onPhrase: () -> Unit = {}, versionText: String = "", onScreenSecure: (Boolean) -> Unit = {},
+    onCatalogListed: (Boolean) -> Unit = {}, onRelayOnly: (Boolean) -> Unit = {}, onSaver: (Boolean) -> Unit = {}, onFsiFix: () -> Unit = {},
+) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
         topBar = { OtterTopBar(stringResource(R.string.settings_title), onBack = onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             Spacer(Modifier.heightIn(min = Dimens.s8))
-            account?.let { ProfileRow(it.displayName, it.username, it.userId, onProfile) }
+            ui.profile?.let { ProfileRow(it.name, it.username, it.userId, onProfile) }
             OtterSettingsRow(stringResource(R.string.settings_invite), icon = Icons.Outlined.PersonAdd, onClick = onInvite)
             OtterSettingsRow(stringResource(R.string.settings_notifications), icon = Icons.Outlined.Notifications, onClick = onNotifications)
-            OtterSettingsRow(stringResource(R.string.settings_appearance), subtitle = stringResource(appearanceLabel(themeMode)),
+            OtterSettingsRow(stringResource(R.string.settings_appearance), subtitle = stringResource(appearanceLabel(ui.themeMode)),
                 icon = Icons.Outlined.Palette, onClick = onAppearance)
             OtterSettingsRow(stringResource(R.string.settings_photos), icon = Icons.Outlined.PhotoLibrary, onClick = onPhotos)
-            SecurityRows(appLockOn, onAppLock, screenSecure, vm::setScreenSecure)
+            SecurityRows(ui.appLockOn, onAppLock, ui.screenSecure, onScreenSecure)
             SwitchRow(stringResource(R.string.settings_catalog_listed), stringResource(R.string.settings_catalog_listed_sub),
-                catalogListed, vm::setCatalogListed, icon = Icons.Outlined.TravelExplore)
+                ui.catalogListed, onCatalogListed, icon = Icons.Outlined.TravelExplore)
             OtterSettingsRow(stringResource(R.string.settings_backup), icon = Icons.Outlined.CloudDone, onClick = onBackup)
             OtterSettingsRow(stringResource(R.string.settings_phrase), icon = Icons.Outlined.Key, onClick = onPhrase)
-            val online = connection as? ConnectionState.Online
+            val online = ui.connection as? ConnectionState.Online
             // label and transport only (never the address); the row opens «Состояние сети» (D123)
-            OtterSettingsRow(stringResource(connectionLabel(connection)), subtitle = online?.let { "${it.nodeLabel} · ${transportOf(it.url)}" },
+            OtterSettingsRow(stringResource(connectionLabel(ui.connection)), subtitle = online?.let { "${it.nodeLabel} · ${transportOf(it.url)}" },
                 icon = Icons.Outlined.Wifi, onClick = onNetwork)
-            CallSettingsRows(relayOnly, vm::setCallsRelayOnly, fsiBlocked, onFsiFix = {
-                if (Build.VERSION.SDK_INT >= 34) runCatching {
-                    context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.packageName))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }, saver = saver, onSaver = vm::setVideoSaver)
+            CallSettingsRows(ui.relayOnly, onRelayOnly, ui.fsiBlocked, onFsiFix = onFsiFix, saver = ui.saver, onSaver = onSaver)
             if (versionText.isNotEmpty()) VersionFooter(versionText)
         }
     }
@@ -179,7 +205,7 @@ fun VersionFooter(text: String) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screenGutter, vertical = Dimens.s24))
 }
 
-/** Avatar 48 dp, name, @username and a chevron; the whole row opens Profile. */
+/** Avatar 48 dp + 12 dp gap (D160), name, @username and a chevron; the whole row opens Profile. */
 @Composable
 private fun ProfileRow(name: String, username: String, userId: ByteArray, onClick: () -> Unit) {
     Row(
@@ -188,12 +214,12 @@ private fun ProfileRow(name: String, username: String, userId: ByteArray, onClic
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OtterAvatar(name, seed = userId, size = Dimens.avatarList)
-        Spacer(Modifier.width(Dimens.s16))
-        Column(Modifier.weight(1f)) {
+        Spacer(Modifier.width(Dimens.s12))
+        Column(Modifier.weight(1f).testTag("profile_text")) {
             Text(name, style = MaterialTheme.typography.titleMedium)
             Text("@$username", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        TrailingChevron()
     }
 }
 

@@ -9,6 +9,7 @@ import app.ottermsg.core.data.media.ExifStripper
 import app.ottermsg.core.data.media.FileLimits
 import app.ottermsg.core.data.media.FileNames
 import app.ottermsg.core.data.media.FileSealer
+import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.core.data.media.PickedFile
 import app.ottermsg.core.data.media.PickedFileSender
 import app.ottermsg.core.data.media.FreeSpace
@@ -68,7 +69,8 @@ interface ConversationStore {
      * Prepares, encrypts and queues one photo with a caption (D47/D48). Deletes [source] afterwards. Returns null when
      * the image can't be read (or the group is read-only).
      */
-    suspend fun sendPhoto(conversationId: Long, source: java.io.File, caption: String): Long? = null
+    /** D159: [edit] (crop, turns, mirror) is applied to the full-resolution file before compressing. */
+    suspend fun sendPhoto(conversationId: Long, source: java.io.File, caption: String, edit: PhotoEdit? = null): Long? = null
     suspend fun retry(localId: Long): Boolean
     suspend fun deleteLocal(localId: Long)
     suspend fun setDraft(conversationId: Long, draft: String)
@@ -191,7 +193,7 @@ class MessageRepository @Inject constructor(
         return localId to messageId
     }
 
-    override suspend fun sendPhoto(conversationId: Long, source: File, caption: String): Long? {
+    override suspend fun sendPhoto(conversationId: Long, source: File, caption: String, edit: PhotoEdit?): Long? {
         val me = accounts.require()
         val conv = conversations.get(conversationId) ?: return null
         val gid = conv.groupId
@@ -204,7 +206,7 @@ class MessageRepository @Inject constructor(
         val now = clock.now()
         val name = files.newName()
         val prepared = withContext(Dispatchers.IO) {
-            val p = try { prep.prepare(source) } catch (e: PhotoPrep.Unreadable) { return@withContext null }
+            val p = try { prep.prepare(source, PhotoPrep.MAX_EDGE, edit, PhotoPrep.QUALITY) } catch (e: PhotoPrep.Unreadable) { return@withContext null }
             val id = ByteArray(16).also(rng::nextBytes)
             val blobKey = BlobMetaBuilder.blobKey(me.userId, id)
             val key = BlobCipher.newKey()
@@ -269,7 +271,19 @@ class MessageRepository @Inject constructor(
      * deleted after sealing. A type that can't be cleaned, or a file that doesn't parse, returns NeedsChoice unless
      * [asIs] (then it goes unchanged).
      */
-    override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> {
+    override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean, edit: PhotoEdit?): Pair<SendFileResult, Long?> {
+        if (edit != null && !edit.isIdentity) {
+            val rendered = File(files.tempDir("edit"), files.newName())
+            try {
+                val p = withContext(Dispatchers.IO) {
+                    try { prep.prepare(file, PhotoPrep.ORIGINAL_EDIT_EDGE, edit, PhotoPrep.ORIGINAL_EDIT_QUALITY) }
+                    catch (e: PhotoPrep.Unreadable) { null }
+                } ?: return SendFileResult.Unreadable to null
+                withContext(Dispatchers.IO) { rendered.writeBytes(p.jpeg) }
+                // already re-encoded without metadata (D159): no stripping, no «Сжать / как есть» question
+                return sendOriginalPhoto(conversationId, rendered, caption, asIs = true, edit = null)
+            } finally { withContext(NonCancellable + Dispatchers.IO) { rendered.delete() } }
+        }
         val length = withContext(Dispatchers.IO) { file.length() }
         if (length > FileLimits.MAX_FILE) return SendFileResult.TooLarge to null
         val mime = withContext(Dispatchers.IO) { stripper.mimeOf(file) } ?: return SendFileResult.Unreadable to null

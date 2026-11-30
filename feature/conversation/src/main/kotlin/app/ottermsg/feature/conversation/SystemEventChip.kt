@@ -19,9 +19,15 @@ import app.ottermsg.core.ui.theme.Dimens
 @Composable
 fun SystemEventChip(text: String) {
     Box(Modifier.fillMaxWidth().padding(horizontal = Dimens.messageListGutter, vertical = Dimens.s8), contentAlignment = Alignment.Center) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp), modifier = Modifier.widthIn(max = 480.dp)) {
-            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = Dimens.s12, vertical = Dimens.s4))
-        }
+        SystemChipSurface(text)
+    }
+}
+
+/** The grey chip itself: group events and the undecryptable message share one look (D160). */
+@Composable
+internal fun SystemChipSurface(text: String, modifier: Modifier = Modifier) {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp), modifier = modifier.widthIn(max = 480.dp)) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = Dimens.s12, vertical = Dimens.s4))
     }
 }

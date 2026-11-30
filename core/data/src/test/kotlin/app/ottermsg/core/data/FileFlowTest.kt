@@ -15,6 +15,8 @@ import app.ottermsg.core.data.media.BlobMetaBuilder
 import app.ottermsg.core.data.media.AndroidExifStripper
 import app.ottermsg.core.data.media.FileLimits
 import app.ottermsg.core.data.media.FileReaders
+import app.ottermsg.core.data.media.NRect
+import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.core.data.media.SendFileResult
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.database.model.AttachmentState
@@ -289,6 +291,38 @@ class FileFlowTest {
         assertEquals(SendFileResult.Ok, r)
         FileShare.parseFrom(a.db.messageDao().get(local!!)!!.systemData).let { assertTrue(it.originalPhoto); assertOriginalName("bmp", it.name) }
         assertArrayEquals(ExifStripperTest.bmp(), sentBytes(local))
+    }
+
+    /** D159: an edited original is rendered (q95, ≤ 4096 px, no metadata) and sent as-is — never NeedsChoice. */
+    @Test fun editedOriginalPhotoIsRenderedWithoutQuestion() = runBlocking {
+        family()
+        a.offline()
+        val cid = a.messages.conversationWith(b.me.userId)
+        val src = gpsJpeg(ctx.cacheDir, "edit-src.jpg")
+        val edit = PhotoEdit(rotation = 1, crop = NRect(0f, 0f, 1f, 0.5f))       // 80×60 → turned 60×80 → top half 60×40
+        val (r, local) = a.messages.sendOriginalPhoto(cid, src, "", edit = edit)
+        assertEquals(SendFileResult.Ok, r)
+        val share = FileShare.parseFrom(a.db.messageDao().get(local!!)!!.systemData)
+        assertTrue(share.originalPhoto); assertOriginalName("jpg", share.name)
+        assertEquals(60, share.width); assertEquals(40, share.height); assertTrue(share.thumbnail.size() > 0)
+        val sent = File(ctx.cacheDir, "sent-edit.jpg").apply { writeBytes(sentBytes(local)) }
+        ExifInterface(sent).let { assertNull(it.latLong); assertNull(it.getAttribute(ExifInterface.TAG_MAKE)) }
+        assertTrue("rendered temp deleted", a.files.tempDir("edit").listFiles().isNullOrEmpty())
+        // a format that can't be cleaned asks without an edit, but not with one
+        val bmp = File(ctx.cacheDir, "IMG_6.jpg").apply {
+            Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+                .let { b -> outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        }
+        assertEquals(SendFileResult.Ok, a.messages.sendOriginalPhoto(cid, bmp, "", edit = PhotoEdit(flipH = true)).first)
+    }
+
+    @Test fun editedCompressedPhotoHasTheEditedSize() = runBlocking {
+        family()
+        a.offline()
+        val src = gpsJpeg(ctx.cacheDir, "edit-c.jpg")
+        val local = a.messages.sendPhoto(a.messages.conversationWith(b.me.userId), src, "", PhotoEdit(rotation = 1))!!
+        val att = a.db.attachmentDao().forMessage(local)!!
+        assertEquals(60, att.width); assertEquals(80, att.height)
     }
 
     /** Gallery copies are named "<uuid>.img": originals get IMG_<local date>_<time>.<type from the header>. */

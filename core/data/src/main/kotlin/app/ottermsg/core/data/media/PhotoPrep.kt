@@ -13,6 +13,13 @@ interface PhotoPrep {
 
     fun prepare(source: File, maxEdge: Int = MAX_EDGE): Prepared
 
+    /**
+     * D159: [edit] (crop, quarter turns, mirror) applied to the full-resolution file, then the long edge capped at
+     * [maxEdge] and JPEG [quality]; no metadata. Platforms without the editor (desktop) keep this default.
+     */
+    fun prepare(source: File, maxEdge: Int, edit: PhotoEdit?, quality: Int): Prepared =
+        if (edit == null || edit.isIdentity) prepare(source, maxEdge) else throw Unreadable()
+
     /** D147: an original-quality photo's 64 px thumbnail and its displayed (oriented) size; the file is not changed. */
     class Thumb(val width: Int, val height: Int, val thumb: ByteArray)
 
@@ -23,5 +30,9 @@ interface PhotoPrep {
         const val QUALITY = 85
         const val THUMB_EDGE = 64
         const val THUMB_MAX = 4096
+
+        /** D159: an edited «Без сжатия» photo: long edge ≤ 4096 px, JPEG quality 95. */
+        const val ORIGINAL_EDIT_EDGE = 4096
+        const val ORIGINAL_EDIT_QUALITY = 95
     }
 }

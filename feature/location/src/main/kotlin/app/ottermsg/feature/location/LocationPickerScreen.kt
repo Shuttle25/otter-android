@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -139,10 +140,10 @@ fun LocationPickerScreen(
                 if (shown != null) Text(coordinatesText(shown, if (state.point == null) pos?.accuracyM else null),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = onSendCurrent, enabled = pos != null && !state.busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.loc_send_current))
+                    Text(stringResource(R.string.loc_send_current), textAlign = TextAlign.Center)
                 }
                 OutlinedButton(onClick = onSendPoint, enabled = state.point != null && !state.busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.loc_send_point))
+                    Text(stringResource(R.string.loc_send_point), textAlign = TextAlign.Center)
                 }
                 Text(stringResource(R.string.loc_live), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

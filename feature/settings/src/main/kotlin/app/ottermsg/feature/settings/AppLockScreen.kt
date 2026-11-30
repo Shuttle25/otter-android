@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
@@ -30,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +57,7 @@ import app.ottermsg.core.ui.components.OtterIllustration
 import app.ottermsg.core.ui.components.OtterSettingsRow
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.components.PinEntry
+import app.ottermsg.core.ui.components.SwitchRow
 import app.ottermsg.core.ui.theme.Dimens
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -167,7 +165,7 @@ fun AppLockSetupContent(
             Text(stringResource(R.string.app_lock_explain), style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(Dimens.s24))
             Button(onClick = { if (state.deviceSecure) step = Step.NEW_PIN else warnNoScreenLock = true }, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch)) {
-                Text(stringResource(R.string.app_lock_enable))
+                Text(stringResource(R.string.app_lock_enable), textAlign = TextAlign.Center)
             }
         } else Column(Modifier.fillMaxWidth()) {
             if (state.biometricAvailable) SwitchRow(stringResource(R.string.app_lock_biometric), null, state.biometric, onBiometric)
@@ -296,19 +294,4 @@ internal fun SecurityRows(appLockOn: Boolean, onAppLock: () -> Unit, noScreensho
         icon = Icons.Outlined.Lock, onClick = onAppLock)
     SwitchRow(stringResource(R.string.settings_no_screenshots), stringResource(R.string.settings_no_screenshots_sub),
         noScreenshots, onNoScreenshots, icon = Icons.Outlined.VisibilityOff)
-}
-
-@Composable
-internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit, icon: ImageVector? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = if (subtitle == null) Dimens.settingsRowMin else Dimens.settingsRowWithCaptionMin)
-        .toggleable(value = checked, onValueChange = onChange, role = Role.Switch)
-        .padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8), verticalAlignment = Alignment.CenterVertically) {
-        // In the main Settings list every row has an icon, so the titles line up (owner 2026-11-18).
-        if (icon != null) { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(Dimens.s16)) }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = null)
-    }
 }

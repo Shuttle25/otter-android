@@ -2,33 +2,27 @@ package app.ottermsg.feature.settings
 
 import android.content.Intent
 import android.provider.Settings
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatterySaver
+import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Settings as SettingsIcon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.core.app.NotificationManagerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -42,7 +36,7 @@ import app.ottermsg.core.data.push.PushSwitches
 import app.ottermsg.core.data.settings.Settings as AppSettings
 import app.ottermsg.core.ui.components.OtterSettingsRow
 import app.ottermsg.core.ui.components.OtterTopBar
-import app.ottermsg.core.ui.theme.Dimens
+import app.ottermsg.core.ui.components.SwitchRow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -105,24 +99,11 @@ fun NotificationsScreen(
                 }),
                 icon = if (fast) Icons.Outlined.NotificationsActive else Icons.Outlined.BatterySaver)
             if (!systemOn) OtterSettingsRow(stringResource(R.string.notif_blocked), icon = Icons.Outlined.NotificationsOff)
-            SwitchRow(stringResource(R.string.notif_show), null, u.enabled, onEnabled)
-            SwitchRow(stringResource(R.string.notif_google_wake), stringResource(R.string.notif_google_wake_hint), u.googleWake, onGoogleWake)
+            SwitchRow(stringResource(R.string.notif_show), null, u.enabled, onEnabled, icon = Icons.Outlined.Notifications)
+            SwitchRow(stringResource(R.string.notif_google_wake), stringResource(R.string.notif_google_wake_hint), u.googleWake, onGoogleWake,
+                icon = Icons.Outlined.CloudSync)
             if (!u.googleWake) OtterSettingsRow(stringResource(R.string.notif_google_wake_off_warning), icon = Icons.Outlined.NotificationsOff)
             OtterSettingsRow(stringResource(R.string.notif_system), icon = Icons.Outlined.SettingsIcon, onClick = onSystem)
         }
-    }
-}
-
-@Composable
-private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth()
-        .heightIn(min = if (subtitle == null) Dimens.settingsRowMin else Dimens.settingsRowWithCaptionMin)
-        .toggleable(value = checked, onValueChange = onChange, role = Role.Switch)
-        .padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = null)
     }
 }

@@ -146,25 +146,28 @@ fun CallScreen(
                     Spacer(Modifier.weight(2f))
                 }
                 v.notice?.let { VideoNoticeRow(it, if (onVideo) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, onOpenSettings, onUnlock) }
-                if (ui.inCall && v.cameraButton != CameraButton.HIDDEN) VideoButtons(v, onCamera, onSwitchCamera, onSaver)
-                Row(Modifier.fillMaxWidth().padding(bottom = Dimens.s32), horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    when {
-                        ui.incoming -> {
-                            RoundButton(Icons.Filled.CallEnd, stringResource(R.string.call_decline), HangUpRed, onDecline)
-                            RoundButton(Icons.Filled.Call, stringResource(R.string.call_accept), AcceptGreen, onAccept)
-                        }
-                        ui.inCall -> {
+                if (ui.inCall) {
+                    // D160 rule 5: the video buttons and the call buttons share one 3-column grid
+                    val top = if (v.cameraButton != CameraButton.HIDDEN) videoCells(v, onCamera, onSwitchCamera, onSaver) else emptyList()
+                    ButtonGrid(top, listOf<@Composable () -> Unit>(
+                        {
                             FilledIconToggleButton(checked = ui.muted, onCheckedChange = { onMute() }, modifier = Modifier.size(64.dp)) {
                                 Icon(if (ui.muted) Icons.Filled.MicOff else Icons.Filled.Mic, stringResource(R.string.call_mute))
                             }
-                            RoundButton(Icons.Filled.CallEnd, stringResource(R.string.call_hang_up), HangUpRed, onHangUp)
+                        },
+                        { RoundButton(Icons.Filled.CallEnd, stringResource(R.string.call_hang_up), HangUpRed, onHangUp) },
+                        {
                             FilledIconToggleButton(checked = ui.speaker, onCheckedChange = { onSpeaker() }, modifier = Modifier.size(64.dp)) {
                                 Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.call_speaker))
                             }
-                        }
-                        else -> Box(Modifier.size(72.dp))
-                    }
+                        },
+                    ))
+                } else Row(Modifier.fillMaxWidth().padding(bottom = Dimens.s32), horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (ui.incoming) {
+                        RoundButton(Icons.Filled.CallEnd, stringResource(R.string.call_decline), HangUpRed, onDecline)
+                        RoundButton(Icons.Filled.Call, stringResource(R.string.call_accept), AcceptGreen, onAccept)
+                    } else Box(Modifier.size(72.dp))
                 }
             }
             if (v.showLocal) LocalTile(localVideo)
@@ -172,21 +175,39 @@ fun CallScreen(
     }
 }
 
-/** Camera (disabled until the peer can do video, D127 + amendment A), switch (only while on) and the data saver. */
-@Composable
-private fun VideoButtons(v: VideoUi, onCamera: () -> Unit, onSwitchCamera: () -> Unit, onSaver: () -> Unit) {
+/**
+ * Camera (disabled until the peer can do video, D127 + amendment A), switch (only while on) and the data saver: the top
+ * row of the grid; without the switch its middle cell stays empty, so camera and saver stay over mute and speaker.
+ */
+private fun videoCells(v: VideoUi, onCamera: () -> Unit, onSwitchCamera: () -> Unit, onSaver: () -> Unit): List<(@Composable () -> Unit)?> {
     val enabled = v.cameraButton != CameraButton.DISABLED
-    Row(Modifier.fillMaxWidth().padding(bottom = Dimens.s16), horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically) {
-        FilledIconToggleButton(checked = v.cameraButton == CameraButton.ON, onCheckedChange = { onCamera() }, enabled = enabled,
-            modifier = Modifier.size(56.dp)) {
-            Icon(if (v.cameraButton == CameraButton.ON) Icons.Filled.Videocam else Icons.Filled.VideocamOff, stringResource(R.string.call_camera))
+    return listOf<(@Composable () -> Unit)?>(
+        {
+            FilledIconToggleButton(checked = v.cameraButton == CameraButton.ON, onCheckedChange = { onCamera() }, enabled = enabled,
+                modifier = Modifier.size(56.dp)) {
+                Icon(if (v.cameraButton == CameraButton.ON) Icons.Filled.Videocam else Icons.Filled.VideocamOff, stringResource(R.string.call_camera))
+            }
+        },
+        if (v.canSwitch) {
+            { FilledIconButton(onClick = onSwitchCamera, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.Cameraswitch, stringResource(R.string.call_switch_camera)) } }
+        } else null,
+        {
+            FilledIconToggleButton(checked = v.saver, onCheckedChange = { onSaver() }, enabled = enabled, modifier = Modifier.size(56.dp)) {
+                Icon(if (v.saver) Icons.Filled.DataSaverOn else Icons.Filled.DataSaverOff, stringResource(R.string.call_saver))
+            }
+        },
+    )
+}
+
+/** D160 item 10: in a call, the buttons sit in one 3-column grid (cells `call_cell_0..5`); a hidden button leaves its cell empty. */
+@Composable
+private fun ButtonGrid(top: List<(@Composable () -> Unit)?>, bottom: List<@Composable () -> Unit>) {
+    Column(Modifier.fillMaxWidth().padding(bottom = Dimens.s32), verticalArrangement = Arrangement.spacedBy(Dimens.s16)) {
+        if (top.any { it != null }) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            top.forEachIndexed { i, c -> Box(Modifier.weight(1f).testTag("call_cell_$i"), contentAlignment = Alignment.Center) { c?.invoke() } }
         }
-        if (v.canSwitch) FilledIconButton(onClick = onSwitchCamera, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.Cameraswitch, stringResource(R.string.call_switch_camera))
-        }
-        FilledIconToggleButton(checked = v.saver, onCheckedChange = { onSaver() }, enabled = enabled, modifier = Modifier.size(56.dp)) {
-            Icon(if (v.saver) Icons.Filled.DataSaverOn else Icons.Filled.DataSaverOff, stringResource(R.string.call_saver))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            bottom.forEachIndexed { i, c -> Box(Modifier.weight(1f).testTag("call_cell_${i + 3}"), contentAlignment = Alignment.Center) { c() } }
         }
     }
 }

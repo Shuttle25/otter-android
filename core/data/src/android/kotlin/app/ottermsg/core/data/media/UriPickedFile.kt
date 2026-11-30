@@ -27,6 +27,6 @@ class UriPickedFile(private val resolver: ContentResolver, private val uri: Uri)
 class UriFileSender(private val sender: PickedFileSender, private val resolver: ContentResolver) : FileSender {
     override suspend fun sendFile(conversationId: Long, uri: Uri, caption: String) =
         sender.sendFile(conversationId, UriPickedFile(resolver, uri), caption)
-    override suspend fun sendOriginalPhoto(conversationId: Long, file: java.io.File, caption: String, asIs: Boolean) =
-        sender.sendOriginalPhoto(conversationId, file, caption, asIs)
+    override suspend fun sendOriginalPhoto(conversationId: Long, file: java.io.File, caption: String, asIs: Boolean, edit: PhotoEdit?) =
+        sender.sendOriginalPhoto(conversationId, file, caption, asIs, edit)
 }

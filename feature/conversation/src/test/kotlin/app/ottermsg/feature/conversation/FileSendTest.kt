@@ -51,7 +51,7 @@ class FileSendTest {
         override suspend fun deleteLocal(localId: Long) {}
         override suspend fun setDraft(conversationId: Long, draft: String) {}
         override suspend fun markConversationRead(conversationId: Long) {}
-        override suspend fun sendPhoto(conversationId: Long, source: File, caption: String): Long? { photos += "${source.name}:$caption"; return 5 }
+        override suspend fun sendPhoto(conversationId: Long, source: File, caption: String, edit: app.ottermsg.core.data.media.PhotoEdit?): Long? { photos += "${source.name}:$caption"; return 5 }
     }
 
     private class Photos : PhotoStore {
@@ -77,7 +77,7 @@ class FileSendTest {
             gate?.await(); calls += "file:$uri:$caption"
             return result to (if (result == SendFileResult.Ok) 9L else null)
         }
-        override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> {
+        override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean, edit: app.ottermsg.core.data.media.PhotoEdit?): Pair<SendFileResult, Long?> {
             gate?.await(); calls += "original:${file.name}:$caption:$asIs"
             val r = originalResults.removeFirstOrNull() ?: SendFileResult.Ok
             return r to (if (r == SendFileResult.Ok) 9L else null)

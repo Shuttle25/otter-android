@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,7 +66,7 @@ fun InviteRoute(onBack: () -> Unit, vm: InviteViewModel = hiltViewModel()) {
                         modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch),
                     ) {
                         Icon(Icons.Outlined.Share, contentDescription = null)
-                        Text("  $shareTitle")
+                        Text("  $shareTitle", textAlign = TextAlign.Center)
                     }
                 }
             }
