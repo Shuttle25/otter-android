@@ -15,6 +15,7 @@ import app.ottermsg.core.database.entity.LiveLocationEntity
 import app.ottermsg.core.database.entity.MessageEntity
 import app.ottermsg.core.database.entity.MessageRecipientEntity
 import app.ottermsg.core.database.entity.OutboxEntity
+import app.ottermsg.core.database.entity.PinEntity
 import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.model.MessageStatus
@@ -22,8 +23,10 @@ import app.ottermsg.core.data.media.DownloadResult
 import app.ottermsg.core.data.media.FileNames
 import app.ottermsg.core.data.media.FileState
 import app.ottermsg.core.data.media.IncomingAttachments
+import app.ottermsg.proto.v1.BackupPin
 import app.ottermsg.proto.v1.FileShare
 import app.ottermsg.proto.v1.Location
+import app.ottermsg.proto.v1.PinMessage
 import android.graphics.Bitmap
 import android.graphics.Color
 import com.google.protobuf.ByteString
@@ -335,5 +338,104 @@ class SnapshotCodecTest {
             .addParts(app.ottermsg.proto.v1.Attachment.newBuilder().setSize(5)).build()
         val withUnknown = FileShare.parseFrom(share.toByteArray() + byteArrayOf(0x98.toByte(), 0x06, 0x01))
         assertArrayEquals(share.toBuilder().clearParts().build().toByteArray(), IncomingAttachments.stored(withUnknown))
+    }
+
+    private fun check() = app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder)
+
+    /** Every field of a pin except the chat id (PinEntity.equals compares the key only). */
+    private fun PinEntity.fields() = listOf(messageId.toList(), author.toList(), shared, hidden, active, pinnedBy.toList(), pinnedMs, updatedMs, pending)
+
+    /**
+     * D161: local, shared, hidden and unpinned (tombstone) pins survive a restore mapped to the restored chat ids; pending
+     * pins and the news chat's pins are not backed up. SYSTEM_PIN lines are backed up like the other system lines.
+     */
+    @Test fun pinsRoundTrip() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val db = a.db
+        val boris = id(2); val me = a.me.userId; val gid = id(9)
+        // chat ids start high so the import has to remap them
+        val direct = db.conversationDao().insert(ConversationEntity(id = 40, peerUserId = boris, title = "Борис", lastActivityMs = 100))
+        val group = db.conversationDao().insert(ConversationEntity(id = 41, title = "Семья", lastActivityMs = 200, groupId = gid, type = ConversationType.GROUP))
+        db.messageDao().insert(MessageEntity(messageId = id(50), conversationId = direct, senderId = me, outgoing = true, sentMs = 1, receivedMs = 1, body = "a", status = MessageStatus.READ))
+        db.messageDao().insert(MessageEntity(messageId = id(51), conversationId = direct, senderId = boris, outgoing = false, sentMs = 2, receivedMs = 2, body = "b", status = MessageStatus.READ))
+        db.messageDao().insert(MessageEntity(messageId = id(52), conversationId = group, senderId = boris, outgoing = false, sentMs = 3, receivedMs = 3, body = "c", status = MessageStatus.READ))
+        val line = PinMessage.newBuilder().setMessageId(ByteString.copyFrom(id(51))).setAuthor(ByteString.copyFrom(boris)).setPinned(true).build()
+        db.messageDao().insert(MessageEntity(messageId = id(56), conversationId = direct, senderId = boris, outgoing = false, sentMs = 20, receivedMs = 20, body = "",
+            status = MessageStatus.READ, kind = MessageKind.SYSTEM_PIN, readReceiptSent = true, systemData = line.toByteArray()))
+        val local = PinEntity(direct, id(50), me, shared = false, pinnedBy = me, pinnedMs = 10, updatedMs = 10)
+        val shared = PinEntity(direct, id(51), boris, shared = true, pinnedBy = boris, pinnedMs = 20, updatedMs = 21)
+        val hidden = PinEntity(group, id(52), boris, shared = true, hidden = true, pinnedBy = boris, pinnedMs = 30, updatedMs = 30)
+        val unpinned = PinEntity(group, id(53), me, shared = true, active = false, pinnedBy = me, pinnedMs = 5, updatedMs = 40)
+        listOf(local, shared, hidden, unpinned).forEach { db.pinDao().upsert(it) }
+        db.pinDao().upsert(PinEntity(group, id(54), boris, shared = true, pinnedBy = boris, pinnedMs = 50, updatedMs = 50, pending = true))
+        val news = db.conversationDao().getOrCreateNews(300)
+        db.messageDao().insert(MessageEntity(messageId = ByteArray(32) { 60 }, conversationId = news, senderId = id(61), outgoing = false, sentMs = 9, receivedMs = 9, body = "новость", status = MessageStatus.DELIVERED, kind = MessageKind.NEWS))
+        db.pinDao().upsert(PinEntity(news, ByteArray(32) { 60 }, id(61), shared = false, pinnedBy = me, pinnedMs = 60, updatedMs = 60))
+
+        val snap = SnapshotCodec.gunzip(SnapshotCodec.gzip(SnapshotCodec.export(db, a.me, a.settings, 999)).inputStream())
+        assertEquals(4, snap.pinsCount) // no pending pin, no news pin
+        val p = snap.pinsList.single { it.messageId.toByteArray().contentEquals(id(51)) }
+        assertEquals(direct, p.conversationId); assertArrayEquals(boris, p.author.toByteArray()); assertTrue(p.shared); assertFalse(p.hidden)
+        assertArrayEquals(boris, p.pinnedBy.toByteArray()); assertEquals(20L, p.pinnedMs); assertEquals(21L, p.updatedMs); assertTrue(p.active)
+        assertEquals(1, snap.messagesList.count { it.kind == MessageKind.SYSTEM_PIN })
+
+        // the fresh database already holds another chat, so the restored ids differ from the exported ones
+        fresh.conversationDao().getOrCreateDirect(id(7), "Галя", 1)
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()), check())
+        val d = fresh.conversationDao().byPeer(boris)!!.id
+        val g = fresh.conversationDao().byGroup(gid)!!.id
+        assertTrue(d != direct && g != group)
+        val back = fresh.pinDao().everything()
+        assertEquals(4, back.size)
+        assertEquals(setOf(local.copy(conversationId = d), shared.copy(conversationId = d), hidden.copy(conversationId = g), unpinned.copy(conversationId = g)).map { it.conversationId to it.fields() }.toSet(),
+            back.map { it.conversationId to it.fields() }.toSet())
+        assertEquals(2, fresh.pinDao().visible(d).size)
+        assertTrue(fresh.pinDao().visible(g).isEmpty())
+        val restoredLine = fresh.messageDao().all().single { it.kind == MessageKind.SYSTEM_PIN }
+        assertEquals(d, restoredLine.conversationId); assertEquals("", restoredLine.body)
+        assertEquals(line, PinMessage.parseFrom(restoredLine.systemData))
+    }
+
+    /** A hostile or damaged snapshot: bad pins are dropped one by one, the restore itself still succeeds. */
+    @Test fun badPinsAreIgnoredOnRestore() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val direct = a.db.conversationDao().insert(ConversationEntity(id = 40, peerUserId = id(2), title = "Борис", lastActivityMs = 100))
+        a.db.messageDao().insert(MessageEntity(messageId = id(50), conversationId = direct, senderId = id(2), outgoing = false, sentMs = 1, receivedMs = 1, body = "a", status = MessageStatus.READ))
+        // a SYSTEM_PIN line whose bytes don't parse: restored as it is (the chat shows nothing for it)
+        a.db.messageDao().insert(MessageEntity(messageId = id(51), conversationId = direct, senderId = id(2), outgoing = false, sentMs = 2, receivedMs = 2, body = "",
+            status = MessageStatus.READ, kind = MessageKind.SYSTEM_PIN, readReceiptSent = true, systemData = byteArrayOf(-1, -1, -1)))
+        val good = BackupPin.newBuilder().setConversationId(40).setMessageId(ByteString.copyFrom(id(50))).setAuthor(ByteString.copyFrom(id(2)))
+            .setShared(true).setPinnedBy(ByteString.copyFrom(id(2))).setPinnedMs(5).setUpdatedMs(5).setActive(true).build()
+        val many = (0 until 15).map { n -> good.toBuilder().setMessageId(ByteString.copyFrom(id(100 + n))).setPinnedMs(100L + n).setUpdatedMs(100L + n).build() }
+        val snap = SnapshotCodec.export(a.db, a.me, a.settings, 999).toBuilder().clearPins()
+            .addPins(good)
+            .addPins(good.toBuilder().setConversationId(77)) // a chat that is not in the snapshot
+            .addPins(good.toBuilder().setConversationId(40).setMessageId(ByteString.copyFrom(byteArrayOf(1, 2)))) // not a message id
+            .addPins(good.toBuilder().setMessageId(ByteString.copyFrom(id(60))).clearAuthor()) // no author
+            .addAllPins(many) // more than 10 visible pins in one chat
+            .build()
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()), check())
+        val cid = fresh.conversationDao().byPeer(id(2))!!.id
+        assertEquals(2, fresh.messageDao().all().size)
+        val pins = fresh.pinDao().everything()
+        assertTrue(pins.all { it.conversationId == cid && it.messageId.size == 16 && it.author.isNotEmpty() && !it.pending })
+        assertEquals(16, pins.size)
+        // the cap holds: the newest 10 stay pinned, the rest are unpinned
+        assertEquals((105 until 115).reversed().map { id(it).toList() }, fresh.pinDao().visible(cid).map { it.messageId.toList() })
+    }
+
+    /** A words-only restore may already hold a newer pin: an older backed-up one never replaces it. */
+    @Test fun restoreKeepsANewerPin() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val direct = a.db.conversationDao().insert(ConversationEntity(peerUserId = id(2), title = "Борис", lastActivityMs = 100))
+        a.db.pinDao().upsert(PinEntity(direct, id(50), id(2), shared = true, pinnedBy = id(2), pinnedMs = 5, updatedMs = 5))
+        a.db.pinDao().upsert(PinEntity(direct, id(51), id(2), shared = true, pinnedBy = id(2), pinnedMs = 5, updatedMs = 5))
+        val snap = SnapshotCodec.export(a.db, a.me, a.settings, 999)
+        val cid = fresh.conversationDao().getOrCreateDirect(id(2), "Борис", 1)
+        fresh.pinDao().upsert(PinEntity(cid, id(50), id(2), shared = true, active = false, pinnedBy = id(2), pinnedMs = 5, updatedMs = 9))
+        fresh.pinDao().upsert(PinEntity(cid, id(51), id(2), shared = true, active = false, pinnedBy = id(2), pinnedMs = 1, updatedMs = 2))
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()), check())
+        assertFalse(fresh.pinDao().get(cid, id(50))!!.active) // newer local unpin kept
+        assertTrue(fresh.pinDao().get(cid, id(51))!!.active)  // older local row replaced
     }
 }
