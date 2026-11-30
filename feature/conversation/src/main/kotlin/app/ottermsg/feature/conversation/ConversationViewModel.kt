@@ -39,6 +39,9 @@ import androidx.annotation.StringRes
 import java.io.IOException
 import app.ottermsg.proto.v1.Announcement
 import app.ottermsg.core.database.entity.MessageEntity
+import app.ottermsg.core.database.entity.PinEntity
+import app.ottermsg.core.data.pins.PinRepository
+import app.ottermsg.core.data.pins.PinStore
 import app.ottermsg.core.ui.components.parseGroupEvent
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.entity.LiveLocationEntity
@@ -103,7 +106,12 @@ data class ConversationUi(
     val ownShares: List<ByteArray> = emptyList(),
     /** D146: muted on this phone (bell 🔕). */
     val muted: Boolean = false,
+    /** D161: visible pins, newest first (the strip, the menu's «Открепить»). */
+    val pins: List<PinUi> = emptyList(),
 ) {
+    /** D161: pins can be shared here («У всех» / «У меня и у …»); else every pin is only on this phone. */
+    val canSharePins: Boolean get() = !isNews && canWrite
+
     fun nameOf(id: ByteArray): String = names[id.hex()] ?: "?"
 }
 
@@ -127,7 +135,9 @@ fun conversationUi(
     conv: ConversationEntity?, msgs: List<MessageEntity>, group: GroupView?, contacts: List<ContactEntity>, me: ByteArray, zone: ZoneId,
     attachments: Map<Long, AttachmentEntity> = emptyMap(), revoked: Set<String> = emptySet(), rekeying: Set<String> = emptySet(),
     live: List<LiveLocationEntity> = emptyList(), now: Long = System.currentTimeMillis(),
+    pins: List<PinEntity> = emptyList(),
 ): ConversationUi {
+    val byMessageId = msgs.associateBy { it.messageId.hex() }
     val liveById = live.associateBy { it.messageId.hex() }
     val title = conv?.title.orEmpty()
     val names = contacts.associate { it.userId.hex() to it.displayName }
@@ -157,11 +167,13 @@ fun conversationUi(
             keyChangedName = if (it.kind == MessageKind.SYSTEM_KEY_CHANGED) (names[it.senderId.hex()] ?: title) else null,
             location = if (location) it.messageId.hex().let { id ->
                 LocationMapping.ui(it.systemData, id, liveById[id], now, zone) ?: LocationUi.unreadable(id) } else null,
-            file = if (it.kind == MessageKind.FILE) it.localId else null)
+            file = if (it.kind == MessageKind.FILE) it.localId else null,
+            pinLine = if (it.kind == MessageKind.SYSTEM_PIN) pinLine(it, byMessageId, names[it.senderId.hex()] ?: title) else null,
+            pinnable = it.kind in PinRepository.PINNABLE && (it.kind != MessageKind.NEWS || isNews))
     }
     return ConversationUi(true, title, conv?.peerUserId ?: conv?.groupId ?: ByteArray(0), groupMessages(list, zone),
         msgs.lastOrNull { !it.outgoing && it.kind != MessageKind.SYSTEM_GROUP && it.kind != MessageKind.SYSTEM_RESET &&
-            it.kind != MessageKind.SYSTEM_MEMBER && it.kind != MessageKind.SYSTEM_KEY_CHANGED }?.localId,
+            it.kind != MessageKind.SYSTEM_MEMBER && it.kind != MessageKind.SYSTEM_KEY_CHANGED && it.kind != MessageKind.SYSTEM_PIN }?.localId,
         isGroup = isGroup, family = group?.group?.family == true, groupIdHex = conv?.groupId?.hex().orEmpty(),
         memberCount = group?.members?.size ?: 0,
         canWrite = !isNews && !peerRevoked && (!isGroup || group?.group?.iAmMember == true),
@@ -169,7 +181,8 @@ fun conversationUi(
         canCall = !isGroup && !isNews && !peerRevoked && conv?.peerUserId != null, peerId = conv?.peerUserId ?: ByteArray(0),
         peerRemoved = peerRemoved, peerRekeying = peerRekeying,
         ownShares = live.filter { it.outgoing && LocationMapping.ticking(it, now) }.map { it.messageId },
-        muted = conv?.muted == true)
+        muted = conv?.muted == true,
+        pins = pinUis(pins, msgs, names, isGroup, title))
 }
 
 @OptIn(FlowPreview::class)
@@ -187,6 +200,8 @@ class ConversationViewModel @Inject constructor(
     private val stopper: LiveShareStopper = LiveShareStopper.NONE,
     private val files: FileSender = FileSender.NONE,
     private val fileStore: FileStore = FileStore.NONE,
+    /** D161: pinned messages. */
+    private val pinStore: PinStore = PinStore.NONE,
     /** D147: sealing outlives the screen, so leaving the chat mid-seal still queues the message. */
     @param:ApplicationScope private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) : ViewModel() {
@@ -213,15 +228,17 @@ class ConversationViewModel @Inject constructor(
     }
 
     private class Parts(val conv: ConversationEntity?, val msgs: List<MessageEntity>, val group: GroupView?,
-                        val contacts: List<ContactEntity>, val me: ByteArray)
+                        val contacts: List<ContactEntity>, val me: ByteArray, val pins: List<PinEntity>)
 
     val ui: StateFlow<ConversationUi> = combine(
         combine(
             store.observeConversation(conversationId), store.observeMessages(conversationId), store.observeGroup(conversationId),
-            store.observeContacts(), flow { emit(store.myId()) },
-        ) { conv, msgs, group, contacts, me -> Parts(conv, msgs, group, contacts, me) },
+            store.observeContacts(), combine(flow { emit(store.myId()) }, pinStore.observe(conversationId)) { me, pins -> me to pins },
+        ) { conv, msgs, group, contacts, (me, pins) -> Parts(conv, msgs, group, contacts, me, pins) },
         photos.observe(conversationId), store.observeRevokedIds(), store.observeRekeyingIds(), live,
-    ) { p, att, rev, rekeying, (rows, t) -> conversationUi(p.conv, p.msgs, p.group, p.contacts, p.me, zone, att, rev, rekeying, rows, t) }
+    ) { p, att, rev, rekeying, (rows, t) ->
+        conversationUi(p.conv, p.msgs, p.group, p.contacts, p.me, zone, att, rev, rekeying, rows, t, p.pins)
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConversationUi())
 
     /** Decoded images for the bubbles (no Room or crypto in composables). */
@@ -532,6 +549,25 @@ class ConversationViewModel @Inject constructor(
     /** «Остановить» on the sharing strip: every own share in this chat stops (D142). */
     fun stopSharing() = viewModelScope.launch { ui.value.ownShares.forEach { stopper.stop(it) } }
 
+    // ---- pinned messages (D161) ----
+    /** The strip's pin (index into [ConversationUi.pins], newest = 0); kept in the saved state. */
+    val pinIndex: StateFlow<Int> = savedState.getStateFlow(KEY_PIN_INDEX, 0)
+
+    fun pin(localId: Long, shared: Boolean) = viewModelScope.launch { pinStore.pin(localId, shared) }
+    fun unpin(localId: Long, everyone: Boolean) = viewModelScope.launch { pinStore.unpin(localId, everyone) }
+
+    /** The local id the strip shows now (to focus), advancing the strip to the next older pin (cycles); null: no pins. */
+    fun nextPin(): Long? {
+        val list = ui.value.pins
+        if (list.isEmpty()) return null
+        val i = pinIndex.value.mod(list.size)
+        savedState[KEY_PIN_INDEX] = (i + 1) % list.size
+        return list[i].localId
+    }
+
+    /** A tap on the strip: the chat scrolls to that pin's message (M13 focus) and the strip shows the next older one. */
+    fun onPinStripTap() { nextPin()?.let { savedState[ARG_FOCUS] = it; _focus.value = it } }
+
     fun retry(localId: Long) = viewModelScope.launch { store.retry(localId) }
     fun delete(localId: Long) = viewModelScope.launch { store.deleteLocal(localId) }
     fun markRead() = viewModelScope.launch { store.markConversationRead(conversationId) }
@@ -545,6 +581,7 @@ class ConversationViewModel @Inject constructor(
         const val KEY_ORIGINAL = "photo_original"
         const val KEY_EDIT = "photo_edit"
         const val KEY_FILE = "pending_file"
+        const val KEY_PIN_INDEX = "pin_index"
         const val ARG_ID = "id"
         /** D149: «Показать в чате» — the message to scroll to (−1: none). */
         const val ARG_FOCUS = "focus"

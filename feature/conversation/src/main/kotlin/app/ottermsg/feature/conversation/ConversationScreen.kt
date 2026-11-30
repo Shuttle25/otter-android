@@ -136,8 +136,11 @@ fun ConversationRoute(
     onPickLocation: () -> Unit = {},
     /** A tap on a location bubble: the live map focused on that message (hex message id). */
     onOpenLocation: (String) -> Unit = {},
+    /** D161: the strip's list icon: «Закреплённые сообщения» of this chat. */
+    onOpenPins: () -> Unit = {},
     vm: ConversationViewModel = hiltViewModel(),
 ) {
+    val pinIndex by vm.pinIndex.collectAsStateWithLifecycle()
     val ui by vm.ui.collectAsStateWithLifecycle()
     val focus by vm.focus.collectAsStateWithLifecycle()
     val text by vm.text.collectAsStateWithLifecycle()
@@ -279,7 +282,9 @@ fun ConversationRoute(
             update = NewsUpdate(vm.installedCode, updateState, vm::startUpdate),
             onCall = startCall, onCallBack = { if (ui.canCall) startCall() }, onUsername = vm::openUsername,
             location = LocationActions(onPick = onPickLocation, onOpen = onOpenLocation, onStopSharing = { vm.stopSharing() }),
-            onToggleMute = vm::toggleMute, files = fileActions, focus = focus, onFocusShown = vm::focusShown)
+            onToggleMute = vm::toggleMute, files = fileActions, focus = focus, onFocusShown = vm::focusShown,
+            pins = PinActions(pinIndex, onPin = { id, shared -> vm.pin(id, shared) }, onUnpin = { id, all -> vm.unpin(id, all) },
+                onStripTap = vm::onPinStripTap, onOpenList = onOpenPins))
     }
     person?.let { p ->
         ModalBottomSheet(onDismissRequest = vm::dismissPerson) {
@@ -348,6 +353,8 @@ fun ConversationScreen(
     files: FileActions = FileActions(),
     /** D149: «Показать в чате» — the local id to scroll to once (−1: none); [onFocusShown] after the scroll. */
     focus: Long = -1, onFocusShown: () -> Unit = {},
+    /** D161: pin/unpin, the strip and the list. */
+    pins: PinActions = PinActions(),
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -362,6 +369,12 @@ fun ConversationScreen(
     var riskyId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     var riskyName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var riskySender by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    // D161: the message whose «Закрепить» / «Открепить» dialog is open (survives rotation)
+    var pinChoice by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    var unpinChoice by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    // D161: the focused message flashes briefly after the scroll (strip tap, «Показать в чате», the pins list)
+    var highlight by remember { mutableStateOf(-1L) }
+    LaunchedEffect(highlight) { if (highlight >= 0) { kotlinx.coroutines.delay(HIGHLIGHT_MS); highlight = -1L } }
 
     LaunchedEffect(ui.lastIncomingId) {
         if (ui.lastIncomingId != lastSeenIncoming) {
@@ -373,7 +386,7 @@ fun ConversationScreen(
     LaunchedEffect(focus, reversed, ui.loaded) {
         if (focus < 0) return@LaunchedEffect
         val i = reversed.indexOfFirst { it is ConversationItem.Bubble && it.message.localId == focus }
-        if (i >= 0) { listState.scrollToItem(i + 1); onFocusShown() } // + 1: the bottom spacer item
+        if (i >= 0) { listState.scrollToItem(i + 1); highlight = focus; onFocusShown() } // + 1: the bottom spacer item
         else if (ui.loaded) onFocusShown() // deleted meanwhile: drop it, so new messages scroll and count again
     }
     LaunchedEffect(atBottom) { if (atBottom) newWhileAway = 0 }
@@ -388,6 +401,20 @@ fun ConversationScreen(
     val shareLabel = stringResource(R.string.file_share)
     val cancelFileLabel = stringResource(R.string.file_cancel)
     val language = LocalConfiguration.current.locales[0].language
+    val pinLabel = stringResource(R.string.pin_action)
+    val unpinLabel = stringResource(R.string.unpin_action)
+    /** D161: «Закрепить» / «Открепить» of message [m], or null when it can't be pinned. Local pins need no dialog. */
+    fun pinAction(m: MessageUi): Pair<String, () -> Unit>? {
+        val pinned = ui.pins.firstOrNull { it.localId == m.localId }
+        return when {
+            pinned != null -> unpinLabel to {
+                if (pinned.shared && ui.canSharePins) unpinChoice = m.localId else pins.onUnpin(m.localId, false)
+            }
+            m.pinnable && !m.system -> pinLabel to { if (ui.canSharePins) pinChoice = m.localId else pins.onPin(m.localId, false) }
+            else -> null
+        }
+    }
+    val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     val res = LocalContext.current.resources
 
     Scaffold(
@@ -420,6 +447,8 @@ fun ConversationScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+        // D161: pinned messages, right under the top bar
+        PinStrip(ui.pins, pins.index, onTap = pins.onStripTap, onOpenList = pins.onOpenList)
         // D142: while an own live share runs in this chat
         if (ui.ownShares.isNotEmpty()) SharingStrip(onStop = location.onStopSharing, modifier = Modifier.fillMaxWidth())
         Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -432,9 +461,15 @@ fun ConversationScreen(
             LazyColumn(state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize()) {
                 item { Spacer(Modifier.height(Dimens.s8)) }
                 items(reversed, key = { it.key }) { item ->
+                    val flash by androidx.compose.animation.animateColorAsState(
+                        if (item is ConversationItem.Bubble && item.message.localId == highlight) highlightColor
+                        else androidx.compose.ui.graphics.Color.Transparent, label = "highlight")
+                    Box(Modifier.background(flash)) {
                     when (item) {
                         is ConversationItem.DateChip -> DateChip(item.date)
-                        is ConversationItem.Bubble -> if (item.message.call != null) {
+                        is ConversationItem.Bubble -> if (item.message.pinLine != null) {
+                            SystemEventChip(pinLineText(item.message.pinLine))
+                        } else if (item.message.call != null) {
                             val c = item.message.call
                             CallLineChip(callLineText(res, c.outcome, c.durationS), item.message.outgoing,
                                 missed = c.outcome == app.ottermsg.core.data.calls.CallOutcome.MISSED.code, onClick = onCallBack)
@@ -455,10 +490,16 @@ fun ConversationScreen(
                             NewsBubble(m, newsText, item.firstInGroup,
                                 slot = { if (u != null) UpdateRow(u.versionName, update.state) { update.onUpdate(u) } },
                                 onLongPress = { menuFor = m },
-                                actions = listOf(CustomAccessibilityAction(copyLabel) { clipboard.setText(AnnotatedString(newsText)); true }),
+                                actions = buildList {
+                                    add(CustomAccessibilityAction(copyLabel) { clipboard.setText(AnnotatedString(newsText)); true })
+                                    pinAction(m)?.let { (label, act) -> add(CustomAccessibilityAction(label) { act(); true }) }
+                                },
                                 menu = {
                                     AnchoredMenu(expanded = menuFor?.localId == m.localId, alignEnd = false,
-                                        actions = listOf(MenuAction(copyLabel) { clipboard.setText(AnnotatedString(newsText)) }),
+                                        actions = buildList {
+                                            add(MenuAction(copyLabel) { clipboard.setText(AnnotatedString(newsText)) })
+                                            pinAction(m)?.let { (label, act) -> add(MenuAction(label, act)) }
+                                        },
                                         onDismiss = { menuFor = null })
                                 })
                         } else {
@@ -511,6 +552,7 @@ fun ConversationScreen(
                                         add(CustomAccessibilityAction(shareLabel) { files.onShare(m.localId, file.name); true })
                                     }
                                     if (canCopy) add(CustomAccessibilityAction(copyLabel) { clipboard.setText(AnnotatedString(m.text)); true })
+                                    pinAction(m)?.let { (label, act) -> add(CustomAccessibilityAction(label) { act(); true }) }
                                     if (ui.isGroup && m.outgoing) add(CustomAccessibilityAction(infoLabel) { onMessageInfo(m.localId); true })
                                     add(CustomAccessibilityAction(deleteLabel) { confirmDelete = m; true })
                                 },
@@ -525,6 +567,7 @@ fun ConversationScreen(
                                                 add(MenuAction(shareLabel) { files.onShare(m.localId, file.name) })
                                             }
                                             if (canCopy) add(MenuAction(copyLabel) { clipboard.setText(AnnotatedString(m.text)) })
+                                            pinAction(m)?.let { (label, act) -> add(MenuAction(label, act)) }
                                             if (ui.isGroup && m.outgoing) add(MenuAction(infoLabel) { onMessageInfo(m.localId) })
                                             add(MenuAction(deleteLabel) { confirmDelete = m })
                                         },
@@ -533,6 +576,7 @@ fun ConversationScreen(
                                 },
                             )
                         }
+                    }
                     }
                 }
             }
@@ -551,6 +595,13 @@ fun ConversationScreen(
         }
     }
 
+    pinChoice?.let { id ->
+        PinChoiceDialog(peerName = if (ui.isGroup) null else ui.title, isGroup = ui.isGroup,
+            onChoice = { shared -> pinChoice = null; pins.onPin(id, shared) }, onDismiss = { pinChoice = null })
+    }
+    unpinChoice?.let { id ->
+        UnpinChoiceDialog(onChoice = { everyone -> unpinChoice = null; pins.onUnpin(id, everyone) }, onDismiss = { unpinChoice = null })
+    }
     riskyId?.let { id ->
         RiskyFileDialog(riskySender, onOpen = { riskyId = null; files.onOpen(id, riskyName) }, onCancel = { riskyId = null })
     }
@@ -563,6 +614,9 @@ fun ConversationScreen(
         )
     }
 }
+
+/** D161: how long a focused message stays highlighted. */
+private const val HIGHLIGHT_MS = 1_500L
 
 /** Calm notice instead of the composer once we are no longer a member of the group. */
 @Composable

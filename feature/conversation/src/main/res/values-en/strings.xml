@@ -130,4 +130,24 @@
     <string name="photo_ratio_original">Original</string>
     <string name="photo_edit_failed">Couldn\'t edit the photo</string>
     <string name="photo_edit_photo">Photo</string>
+    <string name="pin_action">Pin</string>
+    <string name="unpin_action">Unpin</string>
+    <string name="pin_title">Pin message?</string>
+    <string name="pin_for_both">For me and %1$s</string>
+    <string name="pin_for_all">For everyone</string>
+    <string name="pin_only_me">Only for me</string>
+    <string name="unpin_title">Unpin message?</string>
+    <string name="unpin_for_all">Unpin for everyone</string>
+    <string name="pin_strip_one">Pinned message</string>
+    <string name="pin_strip_n">Pinned · %1$d of %2$d</string>
+    <string name="pin_strip_cd_n">Pinned message %1$d of %2$d</string>
+    <string name="pin_strip_cd">%1$s: %2$s. Tap to go to it</string>
+    <string name="pin_list_open">All pinned</string>
+    <string name="pin_line_pinned">%1$s pinned “%2$s”</string>
+    <string name="pin_line_unpinned">%1$s unpinned “%2$s”</string>
+    <string name="pin_line_you_pinned">You pinned “%1$s”</string>
+    <string name="pin_line_you_unpinned">You unpinned “%1$s”</string>
+    <string name="pin_snippet_photo">📷 Photo</string>
+    <string name="pin_snippet_location">📍 Location</string>
+    <string name="pin_snippet_gone">a message</string>
 </resources>

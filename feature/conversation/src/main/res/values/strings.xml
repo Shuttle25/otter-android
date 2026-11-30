@@ -132,4 +132,24 @@
     <string name="photo_ratio_original">Исходный</string>
     <string name="photo_edit_failed">Не удалось изменить фото</string>
     <string name="photo_edit_photo">Фото</string>
+    <string name="pin_action">Закрепить</string>
+    <string name="unpin_action">Открепить</string>
+    <string name="pin_title">Закрепить сообщение?</string>
+    <string name="pin_for_both">У меня и у %1$s</string>
+    <string name="pin_for_all">У всех</string>
+    <string name="pin_only_me">Только у меня</string>
+    <string name="unpin_title">Открепить сообщение?</string>
+    <string name="unpin_for_all">Открепить у всех</string>
+    <string name="pin_strip_one">Закреплённое сообщение</string>
+    <string name="pin_strip_n">Закреплено · %1$d из %2$d</string>
+    <string name="pin_strip_cd_n">Закреплённое сообщение %1$d из %2$d</string>
+    <string name="pin_strip_cd">%1$s: %2$s. Нажмите, чтобы перейти</string>
+    <string name="pin_list_open">Все закреплённые</string>
+    <string name="pin_line_pinned">%1$s закрепил(а) «%2$s»</string>
+    <string name="pin_line_unpinned">%1$s открепил(а) «%2$s»</string>
+    <string name="pin_line_you_pinned">Вы закрепили «%1$s»</string>
+    <string name="pin_line_you_unpinned">Вы открепили «%1$s»</string>
+    <string name="pin_snippet_photo">📷 Фото</string>
+    <string name="pin_snippet_location">📍 Местоположение</string>
+    <string name="pin_snippet_gone">сообщение</string>
 </resources>

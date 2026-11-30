@@ -31,12 +31,12 @@ import javax.inject.Singleton
 class PinRepository @Inject constructor(
     private val db: OtterDatabase, private val accounts: AccountRepository, private val outbox: Outbox,
     private val clock: Clock, private val trigger: SendTrigger,
-) {
+) : PinStore {
     private val pins = db.pinDao()
     private val rng = SecureRandom()
 
     /** The visible pins of chat [cid]: active, not hidden, not pending; newest first ([PinRules.ORDER]). At most 10. */
-    fun observe(cid: Long): Flow<List<PinEntity>> = pins.observeVisible(cid)
+    override fun observe(cid: Long): Flow<List<PinEntity>> = pins.observeVisible(cid)
 
     /** The stored pin row of a message (any state), e.g. to choose the unpin dialog: `shared` pins ask, local ones do not. */
     suspend fun pinOf(localId: Long): PinEntity? {
@@ -49,14 +49,14 @@ class PinRepository @Inject constructor(
      * shared in the news chat and in a group I am no longer a member of (pinned on this phone only). False when the
      * message is gone or cannot be pinned (system, call, undecryptable lines).
      */
-    suspend fun pin(localId: Long, shared: Boolean): Boolean = change(localId, pinned = true, everyone = shared)
+    override suspend fun pin(localId: Long, shared: Boolean): Boolean = change(localId, pinned = true, everyone = shared)
 
     /**
      * Unpins message [localId]. A local pin is unpinned at once ([everyone] does not matter). A shared pin with
      * [everyone] = false is only hidden on this phone (others keep it); with true it is unpinned for everyone (sent, plus
      * my «Вы открепили» line). False when the message is not visibly pinned.
      */
-    suspend fun unpin(localId: Long, everyone: Boolean): Boolean = change(localId, pinned = false, everyone = everyone)
+    override suspend fun unpin(localId: Long, everyone: Boolean): Boolean = change(localId, pinned = false, everyone = everyone)
 
     private suspend fun change(localId: Long, pinned: Boolean, everyone: Boolean): Boolean {
         val me = accounts.require().userId

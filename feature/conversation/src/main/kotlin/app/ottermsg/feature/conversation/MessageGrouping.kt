@@ -32,8 +32,13 @@ data class MessageUi(
     val location: LocationUi? = null,
     /** kind = FILE (D147): the message's local id for the file bubble; [text] is the caption. Set even for unreadable shares. */
     val file: Long? = null,
+    /** SYSTEM_PIN (D161): a silent «Анна закрепила «…»» line, rendered as a centered chip. */
+    val pinLine: PinLineUi? = null,
+    /** D161: the message menu offers «Закрепить» (text, photo, file, location; news items in the news chat). */
+    val pinnable: Boolean = false,
 ) {
-    val isEvent: Boolean get() = event != null || resetName != null || call != null || memberNote != null || keyChangedName != null
+    val isEvent: Boolean get() = event != null || resetName != null || call != null || memberNote != null || keyChangedName != null ||
+        pinLine != null
 }
 
 /** [outcome] is CallOutcome.code. */
