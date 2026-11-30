@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.AlertDialog
@@ -36,6 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -50,9 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ottermsg.core.ui.components.AnchoredMenu
+import app.ottermsg.core.ui.components.LeadingSlot
 import app.ottermsg.core.ui.components.MenuAction
 import app.ottermsg.core.ui.components.OtterAvatar
-import app.ottermsg.core.ui.components.OtterSettingsRow
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.theme.Dimens
 import app.ottermsg.feature.media.ChatMediaCard
@@ -96,11 +100,13 @@ fun GroupInfoScreen(
             item {
                 Column(Modifier.fillMaxWidth().padding(Dimens.screenGutter), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(Dimens.s8)) {
-                    OtterAvatar(ui.name, ui.groupId, Dimens.avatarProfile, family = ui.family)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    OtterAvatar(ui.name, ui.groupId, Dimens.avatarProfile, family = ui.family, modifier = Modifier.testTag("group_avatar"))
+                    // D160 rule 4: the name is centred alone; equal 48 dp padding on both sides keeps it on the avatar's
+                    // axis, and the pencil sits in the right-hand padding without shifting it
+                    Box(contentAlignment = Alignment.Center) {
                         Text(ui.name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
-                            modifier = Modifier.semantics { heading() })
-                        if (ui.iAmAdmin) IconButton(onClick = { renaming = true }) {
+                            modifier = Modifier.padding(horizontal = Dimens.minTouch).semantics { heading() }.testTag("group_name"))
+                        if (ui.iAmAdmin) IconButton(onClick = { renaming = true }, modifier = Modifier.align(Alignment.CenterEnd)) {
                             Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.group_rename))
                         }
                     }
@@ -117,7 +123,10 @@ fun GroupInfoScreen(
                 ChatMediaCard(media.count, media.previews, onClick = onOpenMedia,
                     modifier = Modifier.padding(horizontal = Dimens.screenGutter).padding(bottom = Dimens.s16))
             }
-            if (ui.iAmAdmin) item { OtterSettingsRow(stringResource(R.string.group_add_members), icon = Icons.Outlined.PersonAdd, onClick = onAddMembers) }
+            if (ui.iAmAdmin) item {
+                ActionRow(stringResource(R.string.group_add_members), Icons.Outlined.PersonAdd, MaterialTheme.colorScheme.onSurfaceVariant,
+                    MaterialTheme.colorScheme.onSurface, chevron = true, onClick = onAddMembers)
+            }
             item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
             items(ui.members, key = { it.id.contentHashCode() }) { m ->
                 val canManage = ui.iAmAdmin && !m.isMe
@@ -132,13 +141,8 @@ fun GroupInfoScreen(
             if (ui.iAmMember) {
                 item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
                 item {
-                    Row(Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowMin)
-                        .clickable { if (ui.mustPickAdminBeforeLeaving) pickAdmin = true else confirmLeave = true }
-                        .padding(horizontal = Dimens.screenGutter), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Outlined.ExitToApp, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.width(Dimens.s16))
-                        Text(stringResource(R.string.group_leave), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-                    }
+                    ActionRow(stringResource(R.string.group_leave), Icons.AutoMirrored.Outlined.ExitToApp, MaterialTheme.colorScheme.error,
+                        MaterialTheme.colorScheme.error) { if (ui.mustPickAdminBeforeLeaving) pickAdmin = true else confirmLeave = true }
                 }
             }
         }
@@ -171,6 +175,20 @@ fun GroupInfoScreen(
         confirmButton = {}, dismissButton = { TextButton(onClick = { pickAdmin = false }) { Text(stringResource(R.string.group_cancel)) } })
 }
 
+/** D160 rule 1: an action row whose icon sits in the members' 40 dp avatar slot, so its text starts where names start (68 dp). */
+@Composable
+private fun ActionRow(text: String, icon: ImageVector, iconTint: Color, textColor: Color, chevron: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowMin).clickable(onClick = onClick)
+        .padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8), verticalAlignment = Alignment.CenterVertically) {
+        LeadingSlot(MEMBER_AVATAR) { Icon(icon, contentDescription = null, tint = iconTint) }
+        Spacer(Modifier.width(Dimens.s12))
+        Text(text, style = MaterialTheme.typography.titleMedium, color = textColor, modifier = Modifier.weight(1f).testTag("row_text"))
+        if (chevron) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private val MEMBER_AVATAR = 40.dp
+
 /** Member row: TalkBack reads "name, админ"; admin actions via tap (anchored menu) and custom accessibility actions. */
 @Composable
 private fun MemberRow(m: MemberUi, actions: List<MenuAction>, menuOpen: Boolean, onOpenMenu: () -> Unit, onDismissMenu: () -> Unit) {
@@ -190,9 +208,9 @@ private fun MemberRow(m: MemberUi, actions: List<MenuAction>, menuOpen: Boolean,
                 .padding(horizontal = Dimens.screenGutter, vertical = Dimens.s4),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OtterAvatar(m.avatarName, m.id, size = 40.dp)
+            OtterAvatar(m.avatarName, m.id, size = MEMBER_AVATAR)
             Spacer(Modifier.width(Dimens.s12))
-            Text(m.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(m.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).testTag("row_text"))
             if (m.admin) Surface(shape = RoundedCornerShape(Dimens.s8), color = MaterialTheme.colorScheme.surfaceVariant) {
                 Text(adminLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = Dimens.s8, vertical = 2.dp))
