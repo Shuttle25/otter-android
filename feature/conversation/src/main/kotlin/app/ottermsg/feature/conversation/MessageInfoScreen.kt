@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
@@ -57,12 +61,14 @@ fun MessageInfoScreen(ui: MessageInfoUi, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowMin).padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8)
                     .semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(r.name, style = MaterialTheme.typography.titleMedium)
+                        Text(r.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (!r.stillInGroup) Text(stringResource(R.string.info_not_in_group), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(Dimens.s12))
-                    Text(state, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // D160: the state keeps its line (up to 200 dp); the name takes the rest, 2 lines at most
+                    Text(state, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 200.dp))
                 }
             }
         }

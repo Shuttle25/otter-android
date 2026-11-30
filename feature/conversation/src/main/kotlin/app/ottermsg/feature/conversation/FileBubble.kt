@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +57,8 @@ import kotlinx.coroutines.withContext
 
 /** Round action / type tile of a file bubble (mockup 1). */
 private val FILE_TILE = 44.dp
+/** The leading slot holding the tile; also the round button's touch target (D160). */
+private val FILE_SLOT = 48.dp
 /** File bubbles keep a steady width for short names (never wider than the bubble limit). */
 private val FILE_MIN_WIDTH = 240.dp
 private val THUMB_INSET = 4.dp
@@ -142,8 +145,9 @@ internal fun FileContent(f: FileUi?, maxW: Dp, onContainer: Color, metaColor: Co
     Column {
         thumb?.let { OriginalThumb(it, maxW - THUMB_INSET * 2) }
         Row(Modifier.widthIn(min = min(FILE_MIN_WIDTH, maxW)).padding(start = Dimens.s12, end = Dimens.s12, top = Dimens.s8),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.s12), verticalAlignment = Alignment.CenterVertically) {
-            FileTile(f, buttons)
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s12), verticalAlignment = Alignment.Top) {
+            // D160: one 48 dp leading slot for the round button and the type tile, top-aligned with the name
+            Box(Modifier.size(FILE_SLOT).testTag("file_tile"), contentAlignment = Alignment.Center) { FileTile(f, buttons) }
             Column(Modifier.weight(1f, fill = false)) {
                 val invalid = f == null || f.state == FileState.INVALID
                 val title = when {
@@ -153,7 +157,7 @@ internal fun FileContent(f: FileUi?, maxW: Dp, onContainer: Color, metaColor: Co
                 }
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (invalid) FontWeight.Normal else FontWeight.SemiBold,
                     color = onContainer, maxLines = if (invalid) 2 else 1,
-                    overflow = if (invalid) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis)
+                    overflow = if (invalid) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis, modifier = Modifier.testTag("file_name"))
                 f?.let { stateLine(it) }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = metaColor, maxLines = 3) }
                 if (f?.state == FileState.FAILED) {
                     Text(stringResource(R.string.file_retry), style = MaterialTheme.typography.labelLarge,
@@ -183,7 +187,7 @@ private fun OriginalThumb(image: ImageBitmap, width: Dp) {
     }
 }
 
-/** 44 dp: a round button while there is something to do (download, cancel, retry), else the type tile. */
+/** 44 dp inside the 48 dp slot (the round button keeps its 48 dp touch target): a round button while there is something to do (download, cancel, retry), else the type tile. */
 @Composable
 private fun FileTile(f: FileUi?, buttons: FileButtons) {
     val cs = MaterialTheme.colorScheme
