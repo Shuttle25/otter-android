@@ -15,6 +15,14 @@ import kotlinx.coroutines.flow.Flow
     @Query("SELECT * FROM messages WHERE local_id = :id") suspend fun get(id: Long): MessageEntity?
     @Query("SELECT * FROM messages ORDER BY local_id") suspend fun all(): List<MessageEntity>
     @Query("SELECT * FROM messages WHERE local_id = :id") fun observeOne(id: Long): Flow<MessageEntity?>
+    /**
+     * D162: the peer of 1:1 chat [cid] has this chat too: they wrote in it, or one of my messages reached a node (their
+     * mailbox delivers it before anything I queue later). A profile photo never creates a chat, so it waits for this.
+     */
+    @Query("""SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id = :cid
+              AND kind IN (${MessageKind.TEXT}, ${MessageKind.PHOTO}, ${MessageKind.LOCATION}, ${MessageKind.FILE})
+              AND (outgoing = 0 OR status IN (${MessageStatus.SENT}, ${MessageStatus.DELIVERED}, ${MessageStatus.READ})))""")
+    suspend fun peerHasChat(cid: Long): Boolean
     @Query("""UPDATE messages SET status = :status WHERE message_id = :messageId AND outgoing = 1
               AND status < :status AND status != ${MessageStatus.FAILED}""")
     suspend fun advanceStatus(messageId: ByteArray, status: Int): Int

@@ -206,6 +206,8 @@ class GroupApplier @Inject constructor(
             if (!iAmMember) db.liveLocationDao().stopAllIn(cid)
             else old?.membersList.orEmpty().filter { it !in state.membersList }
                 .forEach { db.liveLocationDao().stopFrom(cid, it.toByteArray()) }
+            // D162: someone new (also a re-keyed member's new account) gets my profile photo before my next message there
+            if (old == null || state.membersList.any { it !in old.membersList }) db.avatarDao().resetGroup(gid)
             if (removedSomeone) {
                 groups.deleteMyDistribution(gid)
                 groups.clearShared(gid)

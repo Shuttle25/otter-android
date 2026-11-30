@@ -3,6 +3,7 @@ package app.ottermsg.core.data.messaging
 import app.ottermsg.core.database.tx
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.data.account.AccountRepository
+import app.ottermsg.core.data.avatar.AvatarRepository
 import app.ottermsg.core.data.bs
 import app.ottermsg.core.data.group.GroupApplier
 import app.ottermsg.core.data.location.LiveLocationApplier
@@ -50,6 +51,7 @@ class GroupReceiver @Inject constructor(
     private val alerts: MessageAlerts = MessageAlerts.NONE,
     private val live: LiveLocationApplier? = null,
     private val pins: PinRepository? = null,
+    private val avatars: AvatarRepository? = null,
 ) {
     private val groups = db.groupDao()
     private val conversations = db.conversationDao()
@@ -196,6 +198,11 @@ class GroupReceiver @Inject constructor(
         // D161: a group pin is applied only if its author is a current member and I am one (checked there); never parked
         if (content.bodyCase == Content.BodyCase.PIN) {
             if (content.pin.hasGroup()) pins?.onIncoming(sender, content.pin.group.groupId.toByteArray(), content.pin, content.sentMs)
+            return
+        }
+        // D162: a group profile photo only if its sender is a current member and I am one (checked there); never parked
+        if (content.bodyCase == Content.BodyCase.PROFILE) {
+            if (content.profile.hasGroup()) avatars?.onIncoming(sender, content.profile.group.groupId.toByteArray(), content.profile)
             return
         }
         if (content.bodyCase != Content.BodyCase.DATA || !content.data.hasGroup()) return
