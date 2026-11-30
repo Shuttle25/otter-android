@@ -119,4 +119,17 @@
     <string name="photo_strip_send_as_is">Отправить как есть</string>
     <string name="risky_cancel">Отмена</string>
     <string name="conv_open_profile">Открыть профиль</string>
+    <string name="photo_edit">Изменить</string>
+    <string name="photo_edit_cd">Изменить фото</string>
+    <string name="photo_edited">Изменено</string>
+    <string name="photo_edit_cancel">Отмена</string>
+    <string name="photo_edit_reset">Сбросить</string>
+    <string name="photo_edit_done">Готово</string>
+    <string name="photo_edit_rotate">Повернуть</string>
+    <string name="photo_edit_flip">Отразить</string>
+    <string name="photo_edit_ratio">Пропорции</string>
+    <string name="photo_ratio_free">Свободно</string>
+    <string name="photo_ratio_original">Исходный</string>
+    <string name="photo_edit_failed">Не удалось изменить фото</string>
+    <string name="photo_edit_photo">Фото</string>
 </resources>

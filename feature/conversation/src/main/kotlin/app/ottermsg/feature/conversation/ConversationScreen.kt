@@ -157,11 +157,12 @@ fun ConversationRoute(
         onPauseOrDispose { vm.onVisible(false) }
     }
     val unreadable = stringResource(R.string.conv_photo_unreadable)
+    val editFailed = stringResource(R.string.photo_edit_failed)
     val saved = stringResource(R.string.conv_photo_saved)
     val saveFailed = stringResource(R.string.conv_photo_save_failed)
     LaunchedEffect(Unit) {
         vm.events.collect { e ->
-            snackbar.showSnackbar(when (e) { PhotoEvent.Unreadable -> unreadable; PhotoEvent.Saved -> saved; PhotoEvent.SaveFailed -> saveFailed })
+            snackbar.showSnackbar(when (e) { PhotoEvent.Unreadable -> unreadable; PhotoEvent.EditFailed -> editFailed; PhotoEvent.Saved -> saved; PhotoEvent.SaveFailed -> saveFailed })
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { vm.onPicked(it) }
@@ -213,6 +214,7 @@ fun ConversationRoute(
     val pendingFile by vm.pendingFile.collectAsStateWithLifecycle()
     val fileSending by vm.fileSending.collectAsStateWithLifecycle()
     val photoOriginal by vm.photoOriginal.collectAsStateWithLifecycle()
+    val photoEdit by vm.photoEdit.collectAsStateWithLifecycle()
     val stripChoice by vm.stripChoice.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { vm.onFilePicked(it) }
@@ -294,7 +296,7 @@ fun ConversationRoute(
     }
     pending?.let { path ->
         PhotoPreview(path, text, photoSending, onCancel = vm::cancelPhoto, onSend = { vm.sendPhoto(it) },
-            original = photoOriginal, onOriginal = vm::setPhotoOriginal)
+            original = photoOriginal, onOriginal = vm::setPhotoOriginal, edit = photoEdit, onEdit = vm::setPhotoEdit)
     }
     // above the preview: an original photo whose format can't be cleaned
     if (stripChoice != null) StripChoiceDialog(onCompress = vm::compressInstead, onAsIs = vm::sendAsIs, onCancel = vm::dismissStripChoice)

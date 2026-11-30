@@ -107,7 +107,8 @@ data class ConversationUi(
     fun nameOf(id: ByteArray): String = names[id.hex()] ?: "?"
 }
 
-enum class PhotoEvent { Unreadable, Saved, SaveFailed }
+/** EditFailed (D159): an edited photo couldn't be rendered; the preview stays open. */
+enum class PhotoEvent { Unreadable, Saved, SaveFailed, EditFailed }
 
 /** D147: snackbars of the file actions. */
 enum class FileEvent { TooLarge, NoSpace, Unreadable, NotMember, Saved, SaveFailed }
@@ -346,11 +347,12 @@ class ConversationViewModel @Inject constructor(
                     when {
                         r == SendFileResult.NeedsChoice -> _stripChoice.value = caption
                         id != null -> photoSent(id)
+                        r == SendFileResult.Unreadable && edit != null -> _events.tryEmit(PhotoEvent.EditFailed)
                         else -> fileEvent(r)
                     }
                 } else {
                     val id = store.sendPhoto(conversationId, File(path), caption, edit)
-                    if (id == null) _events.tryEmit(PhotoEvent.Unreadable) else photoSent(id)
+                    if (id == null) _events.tryEmit(if (edit != null) PhotoEvent.EditFailed else PhotoEvent.Unreadable) else photoSent(id)
                 }
             } finally {
                 _photoSending.value = false
