@@ -152,4 +152,12 @@
     <string name="app_lock_no_screen_lock">The phone has no screen lock. If you forget the PIN, Otter will have to be reinstalled and restored from the backup.</string>
     <string name="app_lock_enable_anyway">Turn on anyway</string>
     <string name="app_lock_cancel">Cancel</string>
+    <!-- M16 (D162): profile photo -->
+    <string name="profile_photo_choose">Choose photo</string>
+    <string name="profile_photo_take">Take photo</string>
+    <string name="profile_photo_remove">Remove photo</string>
+    <string name="profile_photo_remove_q">Remove profile photo?</string>
+    <string name="profile_photo_saved">Photo updated</string>
+    <string name="profile_photo_failed">Couldn\'t save the photo</string>
+    <string name="profile_photo_cd">Profile photo</string>
 </resources>

@@ -101,6 +101,40 @@ class PhotoEditorTest {
         assertTrue(done!!.crop.left > 0.01f && done!!.crop.top > 0.01f && done!!.crop.right == 1f)
     }
 
+    /** D162: the profile photo mode — frame locked to 1:1, drawn round, no ratio chips; turns and «Сбросить» keep it square. */
+    @Test fun roundSquareMode() {
+        var done: PhotoEdit? = null
+        compose.setContent { OtterTheme(ThemeMode.LIGHT) {
+            PhotoEditorScreen(quadrantBitmap(), fullWidth = 4000, fullHeight = 3000, initial = PhotoEdit(),
+                onCancel = {}, onDone = { done = it }, fixedRatio = 1f, round = true)
+        } }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/m16_editor_round.png")
+        compose.onNodeWithText("1:1").assertDoesNotExist()
+        compose.onNodeWithText("Свободно").assertDoesNotExist()
+        compose.onNodeWithText("Сбросить").assertIsNotEnabled()
+        val f = compose.onNodeWithTag(PHOTO_EDITOR_FRAME_TAG).getBoundsInRoot()
+        assertEquals((f.right - f.left).value, (f.bottom - f.top).value, 1f)
+        compose.onNodeWithText("Готово").performClick()
+        assertEquals(1f, done!!.crop.width * 4000 / (done!!.crop.height * 3000), 0.01f)
+        assertEquals(0.125f, done!!.crop.left, 0.001f)                                   // largest centred square
+        // a corner drag keeps it square
+        val canvas = compose.onNodeWithTag(PHOTO_EDITOR_CANVAS_TAG).getBoundsInRoot()
+        compose.onNodeWithTag(PHOTO_EDITOR_CANVAS_TAG).performTouchInput {
+            val start = Offset((f.left - canvas.left + 2.dp).toPx(), (f.top - canvas.top + 2.dp).toPx())
+            down(start); moveTo(start + Offset(120f, 40f)); up()
+        }
+        compose.onNodeWithText("Сбросить").assertIsEnabled()
+        compose.onNodeWithText("Повернуть").performClick()
+        compose.onNodeWithText("Готово").performClick()
+        val e = done!!
+        assertEquals(1, e.rotation)
+        assertEquals(1f, e.crop.width * 3000 / (e.crop.height * 4000), 0.01f)            // still square after the turn
+        assertTrue(e.crop.height < 0.74f)                                                 // the drag shrank it (3000 px of 4000, now upright)
+        compose.onNodeWithText("Сбросить").performClick()
+        compose.onNodeWithText("Готово").performClick()
+        assertEquals(PhotoEdit(crop = NRect(0.125f, 0f, 0.875f, 1f)), done)
+    }
+
     @Test fun previewShowsEditedPicture() {
         // PhotoPreview with a real temp JPEG path and edit = right half → «Изменено» visible
         compose.setContent { OtterTheme(ThemeMode.LIGHT) {

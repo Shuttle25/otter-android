@@ -48,7 +48,7 @@ class ProfileViewModelTest {
 
     @Test fun profileExposesPending() {
         val store = FakeProfileStore(name = "Мама")
-        val vm = ProfileViewModel(store)
+        val vm = ProfileViewModel(store, androidx.lifecycle.SavedStateHandle())
         assertFalse(vm.pending.value)
         store.pending.value = true
         assertTrue(vm.pending.value)

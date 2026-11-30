@@ -50,4 +50,7 @@
     <string name="media_risky_title">Open an app file?</string>
     <string name="media_risky_text">This file can install an app or change your phone. Open it only if you trust the sender — %1$s. Otter updates come only through «Otter News».</string>
     <string name="media_risky_open">Open anyway</string>
+    <!-- M16 (D162): full-screen profile photo -->
+    <string name="avatar_viewer_close">Close</string>
+    <string name="profile_photo_cd">Profile photo</string>
 </resources>

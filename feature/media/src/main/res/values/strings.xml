@@ -50,4 +50,7 @@
     <string name="media_risky_title">Открыть файл приложения?</string>
     <string name="media_risky_text">Этот файл может установить приложение или изменить телефон. Открывайте, только если доверяете отправителю — %1$s. Обновления Otter приходят только через «Новости Выдры».</string>
     <string name="media_risky_open">Всё равно открыть</string>
+    <!-- M16 (D162): full-screen profile photo -->
+    <string name="avatar_viewer_close">Закрыть</string>
+    <string name="profile_photo_cd">Фото профиля</string>
 </resources>

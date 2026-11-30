@@ -20,6 +20,7 @@ android {
 kotlin { jvmToolchain(21) }
 dependencies {
     implementation(project(":core:ui")); implementation(project(":core:data"))
+    implementation(project(":feature:conversation")) // D162: the M14 photo editor, round 1:1 for the profile photo
     implementation(libs.androidx.lifecycle.runtime.compose); implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.hilt.android); ksp(libs.hilt.compiler); implementation(libs.hilt.navigation.compose)
     implementation(libs.compose.material.icons); implementation(libs.androidx.activity.compose)
