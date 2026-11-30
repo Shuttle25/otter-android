@@ -135,7 +135,7 @@
     <string name="pin_action">Закрепить</string>
     <string name="unpin_action">Открепить</string>
     <string name="pin_title">Закрепить сообщение?</string>
-    <string name="pin_for_both">У меня и у %1$s</string>
+    <string name="pin_for_both">У обоих</string>
     <string name="pin_for_all">У всех</string>
     <string name="pin_only_me">Только у меня</string>
     <string name="unpin_title">Открепить сообщение?</string>

@@ -109,7 +109,7 @@ data class ConversationUi(
     /** D161: visible pins, newest first (the strip, the menu's «Открепить»). */
     val pins: List<PinUi> = emptyList(),
 ) {
-    /** D161: pins can be shared here («У всех» / «У меня и у …»); else every pin is only on this phone. */
+    /** D161: pins can be shared here («У всех» / «У обоих»); else every pin is only on this phone. */
     val canSharePins: Boolean get() = !isNews && canWrite
 
     fun nameOf(id: ByteArray): String = names[id.hex()] ?: "?"

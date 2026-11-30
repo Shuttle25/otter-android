@@ -9,12 +9,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
 
 /**
- * «Закрепить сообщение?» (D161): 1:1 «У меня и у <имя>» / group «У всех», then «Только у меня» and «Отмена», stacked
+ * «Закрепить сообщение?» (D161): 1:1 «У обоих» (a name can't be declined: «у Анна») / group «У всех», then «Только у меня» and «Отмена», stacked
  * (long labels). [onChoice] gets shared = true for the first choice.
  */
 @Composable
 fun PinChoiceDialog(peerName: String?, isGroup: Boolean, onChoice: (shared: Boolean) -> Unit, onDismiss: () -> Unit) {
-    val everyone = if (isGroup || peerName == null) stringResource(R.string.pin_for_all) else stringResource(R.string.pin_for_both, peerName)
+    val everyone = if (isGroup || peerName == null) stringResource(R.string.pin_for_all) else stringResource(R.string.pin_for_both)
     ChoiceDialog(stringResource(R.string.pin_title), everyone, onFirst = { onChoice(true) }, onSecond = { onChoice(false) }, onDismiss)
 }
 

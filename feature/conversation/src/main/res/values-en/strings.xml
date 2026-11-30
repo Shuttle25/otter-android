@@ -133,7 +133,7 @@
     <string name="pin_action">Pin</string>
     <string name="unpin_action">Unpin</string>
     <string name="pin_title">Pin message?</string>
-    <string name="pin_for_both">For me and %1$s</string>
+    <string name="pin_for_both">For both of us</string>
     <string name="pin_for_all">For everyone</string>
     <string name="pin_only_me">Only for me</string>
     <string name="unpin_title">Unpin message?</string>

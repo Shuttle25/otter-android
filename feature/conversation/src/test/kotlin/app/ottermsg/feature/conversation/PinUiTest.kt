@@ -155,10 +155,10 @@ class PinUiTest {
         longPress("Купить хлеб")
         compose.onNodeWithText("Закрепить").performClick()
         compose.onNodeWithText("Закрепить сообщение?").assertExists()
-        compose.onNodeWithText("У меня и у Анна").assertExists()
+        compose.onNodeWithText("У обоих").assertExists()
         compose.onNodeWithText("Только у меня").assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/m15_dialog_1to1.png")
-        compose.onNodeWithText("У меня и у Анна").performClick()
+        compose.onNodeWithText("У обоих").performClick()
         assertEquals(listOf(1L to true), calls.pins)
         compose.onNodeWithText("Закрепить сообщение?").assertDoesNotExist()
     }
