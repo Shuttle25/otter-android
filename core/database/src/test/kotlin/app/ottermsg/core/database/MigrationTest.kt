@@ -176,4 +176,24 @@ class MigrationTest {
             db.query("SELECT COUNT(*) FROM pins WHERE conversation_id = 1").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
         }
     }
+    @Test fun migrate14To15AddsAvatarsAndKeepsData() {
+        helper.createDatabase("m15.db", 14).use {
+            it.execSQL("INSERT INTO conversations(id, peer_user_id, title, last_activity_ms, unread, draft, type, muted) VALUES (1, x'02', 'Анна', 1, 2, 'черновик', 0, 1)")
+            it.execSQL("""INSERT INTO pins(conversation_id, message_id, author, shared, hidden, active, pinned_by, pinned_ms, updated_ms, pending)
+                          VALUES (1, x'01', x'02', 1, 0, 1, x'03', 7, 7, 0)""")
+        }
+        helper.runMigrationsAndValidate("m15.db", 15, true).use { db ->
+            db.query("SELECT title, draft FROM conversations WHERE id = 1").use { c ->
+                c.moveToFirst(); assertEquals("Анна", c.getString(0)); assertEquals("черновик", c.getString(1))
+            }
+            db.query("SELECT COUNT(*) FROM pins WHERE conversation_id = 1").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM avatars").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+            db.execSQL("INSERT INTO avatars(user_id, version, jpeg, updated_ms) VALUES (x'02', 5, x'FFD8', 6)")
+            db.execSQL("INSERT INTO avatars(user_id, version, jpeg, updated_ms) VALUES (x'03', 5, NULL, 6)")
+            db.execSQL("INSERT INTO avatar_sent(target, is_group, version) VALUES (x'02', 0, 5)")
+            db.execSQL("INSERT INTO avatar_sent(target, is_group, version) VALUES (x'02', 1, 5)")
+            db.query("SELECT COUNT(*) FROM avatars").use { c -> c.moveToFirst(); assertEquals(2, c.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM avatar_sent").use { c -> c.moveToFirst(); assertEquals(2, c.getInt(0)) }
+        }
+    }
 }

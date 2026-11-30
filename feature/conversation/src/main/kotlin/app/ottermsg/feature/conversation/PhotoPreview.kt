@@ -136,6 +136,23 @@ fun PhotoPreview(path: String, draft: String, sending: Boolean, onCancel: () -> 
     }
 }
 
+/**
+ * D162: the editor alone over a picked photo file (the profile photo: [fixedRatio] 1, [round]), as a full-screen dialog.
+ * [onUnreadable] if the file can't be decoded.
+ */
+@Composable
+fun PhotoEditorDialog(path: String, onCancel: () -> Unit, onDone: (PhotoEdit) -> Unit, fixedRatio: Float? = null,
+                      round: Boolean = false, onUnreadable: () -> Unit = onCancel) {
+    var decoded by remember(path) { mutableStateOf<Oriented?>(null) }
+    LaunchedEffect(path) { decoded = withContext(Dispatchers.IO) { decodeOriented(path) } ?: run { onUnreadable(); null } }
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val d = decoded
+        if (d == null) Box(Modifier.fillMaxSize().background(Color.Black))
+        else PhotoEditorScreen(d.bitmap, d.fullWidth, d.fullHeight, PhotoEdit(), onCancel = onCancel, onDone = onDone,
+            fixedRatio = fixedRatio, round = round)
+    }
+}
+
 /** The preview bitmap (≤ 2048 px, EXIF orientation applied) and the full-size photo's oriented size. */
 private class Oriented(val bitmap: Bitmap, val fullWidth: Int, val fullHeight: Int)
 

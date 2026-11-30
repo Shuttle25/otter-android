@@ -152,4 +152,12 @@
     <string name="app_lock_no_screen_lock">На телефоне не включена блокировка экрана. Если забудете PIN, Otter придётся переустановить и восстановить из резервной копии.</string>
     <string name="app_lock_enable_anyway">Всё равно включить</string>
     <string name="app_lock_cancel">Отмена</string>
+    <!-- M16 (D162): profile photo -->
+    <string name="profile_photo_choose">Выбрать фото</string>
+    <string name="profile_photo_take">Сделать фото</string>
+    <string name="profile_photo_remove">Удалить фото</string>
+    <string name="profile_photo_remove_q">Удалить фото профиля?</string>
+    <string name="profile_photo_saved">Фото обновлено</string>
+    <string name="profile_photo_failed">Не удалось сохранить фото</string>
+    <string name="profile_photo_cd">Фото профиля</string>
 </resources>

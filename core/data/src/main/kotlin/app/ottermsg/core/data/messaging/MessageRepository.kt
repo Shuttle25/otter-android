@@ -2,6 +2,7 @@ package app.ottermsg.core.data.messaging
 
 import app.ottermsg.core.database.tx
 import app.ottermsg.core.data.Clock
+import app.ottermsg.core.data.avatar.AvatarSender
 import app.ottermsg.core.crypto.BlobCipher
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.media.BlobMetaBuilder
@@ -109,6 +110,8 @@ class MessageRepository @Inject constructor(
     /** DSK1 seams (phone: AndroidExifStripper, AndroidMimeTypes). */
     private val stripper: ExifStripper,
     private val mimes: app.ottermsg.core.data.media.MimeTypes,
+    /** D162: my profile photo goes ahead of the next DataMessage to a target with an older version. */
+    private val avatars: AvatarSender? = null,
 ) : ConversationStore, PickedFileSender {
     private val conversations = db.conversationDao()
     private val messages = db.messageDao()
@@ -175,6 +178,7 @@ class MessageRepository @Inject constructor(
                 outgoing = true, sentMs = now, receivedMs = now, body = body, status = MessageStatus.PENDING, kind = kind,
                 systemData = systemData))
             val content = dataContent(messageId, body, now, gid, location = location).toByteArray()
+            avatars?.catchUpInTx(conv) // D162: queued first, so sent first (the outbox goes by id)
             if (gid != null) {
                 // D23: the recipient set is frozen now (current members except me); one outbox item, one envelope.
                 db.messageRecipientDao().insertAll(recipients.orEmpty().map { MessageRecipientEntity(localId, it) })
@@ -234,6 +238,7 @@ class MessageRepository @Inject constructor(
             val a = prepared.copy(messageLocalId = localId)
             db.attachmentDao().insert(a)
             val content = dataContent(messageId, body, now, gid, a).toByteArray()
+            conversations.get(conversationId)?.let { avatars?.catchUpInTx(it) } // D162: ahead of the message
             if (gid != null) {
                 db.messageRecipientDao().insertAll(readers.map { MessageRecipientEntity(localId, it) })
                 db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid, contentBytes = content,
@@ -395,6 +400,7 @@ class MessageRepository @Inject constructor(
             val stored = parts.map { it.copy(messageLocalId = localId) }
             stored.forEach { db.attachmentDao().insert(it) }
             val content = fileContent(messageId, now, gid, share, stored).toByteArray()
+            conversations.get(conversationId)?.let { avatars?.catchUpInTx(it) } // D162: ahead of the message
             if (gid != null) {
                 db.messageRecipientDao().insertAll(readers.map { MessageRecipientEntity(localId, it) })
                 db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid, contentBytes = content,
@@ -477,8 +483,9 @@ class MessageRepository @Inject constructor(
             val conv = conversations.get(m.conversationId) ?: return@tx false
             val gid = conv.groupId
             val text = if (file != null) FileNames.fallbackText(file.name, file.size, file.caption) else m.body
+            if (gid != null && db.groupDao().get(gid)?.iAmMember != true) return@tx false
+            avatars?.catchUpInTx(conv) // D162: ahead of the message
             if (gid != null) {
-                if (db.groupDao().get(gid)?.iAmMember != true) return@tx false
                 db.outboxDao().insert(OutboxEntity(recipientUserId = ByteArray(0), groupId = gid,
                     contentBytes = dataContent(m.messageId, text, m.sentMs, gid, att, loc, file).toByteArray(), messageLocalId = localId,
                     urgent = true, createdMs = now, held = held))

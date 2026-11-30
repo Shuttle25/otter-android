@@ -50,6 +50,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -92,12 +94,17 @@ private val Dim = Color.Black.copy(alpha = 0.55f)
 /**
  * D159 editor. [preview] = the oriented preview bitmap (≤ 2048 px); [fullWidth]×[fullHeight] = the oriented full-size
  * photo (limits and ratios are computed in its pixels). The result is only a [PhotoEdit]; nothing is re-encoded here.
+ * D162: [fixedRatio] locks the frame to that width/height in pixels (no ratio chips; «Сбросить» goes back to the
+ * largest centred frame of that ratio); [round] draws the frame as a circle with the photo dimmed outside it.
  */
 @Composable
 fun PhotoEditorScreen(preview: Bitmap, fullWidth: Int, fullHeight: Int, initial: PhotoEdit,
-                      onCancel: () -> Unit, onDone: (PhotoEdit) -> Unit) {
-    var editCode by rememberSaveable { mutableStateOf(initial.encode()) }
-    val edit = PhotoEdit.decode(editCode) ?: PhotoEdit()
+                      onCancel: () -> Unit, onDone: (PhotoEdit) -> Unit, fixedRatio: Float? = null, round: Boolean = false) {
+    // the starting point of «Сбросить»: the whole photo, or (fixed ratio) the largest centred frame of that ratio
+    val base = if (fixedRatio == null) PhotoEdit() else PhotoEdit(crop = CropGeometry.forRatio(fixedRatio, fullWidth, fullHeight))
+    var editCode by rememberSaveable { mutableStateOf((if (fixedRatio != null && initial.isIdentity) base else initial).encode()) }
+    val edit = PhotoEdit.decode(editCode) ?: base
+    val unchanged = edit.encode() == base.encode()
     var ratio by rememberSaveable { mutableStateOf(Ratio.FREE) }
     var dragging by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -105,9 +112,16 @@ fun PhotoEditorScreen(preview: Bitmap, fullWidth: Int, fullHeight: Int, initial:
     val (dw, dh) = CropGeometry.displaySize(fullWidth, fullHeight, edit.rotation)
     val shown = remember(preview, edit.rotation, edit.flipH) { preview.turned(edit).asImageBitmap() }
     fun set(e: PhotoEdit) { editCode = e.encode() }
-    fun rotate() { set(CropGeometry.rotateCcw(edit)); ratio = ratio.afterTurn(); zoom = 1f; pan = Offset.Zero }
+    fun rotate() {
+        var e = CropGeometry.rotateCcw(edit)
+        if (fixedRatio != null) {   // the frame turns with the photo; keep the locked ratio if rounding moved it
+            val (tw, th) = CropGeometry.displaySize(fullWidth, fullHeight, e.rotation)
+            if (abs(e.crop.width * tw / (e.crop.height * th) - fixedRatio) > 0.01f) e = e.copy(crop = CropGeometry.forRatio(fixedRatio, tw, th))
+        }
+        set(e); ratio = ratio.afterTurn(); zoom = 1f; pan = Offset.Zero
+    }
     fun flip() { set(CropGeometry.flip(edit)); pan = Offset(-pan.x, pan.y) }
-    fun reset() { set(PhotoEdit()); ratio = Ratio.FREE; zoom = 1f; pan = Offset.Zero }
+    fun reset() { set(base); ratio = Ratio.FREE; zoom = 1f; pan = Offset.Zero }
 
     val rotateLabel = stringResource(R.string.photo_edit_rotate)
     val flipLabel = stringResource(R.string.photo_edit_flip)
@@ -122,8 +136,8 @@ fun PhotoEditorScreen(preview: Bitmap, fullWidth: Int, fullHeight: Int, initial:
                 Text(stringResource(R.string.photo_edit_cancel), color = Color.White)
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = ::reset, enabled = !edit.isIdentity, modifier = Modifier.heightIn(min = Dimens.minTouch)) {
-                Text(resetLabel, color = if (edit.isIdentity) Color.White.copy(alpha = 0.38f) else Color.White)
+            TextButton(onClick = ::reset, enabled = !unchanged, modifier = Modifier.heightIn(min = Dimens.minTouch)) {
+                Text(resetLabel, color = if (unchanged) Color.White.copy(alpha = 0.38f) else Color.White)
             }
             Spacer(Modifier.weight(1f))
             Button(onClick = { onDone(edit) }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
@@ -143,7 +157,7 @@ fun PhotoEditorScreen(preview: Bitmap, fullWidth: Int, fullHeight: Int, initial:
             val latestEdit by rememberUpdatedState(edit)
             val latestImg by rememberUpdatedState(img)
             val latestFrame by rememberUpdatedState(frame)
-            val latestRatio by rememberUpdatedState(ratio.value(dw, dh))
+            val latestRatio by rememberUpdatedState(fixedRatio ?: ratio.value(dw, dh))
             val latestSize by rememberUpdatedState(IntSize(dw, dh))
             val latestBase by rememberUpdatedState(Size(bw, bh))
 
@@ -190,14 +204,21 @@ fun PhotoEditorScreen(preview: Bitmap, fullWidth: Int, fullHeight: Int, initial:
                 }) {
                 drawImage(shown, dstOffset = androidx.compose.ui.unit.IntOffset(img.left.roundToInt(), img.top.roundToInt()),
                     dstSize = IntSize(img.width.roundToInt(), img.height.roundToInt()))
-                // dim the photo outside the frame
-                drawRect(Dim, Offset(img.left, img.top), Size(img.width, frame.top - img.top))
-                drawRect(Dim, Offset(img.left, frame.bottom), Size(img.width, img.bottom - frame.bottom))
-                drawRect(Dim, Offset(img.left, frame.top), Size(frame.left - img.left, frame.height))
-                drawRect(Dim, Offset(frame.right, frame.top), Size(img.right - frame.right, frame.height))
-                if (dragging) thirds(frame)
-                drawRect(Color.White, frame.topLeft, frame.size, style = Stroke(2.dp.toPx()))
-                corners(frame)
+                if (round) {
+                    // D162: dim everything outside the circle inscribed in the frame; a plain circle outline, no handles
+                    drawPath(Path().apply { addRect(img); addOval(frame); fillType = PathFillType.EvenOdd }, Dim)
+                    if (dragging) thirds(frame)
+                    drawOval(Color.White, frame.topLeft, frame.size, style = Stroke(2.dp.toPx()))
+                } else {
+                    // dim the photo outside the frame
+                    drawRect(Dim, Offset(img.left, img.top), Size(img.width, frame.top - img.top))
+                    drawRect(Dim, Offset(img.left, frame.bottom), Size(img.width, img.bottom - frame.bottom))
+                    drawRect(Dim, Offset(img.left, frame.top), Size(frame.left - img.left, frame.height))
+                    drawRect(Dim, Offset(frame.right, frame.top), Size(img.right - frame.right, frame.height))
+                    if (dragging) thirds(frame)
+                    drawRect(Color.White, frame.topLeft, frame.size, style = Stroke(2.dp.toPx()))
+                    corners(frame)
+                }
             }
             // invisible box over the frame: its bounds are the frame on screen (tests, TalkBack ignores it)
             with(density) {
@@ -206,7 +227,7 @@ fun PhotoEditorScreen(preview: Bitmap, fullWidth: Int, fullHeight: Int, initial:
             }
         }
 
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.s16),
+        if (fixedRatio == null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.s16),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s8)) {
             Ratio.entries.forEach { r ->
                 FilterChip(selected = r == ratio,

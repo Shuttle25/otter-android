@@ -90,8 +90,11 @@ class TestGraph(
     val sendTriggers = java.util.concurrent.atomic.AtomicInteger()
     val pins = app.ottermsg.core.data.pins.PinRepository(db, accounts, outbox, clock,
         app.ottermsg.core.data.location.SendTrigger { sendTriggers.incrementAndGet() })
-    val groupReceiver = GroupReceiver(db, accounts, signal, applier, outbox, clock, incomingPhotos, resets, alerts, live, pins)
-    val receiver = MailboxReceiver(db, accounts, signal, directory, outbox, clock, groupReceiver, incomingPhotos, resets, alerts, calls, live, pins)
+    val avatarSender = app.ottermsg.core.data.avatar.AvatarSender(db, accounts, outbox, clock,
+        app.ottermsg.core.data.location.SendTrigger { sendTriggers.incrementAndGet() })
+    val avatars = app.ottermsg.core.data.avatar.AvatarRepository(db, accounts, avatarSender, clock)
+    val groupReceiver = GroupReceiver(db, accounts, signal, applier, outbox, clock, incomingPhotos, resets, alerts, live, pins, avatars)
+    val receiver = MailboxReceiver(db, accounts, signal, directory, outbox, clock, groupReceiver, incomingPhotos, resets, alerts, calls, live, pins, avatars)
     val guard = app.ottermsg.core.data.backup.InstallGuard(db, accounts, settings, signal, resets, clock, directory)
     val backups = app.ottermsg.core.data.backup.BackupManager(AndroidAppDirs(ApplicationProvider.getApplicationContext()), db, accounts, settings,
         SeedVault(XorWrapper), { app.ottermsg.core.data.invite.OnlineApi { session } }, clock)
@@ -100,7 +103,8 @@ class TestGraph(
     @Volatile var freeBytes = Long.MAX_VALUE
     val messages = MessageRepository(db, accounts, outbox, clock, files, app.ottermsg.core.data.media.AndroidPhotoPrep(), media, alerts,
         sealer = app.ottermsg.core.data.media.FileSealer(slice = fileSlice), freeSpace = { freeBytes },
-        stripper = app.ottermsg.core.data.media.AndroidExifStripper, mimes = app.ottermsg.core.data.media.AndroidMimeTypes)
+        stripper = app.ottermsg.core.data.media.AndroidExifStripper, mimes = app.ottermsg.core.data.media.AndroidMimeTypes,
+        avatars = avatarSender)
     val photos = MediaRepository(db, photoLoader, gallery, media, files, ApplicationProvider.getApplicationContext(),
         app.ottermsg.core.data.media.DownloadsSaver(ApplicationProvider.getApplicationContext()), messages,
         app.ottermsg.core.data.media.FileShareCheck(slice = fileSlice, mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder), { freeBytes })

@@ -4,6 +4,7 @@ import app.ottermsg.core.database.tx
 import app.ottermsg.core.crypto.RecordCodec
 import app.ottermsg.core.data.Clock
 import app.ottermsg.core.data.account.AccountRepository
+import app.ottermsg.core.data.avatar.AvatarRepository
 import app.ottermsg.core.data.bs
 import app.ottermsg.core.data.calls.CallInbox
 import app.ottermsg.core.data.directory.DirectorySync
@@ -48,6 +49,7 @@ class MailboxReceiver @Inject constructor(
     private val calls: CallInbox = CallInbox.NONE,
     private val live: LiveLocationApplier? = null,
     private val pins: PinRepository? = null,
+    private val avatars: AvatarRepository? = null,
 ) {
     private val seen = db.seenEnvelopeDao()
     private val contacts = db.contactDao()
@@ -122,6 +124,11 @@ class MailboxReceiver @Inject constructor(
                 // D161: a pin moves only a pin row and adds a silent line; never a chat, a notification or a receipt
                 Content.BodyCase.PIN -> {
                     if (!content.pin.hasGroup()) pins?.onIncoming(sender.userId, null, content.pin, content.sentMs)
+                    markSeen(key); acks += key; continue
+                }
+                // D162: a profile photo changes only the sender's avatars row; never a chat, a message, an alert or a receipt
+                Content.BodyCase.PROFILE -> {
+                    if (!content.profile.hasGroup()) avatars?.onIncoming(sender.userId, null, content.profile)
                     markSeen(key); acks += key; continue
                 }
                 Content.BodyCase.RECEIPT -> if (calls.isCallReceipt(content.receipt)) {

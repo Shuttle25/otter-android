@@ -31,7 +31,8 @@ private val FamilyCircle = Color(0xFFDCF1E3)
 /**
  * Avatar (D34). [family] groups show the Otter family art fitted inside a mint circle (never cropped);
  * [news] (the «Новости Выдры» chat, D64) shows the app-icon otter, full-bleed inside the circle;
- * everyone else gets coloured initials whose colour comes from [seed] (user id / group id), so it survives renames.
+ * a person with a profile photo (D162: [seed] = their user id, found in [LocalAvatarPhotos]) shows the photo cropped to the
+ * circle; everyone else gets coloured initials whose colour comes from [seed] (user id / group id), so it survives renames.
  * Decorative: the surrounding row already names the person or group (guide §12).
  */
 @Composable
@@ -49,6 +50,11 @@ fun OtterAvatar(name: String, seed: ByteArray, size: Dp = Dimens.avatarList, mod
         }
         return
     }
+    LocalAvatarPhotos.current.small(seed)?.let { photo ->
+        Image(photo, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = modifier.size(size).clip(CircleShape).testTag(AVATAR_PHOTO_TAG).clearAndSetSemantics {})
+        return
+    }
     val c = AvatarPalette.colorsFor(seed, OtterTheme.extraColors.dark)
     Box(
         modifier.size(size).background(Color(c.background), CircleShape).clearAndSetSemantics {},
@@ -63,6 +69,9 @@ fun OtterAvatar(name: String, seed: ByteArray, size: Dp = Dimens.avatarList, mod
 
 /** Test tag of the initials text. */
 const val AVATAR_INITIALS_TAG = "avatar_initials"
+
+/** Test tag of a profile photo drawn instead of the initials (D162). */
+const val AVATAR_PHOTO_TAG = "avatar_photo"
 
 fun initials(name: String): String =
     name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" }

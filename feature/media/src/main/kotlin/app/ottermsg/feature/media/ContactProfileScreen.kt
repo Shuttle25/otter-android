@@ -9,6 +9,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import app.ottermsg.core.ui.components.LocalAvatarPhotos
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,6 +77,8 @@ fun ContactProfileRoute(
     onBack: () -> Unit, onOpenMedia: (MediaTab) -> Unit,
     /** A call was dialed (or one is in progress): open the call screen. */
     onCallStarted: () -> Unit = {},
+    /** D162: a tap on the avatar when the person has a profile photo: open it full screen. */
+    onOpenAvatar: (ByteArray) -> Unit = {},
     vm: ContactProfileViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -99,7 +107,7 @@ fun ContactProfileRoute(
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.prepareCall()
             else micPermission.launch(Manifest.permission.RECORD_AUDIO)
         },
-        onToggleMute = vm::toggleMute, onOpenMedia = onOpenMedia, snackbar = snackbar)
+        onToggleMute = vm::toggleMute, onOpenMedia = onOpenMedia, snackbar = snackbar, onOpenAvatar = { onOpenAvatar(ui.seed) })
     if (callWarning) {
         AlertDialog(
             onDismissRequest = vm::dismissCallWarning,
@@ -115,6 +123,7 @@ fun ContactProfileRoute(
 fun ContactProfileScreen(
     ui: ContactProfileUi, previews: List<MediaPreview>, onBack: () -> Unit, onCall: () -> Unit, onToggleMute: () -> Unit,
     onOpenMedia: (MediaTab) -> Unit, snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    onOpenAvatar: () -> Unit = {},
 ) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(snackbar) },
         topBar = { OtterTopBar(stringResource(R.string.profile_title), onBack = onBack) }) { padding ->
@@ -125,7 +134,13 @@ fun ContactProfileScreen(
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Dimens.s4)) {
-                OtterAvatar(ui.name, ui.seed, Dimens.avatarContactProfile)
+                // D162: with a profile photo, the avatar opens it full screen
+                val hasPhoto = LocalAvatarPhotos.current.small(ui.seed) != null
+                val photoCd = stringResource(R.string.profile_photo_cd)
+                Box(if (!hasPhoto) Modifier else Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onOpenAvatar)
+                    .semantics { contentDescription = photoCd }.testTag(CONTACT_AVATAR_TAG)) {
+                    OtterAvatar(ui.name, ui.seed, Dimens.avatarContactProfile)
+                }
                 Spacer(Modifier.height(Dimens.s4))
                 Text(ui.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() })
@@ -159,6 +174,8 @@ fun ContactProfileScreen(
         }
     }
 }
+
+const val CONTACT_AVATAR_TAG = "contact_avatar"
 
 /** A tonal square-ish button: icon over a label that may wrap (long «Включить уведомления» at 360 dp). */
 @Composable

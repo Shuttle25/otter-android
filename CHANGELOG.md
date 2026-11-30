@@ -5,6 +5,19 @@ Design decisions are numbered `Dnnn` in [otter-docs](https://github.com/Shuttle2
 milestones are in `09-roadmap.md`. The matching node changes are in
 [otter-server/CHANGELOG.md](https://github.com/Shuttle25/otter-server/blob/main/CHANGELOG.md).
 
+## 0.19.0 (23) — 2026-11-30 — M16 profile photos
+
+- Profile photos (D162): Settings → Профиль → camera badge → «Выбрать фото» / «Сделать фото» / «Удалить фото»; the M14
+  editor crops a round 1:1 frame (rotate, mirror). JPEG ≤ 640 px, ≤ 96 KiB, no metadata; «Фото обновлено».
+- The photo replaces the initials wherever a person is shown: chat list, chat header, group members, message info,
+  contact profile, call screen and the incoming-call notification. Groups keep initials / the family picture; people
+  found only in search keep initials. Tap a photo in a profile → full screen (pinch zoom, no save/share).
+- Sent end-to-end encrypted as `Content.profile` (`ProfileUpdate`) to chat partners and group members (on change, and
+  once before the next message to anyone who has an older one); nodes never see it. Every incoming photo is checked
+  (contact, shared chat or group, version, JPEG header 64..640 px, size). Older apps ignore it.
+- Room v15 (`avatars`, `avatar_sent`); backups keep photos (`BackupSnapshot.avatars`). No server code change (proto
+  copy only).
+
 ## 0.18.0 (22) — 2026-11-30 — M15 pinned messages
 
 - Pinned messages (D161): long-press a text, photo, file or place → «Закрепить» — «У обоих» / «У всех» or «Только у

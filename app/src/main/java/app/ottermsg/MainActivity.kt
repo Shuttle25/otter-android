@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -21,6 +22,8 @@ import app.ottermsg.core.data.backup.InstallGuard
 import app.ottermsg.core.data.sync.SyncEngine
 import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.settings.Settings
+import app.ottermsg.avatar.AvatarPhotoCache
+import app.ottermsg.core.ui.components.LocalAvatarPhotos
 import app.ottermsg.core.ui.components.SecureWindow
 import app.ottermsg.core.ui.theme.ThemeMode
 import app.ottermsg.lock.LockScreen
@@ -71,6 +74,7 @@ class MainViewModel @Inject constructor(
 class MainActivity : FragmentActivity() {
     private val vm: MainViewModel by viewModels()
     @Inject lateinit var appLock: AppLock
+    @Inject lateinit var avatarPhotos: AvatarPhotoCache
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,6 +84,8 @@ class MainActivity : FragmentActivity() {
             val theme by vm.themeMode.collectAsStateWithLifecycle()
             // Bar icons follow a forced light/dark theme too (D124), and change with it at once.
             LaunchedEffect(theme) { applySystemBars(theme) }
+            // D162: profile photos for every OtterAvatar on every screen
+            CompositionLocalProvider(LocalAvatarPhotos provides avatarPhotos) {
             OtterTheme(ThemeMode.entries.getOrElse(theme) { ThemeMode.SYSTEM }) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val hasAccount by vm.hasAccount.collectAsStateWithLifecycle()
@@ -107,6 +113,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }
+            }
             }
         }
     }

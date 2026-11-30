@@ -29,6 +29,7 @@ import app.ottermsg.feature.onboarding.OnboardingRoute
 import app.ottermsg.feature.location.LiveMapRoute
 import app.ottermsg.feature.location.LocationPickerRoute
 import app.ottermsg.feature.location.LocationViewModel
+import app.ottermsg.feature.media.AvatarViewerRoute
 import app.ottermsg.feature.media.ContactProfileRoute
 import app.ottermsg.feature.media.ContactProfileViewModel
 import app.ottermsg.feature.media.MediaRoutes
@@ -157,7 +158,12 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
             val context = LocalContext.current
             val cid = entry.arguments?.getLong(ContactProfileViewModel.ARG_CID) ?: 0L
             ContactProfileRoute(onBack = { nav.popBackStack() }, onOpenMedia = { nav.navigate(MediaRoutes.media(cid, it)) },
-                onCallStarted = { context.startActivity(CallActivity.outgoing(context)) })
+                onCallStarted = { context.startActivity(CallActivity.outgoing(context)) },
+                onOpenAvatar = { nav.navigate(MediaRoutes.avatar(it)) })
+        }
+        // D162: a profile photo full screen (from the contact profile, or mine from Профиль)
+        composable(MediaRoutes.AVATAR, arguments = listOf(navArgument(MediaRoutes.ARG_USER) { type = NavType.StringType })) {
+            AvatarViewerRoute(onBack = { nav.popBackStack() })
         }
         composable(Routes.MEDIA, arguments = listOf(navArgument(ContactProfileViewModel.ARG_CID) { type = NavType.LongType },
             navArgument(MediaRoutes.ARG_TAB) { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
@@ -185,7 +191,8 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
                 versionText = AppVersion.current)
         }
         composable(Routes.PROFILE) {
-            ProfileRoute(onBack = { nav.popBackStack() }, onEditName = { nav.navigate(Routes.EDIT_NAME) })
+            ProfileRoute(onBack = { nav.popBackStack() }, onEditName = { nav.navigate(Routes.EDIT_NAME) },
+                onOpenPhoto = { me?.userId?.let { nav.navigate(MediaRoutes.avatar(it)) } })
         }
         composable(Routes.EDIT_NAME) { EditNameRoute(onBack = { nav.popBackStack() }) }
         composable(Routes.PHOTOS) { PhotoStorageRoute(onBack = { nav.popBackStack() }) }

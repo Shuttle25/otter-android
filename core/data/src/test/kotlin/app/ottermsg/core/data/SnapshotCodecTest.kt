@@ -23,7 +23,13 @@ import app.ottermsg.core.data.media.DownloadResult
 import app.ottermsg.core.data.media.FileNames
 import app.ottermsg.core.data.media.FileState
 import app.ottermsg.core.data.media.IncomingAttachments
+import app.ottermsg.core.data.avatar.AvatarFixtures
+import app.ottermsg.core.data.backup.BackupManager
+import app.ottermsg.core.database.entity.AvatarEntity
+import app.ottermsg.core.database.entity.AvatarSentEntity
+import app.ottermsg.proto.v1.BackupAvatar
 import app.ottermsg.proto.v1.BackupPin
+import app.ottermsg.proto.v1.Content
 import app.ottermsg.proto.v1.FileShare
 import app.ottermsg.proto.v1.Location
 import app.ottermsg.proto.v1.PinMessage
@@ -437,5 +443,129 @@ class SnapshotCodecTest {
         SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()), check())
         assertFalse(fresh.pinDao().get(cid, id(50))!!.active) // newer local unpin kept
         assertTrue(fresh.pinDao().get(cid, id(51))!!.active)  // older local row replaced
+    }
+    /** Every field of an avatar row except the local change time (not backed up). */
+    private fun AvatarEntity.fields() = listOf(userId.toList(), version, jpeg?.toList())
+
+    /**
+     * D162: my photo, a contact's photo and a removal tombstone (empty jpeg in the snapshot) come back; `avatar_sent` is
+     * not backed up, so the restored phone re-sends my photo once to every target.
+     */
+    @Test fun avatarsRoundTrip() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val me = a.me.userId; val boris = id(2); val vera = id(3)
+        val mine = AvatarEntity(me, 1_000, AvatarFixtures.jpeg(tag = "mama"), 1_001)
+        val his = AvatarEntity(boris, 2_000, AvatarFixtures.jpeg(320, 240, tag = "boris"), 2_002)
+        val removed = AvatarEntity(vera, 3_000, null, 3_003)
+        listOf(mine, his, removed).forEach { a.db.avatarDao().upsert(it) }
+        a.db.avatarDao().markSent(AvatarSentEntity(boris, false, 1_000))
+
+        val snap = SnapshotCodec.gunzip(SnapshotCodec.gzip(SnapshotCodec.export(a.db, a.me, a.settings, 999)).inputStream())
+        assertEquals(3, snap.avatarsCount)
+        val t = snap.avatarsList.single { it.userId.toByteArray().contentEquals(vera) }
+        assertEquals(3_000L, t.version); assertTrue(t.jpeg.isEmpty)
+
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()), check())
+        assertEquals(setOf(mine, his, removed).map { it.fields() }.toSet(), fresh.avatarDao().everything().map { it.fields() }.toSet())
+        assertNull(fresh.avatarDao().sentVersion(boris, false))
+    }
+
+    /** A hostile or damaged snapshot: bad avatars are dropped one by one, the restore itself still succeeds. */
+    @Test fun badAvatarsAreIgnoredOnRestore() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        a.db.conversationDao().insert(ConversationEntity(peerUserId = id(2), title = "Борис", lastActivityMs = 100))
+        fun av(user: ByteArray, version: Long, jpeg: ByteArray) =
+            BackupAvatar.newBuilder().setUserId(ByteString.copyFrom(user)).setVersion(version).setJpeg(ByteString.copyFrom(jpeg)).build()
+        val good = AvatarFixtures.jpeg(tag = "good")
+        val snap = SnapshotCodec.export(a.db, a.me, a.settings, 999).toBuilder().clearAvatars()
+            .addAvatars(av(id(2), 10, good))
+            .addAvatars(av(id(2), 5, AvatarFixtures.jpeg(tag = "older"))) // an older duplicate never replaces it
+            .addAvatars(av(id(3), 10, ByteArray(0)))                       // a tombstone
+            .addAvatars(av(ByteArray(15) { 4 }, 10, good))                 // not a user id
+            .addAvatars(av(ByteArray(17) { 5 }, 10, good))
+            .addAvatars(av(ByteArray(0), 10, good))
+            .addAvatars(av(id(6), 0, good))                                // no version
+            .addAvatars(av(id(7), -1, good))                               // uint64 above Long.MAX_VALUE
+            .addAvatars(av(id(8), 10, AvatarFixtures.PNG))                 // not a JPEG
+            .addAvatars(av(id(9), 10, AvatarFixtures.big(200 * 1024)))     // too big
+            .addAvatars(av(id(10), 10, AvatarFixtures.jpeg(4000, 4000)))   // too large a frame
+            .addAvatars(av(id(11), 10, AvatarFixtures.jpeg(16, 16)))       // too small a frame
+            .build()
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()), check())
+        assertEquals(1, fresh.conversationDao().all().size)
+        val rows = fresh.avatarDao().everything()
+        assertEquals(setOf(listOf(id(2).toList(), 10L, good.toList()), listOf(id(3).toList(), 10L, null)), rows.map { it.fields() }.toSet())
+    }
+
+    /** A words-only restore may already hold a newer photo: an older (or same-version) backed-up one never replaces it. */
+    @Test fun restoreKeepsANewerAvatar() = runBlocking<Unit> {
+        a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
+        val old = AvatarFixtures.jpeg(tag = "old")
+        a.db.avatarDao().upsert(AvatarEntity(id(2), 40, old, 40))
+        a.db.avatarDao().upsert(AvatarEntity(id(3), 20, old, 20))
+        a.db.avatarDao().upsert(AvatarEntity(id(4), 30, old, 30))
+        val snap = SnapshotCodec.export(a.db, a.me, a.settings, 999)
+        val newer = AvatarFixtures.jpeg(tag = "newer")
+        fresh.avatarDao().upsert(AvatarEntity(id(2), 50, null, 50))   // a newer local removal
+        fresh.avatarDao().upsert(AvatarEntity(id(3), 10, newer, 10))  // an older local photo
+        fresh.avatarDao().upsert(AvatarEntity(id(4), 30, newer, 30))  // the same version
+        SnapshotCodec.import(snap, fresh, Settings(fresh.settingsDao()), check())
+        assertEquals(listOf(id(2).toList(), 50L, null), fresh.avatarDao().get(id(2))!!.fields())
+        assertEquals(listOf(id(3).toList(), 20L, old.toList()), fresh.avatarDao().get(id(3))!!.fields())
+        assertEquals(listOf(id(4).toList(), 30L, newer.toList()), fresh.avatarDao().get(id(4))!!.fields())
+    }
+
+    /**
+     * D162 end to end: a phone restored with its password has my photo back but no `avatar_sent`, so the first message to
+     * a peer and to a group queues one ProfileUpdate ahead of it; the next message to each does not.
+     */
+    @Test fun restoredPhoneResendsMyPhotoOncePerTarget() = runBlocking<Unit> {
+        val b = TestGraph(node, clock)
+        val r = TestGraph(node, clock).also { restored = it }
+        try {
+            a.register(node.bootstrapLink(), "Анна", "anna").getOrThrow(); a.online()
+            b.register(a.invites.create().link, "Борис", "boris").getOrThrow(); b.online()
+            eventually(what = "anna knows boris") { a.db.contactDao().get(b.me.userId) != null }
+            b.messages.sendText(b.messages.conversationWith(a.me.userId), "привет")
+            eventually(what = "anna has boris's chat") { a.db.conversationDao().byPeer(b.me.userId)?.let { a.db.messageDao().peerHasChat(it.id) } == true }
+            val gcid = a.groups.create("Семья", false, listOf(b.me.userId))
+            val gid = checkNotNull(a.db.conversationDao().get(gcid)!!.groupId)
+            eventually(what = "group reaches boris") { b.db.groupDao().get(gid)?.version == 1L }
+            val photo = AvatarFixtures.jpeg(tag = "anna")
+            assertTrue(a.avatars.setMine(photo))
+            val v = a.db.avatarDao().get(a.me.userId)!!.version
+            assertEquals(v, a.db.avatarDao().sentVersion(b.me.userId, false))
+            assertEquals(v, a.db.avatarDao().sentVersion(gid, true))
+            eventually(what = "boris has anna's photo") { b.db.avatarDao().get(a.me.userId)?.jpeg?.contentEquals(photo) == true }
+            val pw = "корова лодка зима семь"
+            assertEquals(BackupManager.OK, a.backups.setPassword(pw))
+            eventually(what = "anna's outbox drained") { a.db.outboxDao().all().none { it.sentMs == null } }
+            a.offline()
+
+            r.restore.withPassword(b.invites.create().link, "anna", pw).getOrThrow()
+            assertEquals(listOf(a.me.userId.toList(), v, photo.toList()), r.db.avatarDao().get(a.me.userId)!!.fields())
+            assertNull(r.db.avatarDao().sentVersion(b.me.userId, false))
+            assertNull(r.db.avatarDao().sentVersion(gid, true))
+            suspend fun profiles() = r.db.outboxDao().all().filter { Content.parseFrom(it.contentBytes).bodyCase == Content.BodyCase.PROFILE }
+            assertTrue(profiles().isEmpty())
+
+            val direct = r.db.conversationDao().byPeer(b.me.userId)!!.id
+            val group = r.db.conversationDao().byGroup(gid)!!.id
+            for ((cid, isGroup) in listOf(direct to false, group to true)) {
+                val before = r.db.outboxDao().all().size
+                val local = checkNotNull(r.messages.sendText(cid, "первое"))
+                val added = r.db.outboxDao().all().drop(before)
+                assertEquals(2, added.size)
+                val u = Content.parseFrom(added[0].contentBytes)
+                assertEquals(Content.BodyCase.PROFILE, u.bodyCase)
+                assertEquals(v, u.profile.version); assertArrayEquals(photo, u.profile.avatarJpeg.toByteArray())
+                if (isGroup) assertArrayEquals(gid, added[0].groupId) else assertArrayEquals(b.me.userId, added[0].recipientUserId)
+                assertEquals(local, added[1].messageLocalId)
+                val after = r.db.outboxDao().all().size
+                r.messages.sendText(cid, "второе")
+                assertEquals(after + 1, r.db.outboxDao().all().size) // the message only
+            }
+            assertEquals(2, profiles().size)
+        } finally { b.close() }
     }
 }
