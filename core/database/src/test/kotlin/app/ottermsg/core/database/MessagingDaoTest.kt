@@ -96,6 +96,22 @@ class MessagingDaoTest {
         assertEquals(0, c.get(withBob)!!.unread)
     }
 
+    /** D161: a pin line is silent: it never becomes the chat-list preview, even when it is the newest row. */
+    @Test fun pinLineIsNeverThePreview() = runTest {
+        val c = db.conversationDao()
+        val m = db.messageDao()
+        val withBob = c.getOrCreateDirect(bob, "Bob", 100)
+        m.insert(msg(1, withBob, false, 300, MessageStatus.DELIVERED, body = "last real"))
+        m.insert(msg(2, withBob, false, 500, MessageStatus.DELIVERED, body = "").copy(kind = MessageKind.SYSTEM_PIN))
+        val s = c.observeSummaries().first().single()
+        assertEquals("last real", s.lastBody)
+        assertEquals(MessageKind.TEXT, s.lastKind)
+        // a chat whose only row is a pin line shows no preview at all
+        val withCarol = c.getOrCreateDirect(ByteArray(16) { 3 }, "Carol", 200)
+        m.insert(msg(3, withCarol, true, 600, MessageStatus.READ, body = "").copy(kind = MessageKind.SYSTEM_PIN))
+        assertNull(c.observeSummaries().first().single { it.id == withCarol }.lastBody)
+    }
+
     @Test fun readReceiptsPending() = runTest {
         val m = db.messageDao()
         val cid = db.conversationDao().getOrCreateDirect(bob, "Bob", 1)

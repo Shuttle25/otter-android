@@ -8,6 +8,7 @@ import androidx.room.Transaction
 import app.ottermsg.core.database.entity.ConversationEntity
 import app.ottermsg.core.database.entity.ConversationType
 import app.ottermsg.core.database.model.ConversationSummary
+import app.ottermsg.core.database.model.MessageKind
 import kotlinx.coroutines.flow.Flow
 
 @Dao interface ConversationDao {
@@ -39,7 +40,10 @@ import kotlinx.coroutines.flow.Flow
     @Query("UPDATE conversations SET peer_user_id = :new WHERE peer_user_id = :old") suspend fun movePeer(old: ByteArray, new: ByteArray)
     @Query("DELETE FROM conversations WHERE id = :id") suspend fun delete(id: Long)
     @Query("UPDATE conversations SET title = :title WHERE peer_user_id = :peer") suspend fun setTitle(peer: ByteArray, title: String)
-    /** The chat list. The news chat only while it has a message: deleted or revoked news leave nothing to show (D65). */
+    /**
+     * The chat list. The news chat only while it has a message: deleted or revoked news leave nothing to show (D65).
+     * Pin lines (D161) are silent: never the preview.
+     */
     @Query("""
         SELECT c.id, c.title, c.peer_user_id, c.unread, c.last_activity_ms,
                m.body AS last_body, m.status AS last_status, m.outgoing AS last_outgoing, m.kind AS last_kind,
@@ -47,7 +51,8 @@ import kotlinx.coroutines.flow.Flow
                c.type AS type, m.call_outcome AS last_call_outcome, m.call_duration_s AS last_call_duration_s, c.muted AS muted
         FROM conversations c
         LEFT JOIN groups g ON g.group_id = c.group_id
-        LEFT JOIN messages m ON m.local_id = (SELECT local_id FROM messages WHERE conversation_id = c.id ORDER BY sent_ms DESC, local_id DESC LIMIT 1)
+        LEFT JOIN messages m ON m.local_id = (SELECT local_id FROM messages WHERE conversation_id = c.id AND kind != ${MessageKind.SYSTEM_PIN}
+            ORDER BY sent_ms DESC, local_id DESC LIMIT 1)
         WHERE c.type != ${ConversationType.NEWS} OR m.local_id IS NOT NULL
         ORDER BY c.last_activity_ms DESC""")
     fun observeSummaries(): Flow<List<ConversationSummary>>

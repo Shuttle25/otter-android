@@ -20,4 +20,5 @@ app/ottermsg/core/data/media/ExifContainersTest.kt
 app/ottermsg/core/data/network/NetworkStatusTest.kt
 app/ottermsg/core/data/news/ApkUpdaterTest.kt
 app/ottermsg/core/data/news/NewsTextTest.kt
+app/ottermsg/core/data/pins/PinRulesTest.kt
 app/ottermsg/core/data/security/AppLockTest.kt

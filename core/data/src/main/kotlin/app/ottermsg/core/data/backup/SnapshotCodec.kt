@@ -6,6 +6,7 @@ import app.ottermsg.core.data.bs
 import app.ottermsg.core.data.media.FileNames
 import app.ottermsg.core.data.media.FileShareCheck
 import app.ottermsg.core.data.media.IncomingAttachments
+import app.ottermsg.core.data.pins.PinRules
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.database.OtterDatabase
 import app.ottermsg.core.database.entity.AttachmentEntity
@@ -16,6 +17,7 @@ import app.ottermsg.core.database.entity.GroupEntity
 import app.ottermsg.core.database.entity.GroupMemberEntity
 import app.ottermsg.core.database.entity.MessageEntity
 import app.ottermsg.core.database.entity.MessageRecipientEntity
+import app.ottermsg.core.database.entity.PinEntity
 import app.ottermsg.core.database.model.AttachmentState
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.core.database.model.MessageStatus
@@ -25,6 +27,7 @@ import app.ottermsg.proto.v1.BackupConversation
 import app.ottermsg.proto.v1.BackupGroup
 import app.ottermsg.proto.v1.BackupGroupMember
 import app.ottermsg.proto.v1.BackupMessage
+import app.ottermsg.proto.v1.BackupPin
 import app.ottermsg.proto.v1.BackupRecipient
 import app.ottermsg.proto.v1.BackupSnapshot
 import app.ottermsg.proto.v1.FileShare
@@ -37,7 +40,7 @@ import java.util.zip.GZIPOutputStream
 
 /**
  * DB ↔ BackupSnapshot (D55). Signal state, outbox, seen envelopes, pending group items, endpoint stats and live location
- * shares (D140), files and their part keys (D147) are never included.
+ * shares (D140), files and their part keys (D147) and pending pins (D161) are never included.
  */
 object SnapshotCodec {
     const val FORMAT = 1
@@ -52,7 +55,9 @@ object SnapshotCodec {
                 .setIdentityChanged(c.identityChanged).setRevoked(c.revoked).setEntryVersion(c.entryVersion))
         }
         // The news chat is not backed up: a restored phone fetches news again with news.list (D67).
+        val exported = HashSet<Long>()
         db.conversationDao().all().filter { it.type != ConversationType.NEWS }.forEach { c ->
+            exported += c.id
             val cb = BackupConversation.newBuilder().setId(c.id).setTitle(c.title).setLastActivityMs(c.lastActivityMs)
                 .setUnread(c.unread).setDraft(c.draft).setType(c.type).setMuted(c.muted)
             c.peerUserId?.let { cb.setPeerUserId(bs(it)) }
@@ -84,6 +89,12 @@ object SnapshotCodec {
                 mb.addRecipients(BackupRecipient.newBuilder().setUserId(bs(r.userId)).setDeliveredMs(r.deliveredMs ?: 0).setReadMs(r.readMs ?: 0))
             }
             b.addMessages(mb)
+        }
+        // D161: pins (unpin tombstones too) of the backed-up chats; a pending pin waits for a message that never arrived
+        db.pinDao().everything().filter { !it.pending && it.conversationId in exported }.forEach { p ->
+            b.addPins(BackupPin.newBuilder().setConversationId(p.conversationId).setMessageId(bs(p.messageId)).setAuthor(bs(p.author))
+                .setShared(p.shared).setHidden(p.hidden).setPinnedBy(bs(p.pinnedBy)).setPinnedMs(p.pinnedMs).setUpdatedMs(p.updatedMs)
+                .setActive(p.active))
         }
         db.groupDao().all().forEach { g ->
             val gb = BackupGroup.newBuilder().setGroupId(bs(g.groupId)).setName(g.name).setFamily(g.family).setVersion(g.version)
@@ -149,11 +160,35 @@ object SnapshotCodec {
                 g.prevState.toByteArray().takeIf { it.isNotEmpty() }, g.iAmMember, g.createdBy.toByteArray()))
             db.groupDao().replaceMembers(g.groupId.toByteArray(), g.membersList.map { GroupMemberEntity(g.groupId.toByteArray(), it.userId.toByteArray(), it.admin) })
         }
+        importPins(s, db, ids)
         if (s.newsMuted) db.conversationDao().setMuted(db.conversationDao().getOrCreateNews(0), true) // 0: news sort by their own time
         settings.setPhotoAutoDownload(s.photoAutoDownload)
         settings.setPhotoSaveToGallery(s.photoSaveToGallery)
         settings.setEntryVersion(maxOf(settings.entryVersion(), s.entryVersion))
     }
+
+    /**
+     * D161: pins go to the restored chat ids (the messages' mapping); a pin of a chat that is not in the snapshot, without
+     * a 16-byte message id or without an author is dropped. A row already on the phone (words-only restore) is replaced
+     * only by a newer one, and the 10-cap is applied, so a damaged snapshot can't overfill the strip.
+     */
+    private suspend fun importPins(s: BackupSnapshot, db: OtterDatabase, ids: Map<Long, Long>) {
+        val pins = db.pinDao()
+        val touched = HashSet<Long>()
+        s.pinsList.forEach { p ->
+            val cid = ids[p.conversationId]?.takeIf { it > 0 } ?: return@forEach
+            val mid = p.messageId.toByteArray()
+            val author = p.author.toByteArray()
+            if (mid.size != MESSAGE_ID_SIZE || author.isEmpty()) return@forEach
+            if (!PinRules.accept(pins.get(cid, mid), p.updatedMs)) return@forEach
+            pins.upsert(PinEntity(cid, mid, author, shared = p.shared, hidden = p.hidden, active = p.active,
+                pinnedBy = p.pinnedBy.toByteArray(), pinnedMs = p.pinnedMs, updatedMs = p.updatedMs))
+            touched += cid
+        }
+        touched.forEach { cid -> PinRules.overCap(pins.visible(cid)).forEach { pins.upsert(it.copy(active = false)) } }
+    }
+
+    private const val MESSAGE_ID_SIZE = 16
 
     /**
      * A live share start is backed up as a plain pin (live_period_s = 0, D140): live_locations is never exported, so a

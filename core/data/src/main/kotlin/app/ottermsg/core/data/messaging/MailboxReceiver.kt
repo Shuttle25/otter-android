@@ -12,6 +12,7 @@ import app.ottermsg.core.data.location.LocationCodec
 import app.ottermsg.core.data.media.FileShareCheck
 import app.ottermsg.core.data.media.IncomingAttachments
 import app.ottermsg.core.data.media.IncomingPhotos
+import app.ottermsg.core.data.pins.PinRepository
 import app.ottermsg.core.data.push.MessageAlerts
 import app.ottermsg.core.data.signal.SignalService
 import app.ottermsg.core.database.OtterDatabase
@@ -46,6 +47,7 @@ class MailboxReceiver @Inject constructor(
     private val alerts: MessageAlerts = MessageAlerts.NONE,
     private val calls: CallInbox = CallInbox.NONE,
     private val live: LiveLocationApplier? = null,
+    private val pins: PinRepository? = null,
 ) {
     private val seen = db.seenEnvelopeDao()
     private val contacts = db.contactDao()
@@ -57,6 +59,7 @@ class MailboxReceiver @Inject constructor(
         val me = accounts.require()
         val ctx = accounts.sigContext() // D109: v2 for this network, v1 only before the cut-over
         groups.expirePending()
+        pins?.dropOldPending() // D161: a pinned message that never came
         val acks = mutableListOf<ByteArray>()
         var directoryFetched = false
         for (rec in records) {
@@ -114,6 +117,11 @@ class MailboxReceiver @Inject constructor(
                 // D140: a live update moves at most an existing share; never a chat, a message, a notification or a receipt
                 Content.BodyCase.LOCATION_UPDATE -> {
                     if (!content.locationUpdate.hasGroup()) live?.apply(sender.userId, null, content.locationUpdate)
+                    markSeen(key); acks += key; continue
+                }
+                // D161: a pin moves only a pin row and adds a silent line; never a chat, a notification or a receipt
+                Content.BodyCase.PIN -> {
+                    if (!content.pin.hasGroup()) pins?.onIncoming(sender.userId, null, content.pin, content.sentMs)
                     markSeen(key); acks += key; continue
                 }
                 Content.BodyCase.RECEIPT -> if (calls.isCallReceipt(content.receipt)) {
@@ -175,6 +183,7 @@ class MailboxReceiver @Inject constructor(
                     if (photo != null) photos.store(id, photo)
                     if (file is FileShareCheck.Result.Valid) photos.storeFile(id, file.share)
                     if (loc != null) live?.onStart(cid, sender.userId, d.messageId.toByteArray(), loc, sent, received)
+                    pins?.onMessageStored(cid, d.messageId.toByteArray(), sender.userId) // D161: a pin that came first
                     conversations.incrementUnread(cid)
                     conversations.touch(cid, sent)
                     val receipt = Content.newBuilder().setReceipt(ReceiptMessage.newBuilder()

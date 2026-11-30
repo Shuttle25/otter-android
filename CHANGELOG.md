@@ -5,6 +5,18 @@ Design decisions are numbered `Dnnn` in [otter-docs](https://github.com/Shuttle2
 milestones are in `09-roadmap.md`. The matching node changes are in
 [otter-server/CHANGELOG.md](https://github.com/Shuttle25/otter-server/blob/main/CHANGELOG.md).
 
+## 0.18.0 (22) — 2026-11-30 — M15 pinned messages
+
+- Pinned messages (D161): long-press a text, photo, file or place → «Закрепить» — «У обоих» / «У всех» or «Только у
+  меня»; «Открепить» the same way (a shared pin can also be hidden «Только у меня»). «Новости Выдры»: pins stay local.
+- Strip under the chat header («Закреплённое сообщение» / «Закреплено · 2 из 3»): tap jumps to the message and shows
+  the next older one; the list icon opens «Закреплённые сообщения».
+- Up to 10 pins per chat (the 11th drops the oldest on every phone); a pin or unpin by someone else adds a silent grey
+  line (no sound, no unread, not in the chat-list preview).
+- New E2E content `Content.pin` (`PinMessage`); every incoming pin is checked (chat, membership, target, author,
+  newer-wins); pins for messages not received yet wait up to 7 days. Older apps ignore pins.
+- Room v14 (`pins`); backups keep pins (`BackupSnapshot.pins`). No server code change (proto copy only).
+
 ## 0.17.0 (21) — 2026-11-30 — M14 photo editor and alignment
 
 - Photo editor before sending (D159): «Изменить» in the photo preview opens crop (Свободно · Исходный · 1:1 · 4:3 ·
