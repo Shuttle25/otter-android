@@ -7,12 +7,15 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.graphics.drawable.IconCompat
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.content.ContextCompat
 import app.ottermsg.MainActivity
 import app.ottermsg.R
 import app.ottermsg.core.data.calls.CallAlerts
 import app.ottermsg.core.data.calls.CallState
 import app.ottermsg.core.data.calls.Peer
+import app.ottermsg.core.ui.components.AvatarPhotos
 import app.ottermsg.notify.Channels
 import app.ottermsg.notify.MessageNotifier
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,10 +27,11 @@ import javax.inject.Singleton
 /**
  * Ringing and missed calls (D80). An incoming call posts a full-screen CallStyle notification on `calls` and then tries
  * to start [CallService]; if Android refuses a background foreground-service start, the notification alone rings and
- * the service starts on Accept (from [CallActivity]). Like any phone call, the caller's name shows on the lock screen.
+ * the service starts on Accept (from [CallActivity]). Like any phone call, the caller's name shows on the lock screen,
+ * and the caller's profile photo (D162) when I have one: the CallStyle person's icon, shown as the large icon.
  */
 @Singleton
-class CallNotifier @Inject constructor(@ApplicationContext private val ctx: Context) : CallAlerts {
+class CallNotifier @Inject constructor(@ApplicationContext private val ctx: Context, private val photos: AvatarPhotos) : CallAlerts {
     private val nm = NotificationManagerCompat.from(ctx)
 
     override fun incoming(call: CallState.Incoming) {
@@ -62,7 +66,9 @@ class CallNotifier @Inject constructor(@ApplicationContext private val ctx: Cont
     }
 
     fun incomingNotification(call: CallState.Incoming): Notification {
-        val person = Person.Builder().setName(call.peer.name).setImportant(true).build()
+        val photo = photos.small(call.peer.id)?.asAndroidBitmap()
+        val person = Person.Builder().setName(call.peer.name).setImportant(true)
+            .apply { if (photo != null) setIcon(IconCompat.createWithBitmap(photo)) }.build()
         val full = PendingIntent.getActivity(ctx, 1, CallActivity.show(ctx), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val answer = PendingIntent.getActivity(ctx, 2, CallActivity.answer(ctx), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val decline = PendingIntent.getBroadcast(ctx, 3, CallActionReceiver.decline(ctx), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

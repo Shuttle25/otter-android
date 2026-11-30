@@ -4,11 +4,13 @@ import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import app.ottermsg.core.data.calls.CallId
 import app.ottermsg.core.data.calls.CallState
 import app.ottermsg.core.data.calls.Peer
+import app.ottermsg.core.ui.components.AvatarPhotos
 import app.ottermsg.notify.Channels
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -26,7 +28,11 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class, qualifiers = "ru") // plain Application: OtterApp would open the real graph
 class CallNotifierTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
-    private val notifier = CallNotifier(app)
+    /** D162: the caller's profile photo, when a test puts one here. */
+    private var callerPhoto: androidx.compose.ui.graphics.ImageBitmap? = null
+    private val notifier = CallNotifier(app, object : AvatarPhotos {
+        override fun small(userId: ByteArray) = if (userId.contentEquals(mama.id)) callerPhoto else null
+    })
     private val shadowNm get() = shadowOf(app.getSystemService(NotificationManager::class.java))
     private val mama = Peer.of(ByteArray(16) { 1 }, "Мама")
 
@@ -85,6 +91,16 @@ class CallNotifierTest {
             assertNull(n.extras.get(Notification.EXTRA_PICTURE_ICON))
             assertNull(n.extras.get(Notification.EXTRA_LARGE_ICON_BIG))
         }
+    }
+
+    /** D162: the caller's profile photo is the CallStyle person's icon; without one there is no icon. */
+    @Test fun incomingShowsTheCallersPhoto() {
+        assertNull(incoming()!!.extras.getParcelable(Notification.EXTRA_CALL_PERSON, android.app.Person::class.java)!!.icon)
+        callerPhoto = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+            .asImageBitmap()
+        val person = incoming()!!.extras.getParcelable(Notification.EXTRA_CALL_PERSON, android.app.Person::class.java)!!
+        assertNotNull(person.icon)
+        assertEquals("Мама", person.name.toString())
     }
 
     /** D146: a muted chat still rings — CallNotifier never looks at conversations (no database in its constructor). */

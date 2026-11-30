@@ -25,6 +25,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -36,6 +37,8 @@ import app.ottermsg.R
 import app.ottermsg.core.data.calls.CallManager
 import app.ottermsg.core.data.calls.CallState
 import app.ottermsg.core.data.calls.Peer
+import app.ottermsg.avatar.AvatarPhotoCache
+import app.ottermsg.core.ui.components.LocalAvatarPhotos
 import app.ottermsg.core.ui.theme.OtterTheme
 import app.ottermsg.feature.calls.CallRoute
 import app.ottermsg.feature.calls.CallViewModel
@@ -57,6 +60,7 @@ import javax.inject.Inject
 class CallActivity : ComponentActivity() {
     @Inject lateinit var manager: CallManager
     @Inject lateinit var sinks: VideoSinks
+    @Inject lateinit var avatarPhotos: AvatarPhotoCache
     private val vm: CallViewModel by viewModels()
     private var proximity: PowerManager.WakeLock? = null
     /** What to do once the microphone permission is answered. */
@@ -88,10 +92,12 @@ class CallActivity : ComponentActivity() {
         if (savedInstanceState == null) handle(intent)
         vm.attach()
         setContent {
-            OtterTheme {
-                val pip by inPip.collectAsStateWithLifecycle()
-                CallRoute(vm, sinks, pip, onAccept = ::accept, onCamera = ::onCameraTapped,
-                    onOpenSettings = ::openAppSettings, onUnlock = ::unlock)
+            CompositionLocalProvider(LocalAvatarPhotos provides avatarPhotos) { // D162: the caller's photo
+                OtterTheme {
+                    val pip by inPip.collectAsStateWithLifecycle()
+                    CallRoute(vm, sinks, pip, onAccept = ::accept, onCamera = ::onCameraTapped,
+                        onOpenSettings = ::openAppSettings, onUnlock = ::unlock)
+                }
             }
         }
         registerUserPresent(this, unlocked)
