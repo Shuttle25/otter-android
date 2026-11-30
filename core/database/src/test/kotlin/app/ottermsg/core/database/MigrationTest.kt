@@ -159,4 +159,21 @@ class MigrationTest {
             }
         }
     }
+    @Test fun migrate13To14AddsPinsAndKeepsData() {
+        helper.createDatabase("m14.db", 13).use {
+            it.execSQL("INSERT INTO conversations(id, peer_user_id, title, last_activity_ms, unread, draft, type, muted) VALUES (1, x'02', 'Анна', 1, 2, 'черновик', 0, 1)")
+            it.execSQL("""INSERT INTO messages(local_id, message_id, conversation_id, sender_id, outgoing, sent_ms, received_ms, body, status, kind, read_receipt_sent, call_outcome, call_duration_s)
+                          VALUES (1, x'01', 1, x'02', 0, 5, 6, 'привет', 2, 0, 0, 0, 0)""")
+        }
+        helper.runMigrationsAndValidate("m14.db", 14, true).use { db ->
+            db.query("SELECT title, unread, draft, muted FROM conversations WHERE id = 1").use { c ->
+                c.moveToFirst(); assertEquals("Анна", c.getString(0)); assertEquals(2, c.getInt(1)); assertEquals("черновик", c.getString(2)); assertEquals(1, c.getInt(3))
+            }
+            db.query("SELECT body, kind FROM messages").use { c -> c.moveToFirst(); assertEquals("привет", c.getString(0)); assertEquals(0, c.getInt(1)) }
+            db.query("SELECT COUNT(*) FROM pins").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+            db.execSQL("""INSERT INTO pins(conversation_id, message_id, author, shared, hidden, active, pinned_by, pinned_ms, updated_ms, pending)
+                          VALUES (1, x'01', x'02', 1, 0, 1, x'03', 7, 7, 0)""")
+            db.query("SELECT COUNT(*) FROM pins WHERE conversation_id = 1").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+        }
+    }
 }

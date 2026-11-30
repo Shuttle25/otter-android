@@ -14,7 +14,9 @@ object MessageKind { const val TEXT = 0; const val SYSTEM_UNDECRYPTABLE = 1; con
     /** M11 (D140): a location pin or the start of a live share; body = fallback text, system_data = Location bytes. */
     const val LOCATION = 9
     /** D147: a file in 1-11 parts; system_data = FileShare without part keys. */
-    const val FILE = 10 }
+    const val FILE = 10
+    /** M15 (D161): a shared pin/unpin line; sender = actor, system_data = PinMessage bytes. Local, silent. */
+    const val SYSTEM_PIN = 11 }
 
 /** attachments.state (D48). */
 object AttachmentState {
