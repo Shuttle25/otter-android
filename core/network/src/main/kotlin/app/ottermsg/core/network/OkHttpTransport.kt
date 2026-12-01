@@ -19,8 +19,13 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.SocketFactory
+import java.security.KeyStore
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -32,7 +37,7 @@ class OkHttpTransport(private val base: OkHttpClient = defaultClient()) : Transp
         if (c.pins.isEmpty()) return base
         return clients.getOrPut(c.pinsKey) {
             val tm = PinnedTrustManager(c.pins)
-            base.newBuilder().sslSocketFactory(tm.sslContext().socketFactory, tm).build()
+            base.newBuilder().sslSocketFactory(GuardedSslSocketFactory(tm.sslContext().socketFactory), tm).build()
         }
     }
 
@@ -71,6 +76,7 @@ class OkHttpTransport(private val base: OkHttpClient = defaultClient()) : Transp
         val via = checkNotNull(c.via)
         require(c.pins.isNotEmpty() && c.url.startsWith("wss://")) { "a tunnel target must be pinned WSS" }
         val queue = LinkedBlockingQueue<ByteArray>()
+        val outerFailure = AtomicReference<Throwable?>()
         val outer = suspendCancellableCoroutine<WebSocket> { cont ->
             val ws = clientFor(via).newWebSocket(Request.Builder().url(via.url).build(), object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -83,37 +89,53 @@ class OkHttpTransport(private val base: OkHttpClient = defaultClient()) : Transp
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null); queue.offer(TunnelSocket.EOF) }
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { queue.offer(TunnelSocket.EOF) }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    outerFailure.set(t)
                     queue.offer(TunnelSocket.EOF)
                     if (cont.isActive) cont.resumeWithException(t)
                 }
             })
             cont.invokeOnCancellation { ws.cancel() }
         }
-        val sock = TunnelSocket(outer, queue)
+        val sock = TunnelSocket(outer, queue, outerFailure::get)
         val used = AtomicBoolean()
         fun once(): Socket = if (used.compareAndSet(false, true)) sock else throw SocketException("tunnel already used")
         val tm = PinnedTrustManager(c.pins)
         val inner = base.newBuilder()
-            .socketFactory(object : SocketFactory() {
+            .socketFactory(GuardedSocketFactory(object : SocketFactory() {
                 override fun createSocket(): Socket = once()
                 override fun createSocket(host: String?, port: Int): Socket = once()
                 override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket = once()
                 override fun createSocket(host: InetAddress?, port: Int): Socket = once()
                 override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket = once()
-            })
+            }))
             .dns { host -> listOf(InetAddress.getByAddress(host, ByteArray(4))) } // never resolve the target (it may be blocked)
             .proxy(Proxy.NO_PROXY)
             .retryOnConnectionFailure(false)
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
-            .sslSocketFactory(tm.sslContext().socketFactory, tm)
+            .sslSocketFactory(GuardedSslSocketFactory(tm.sslContext().socketFactory), tm)
             .build()
         return try { openWebSocket(inner, c.url, onEnd = sock::close) } catch (e: Throwable) { sock.close(); throw e }
     }
 
     companion object {
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        /** The base client (unpinned candidates, e.g. CDN; pinned clients derive from it): system trust, guarded (D164). */
+        fun defaultClient(): OkHttpClient = defaultClient(systemTrustManager())
+
+        /** [defaultClient] with another trust (tests: a self-signed "system" CA). */
+        internal fun defaultClient(tm: X509TrustManager): OkHttpClient = OkHttpClient.Builder()
+            .socketFactory(GuardedSocketFactory())
+            .sslSocketFactory(GuardedSslSocketFactory(systemSslContext(tm).socketFactory), tm)
             .connectTimeout(10, TimeUnit.SECONDS).pingInterval(60, TimeUnit.SECONDS)
             .addInterceptor(NoCompression).build()
+
+        /** The platform's default trust (Android: honours network security config), as OkHttp would pick it. */
+        private fun systemTrustManager(): X509TrustManager {
+            val f = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            f.init(null as KeyStore?)
+            return f.trustManagers.filterIsInstance<X509TrustManager>().single()
+        }
+        private fun systemSslContext(tm: X509TrustManager): SSLContext =
+            SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), null) }
     }
 
     /**
