@@ -56,7 +56,7 @@ class BackupKeysTest {
         assertThrows(IllegalArgumentException::class.java) { BackupKeys.derive("x", ByteArray(8), p2) }
     }
 
-    /** D168: one FINE line per profile derivation, tag "otter-kdf": time and heap, never the password or salt. */
+    /** D168: one INFO line per profile derivation, tag "otter-kdf": time and heap, never the password or salt. */
     @Test fun derivationLogsTimeAndHeapOnly() {
         val records = mutableListOf<java.util.logging.LogRecord>()
         val logger = java.util.logging.Logger.getLogger("otter-kdf")
@@ -66,13 +66,13 @@ class BackupKeysTest {
             override fun close() {}
         }
         val oldLevel = logger.level
-        logger.level = java.util.logging.Level.FINE; logger.addHandler(handler)
+        logger.level = null; logger.addHandler(handler) // inherited default level (INFO), as on a phone
         try {
             val salt = ByteArray(16) { 0x5a }
             BackupKeys.derive("секретный-пароль", salt, BackupKeys.Profile.P1)
             assertEquals(1, records.size)
             val msg = records.single().message
-            assertEquals(java.util.logging.Level.FINE, records.single().level)
+            assertEquals(java.util.logging.Level.INFO, records.single().level) // INFO: reaches logcat on release builds
             assertTrue(msg, msg.startsWith("otter-kdf profile=P1 ms=") && "heapUsedMiB=" in msg)
             assertFalse("секретный" in msg); assertFalse("5a5a" in msg.lowercase())
         } finally { logger.removeHandler(handler); logger.level = oldLevel }

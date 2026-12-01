@@ -53,9 +53,10 @@ object BackupKeys {
         val usedBefore = rt.totalMemory() - rt.freeMemory()
         val start = System.nanoTime()
         val keys = derive(password, salt, profile.mKib, profile.t, profile.p)
-        // D168: time and heap of each real derivation (P2 = 128 MiB); never the password, salt or keys. grep "otter-kdf"
+        // D168: time and heap of each real derivation (P2 = 128 MiB); never the password, salt or keys. INFO, so a
+        // release build shows it in logcat as is: `adb logcat -s otter-kdf`
         val usedAfter = rt.totalMemory() - rt.freeMemory()
-        log.fine { "otter-kdf profile=${profile.name} ms=${(System.nanoTime() - start) / 1_000_000} " +
+        log.info { "otter-kdf profile=${profile.name} ms=${(System.nanoTime() - start) / 1_000_000} " +
             "heapUsedMiB=${usedBefore shr 20}->${usedAfter shr 20} heapMaxMiB=${rt.maxMemory() shr 20}" }
         return keys
     }
