@@ -33,7 +33,7 @@ class InviterContactTest {
 
         // Not sent while only the link vouches for A.
         b.messages.sendText(b.messages.conversationWith(a.me.userId), "рано")
-        val s = node.connect().also { it.login(b.me.userId, b.me.accountKey) }
+        val s = node.connect().also { it.login(b.me.userId, b.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         b.outbox.drainOnce(s)
         assertTrue(node.mailbox(a.me.userId).isEmpty())
         assertEquals(1, b.db.outboxDao().due(Long.MAX_VALUE).size)

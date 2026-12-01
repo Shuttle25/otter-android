@@ -358,7 +358,7 @@ class FileStoreTest {
         b.offline()
         b.photos.downloadFile(m.localId)
         node.blobGetHook = { _, _, data -> b.photos.cancel(m.localId); data }
-        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey) })
+        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) })
         val parts = b.db.attachmentDao().parts(m.localId)
         assertTrue(parts.map { it.state }.toString(), parts.all { it.state == AttachmentState.REMOTE && it.doneChunks == 0 })
         assertTrue(parts.none { b.files.part(it.file!!).exists() || b.files.file(it.file!!).exists() })
@@ -374,7 +374,7 @@ class FileStoreTest {
         val parts = b.db.attachmentDao().parts(m.localId)
         parts.drop(1).forEach { b.files.part(it.file!!).writeBytes(ByteArray(10)) }
         node.blobGetHook = { key, _, data -> if (key.contentEquals(parts[0].blobKey)) throw RpcException(Status.STATUS_NOT_FOUND, "gone"); data }
-        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey) })
+        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) })
         val after = b.db.attachmentDao().parts(m.localId)
         assertEquals(AttachmentState.GONE, after[0].state)
         assertTrue(after.map { it.state }.toString(), after.drop(1).all { it.state == AttachmentState.REMOTE && it.doneChunks == 0 })
@@ -392,7 +392,7 @@ class FileStoreTest {
         dao.update(dao.get(ps[0].id)!!.copy(attempts = MediaTransfers.MAX_DIGEST_FAILURES - 1))
         // only the first part is due this pass: the others wait
         ps.drop(1).forEach { dao.update(dao.get(it.id)!!.copy(nextAttemptMs = Long.MAX_VALUE)); b.files.part(it.file!!).writeBytes(ByteArray(10)) }
-        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey) })
+        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) })
         val failed = dao.parts(n.localId)
         assertEquals(AttachmentState.FAILED, failed[0].state)
         assertTrue(failed.map { it.state }.toString(), failed.drop(1).all { it.state == AttachmentState.REMOTE })
@@ -407,7 +407,7 @@ class FileStoreTest {
         b.photos.downloadFile(m.localId)
         node.blobGetHook = { _, _, data -> data.copyOf().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() } }
         b.media.beforeVerify = { b.photos.cancel(m.localId) }
-        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey) })
+        b.media.drainOnce(node.connect().also { it.login(b.me.userId, b.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) })
         val p = b.db.attachmentDao().parts(m.localId).single()
         assertEquals(AttachmentState.REMOTE, p.state)
         assertEquals(0, p.attempts)
@@ -439,7 +439,7 @@ class FileResumeTest {
         eventually(what = "B gets it") { b.db.messageDao().byMessageId(id)?.takeIf { !it.outgoing } != null }
         val m = b.db.messageDao().byMessageId(id)!!
         b.offline()
-        val api = node.connect().also { it.login(b.me.userId, b.me.accountKey) }
+        val api = node.connect().also { it.login(b.me.userId, b.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         b.photos.downloadFile(m.localId)
         var cut = true
         node.blobGetHook = { _, idx, data -> if (idx == 2 && cut) { cut = false; throw RpcException(Status.STATUS_RETRY_LATER, "cut") }; data }

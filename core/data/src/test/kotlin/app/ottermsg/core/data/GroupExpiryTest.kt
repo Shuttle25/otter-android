@@ -44,7 +44,7 @@ class GroupExpiryTest {
         eventually(what = "group reaches B") { b.db.groupDao().get(gid)?.version == 1L }
         // both offline: A's outbox is driven by hand, B does not ack what lands in its mailbox
         a.offline(); b.offline()
-        val s = node.connect().also { it.login(a.me.userId, a.me.accountKey) }
+        val s = node.connect().also { it.login(a.me.userId, a.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
 
         val content = Content.newBuilder().setSentMs(clock.now()).build().toByteArray()
         val live = clock.now() + 300_000
@@ -77,7 +77,7 @@ class GroupExpiryTest {
         eventually(what = "group reaches B") { b.db.groupDao().get(gid)?.version == 1L }
         eventually(what = "B's mailbox drained") { node.mailbox(b.me.userId).isEmpty() }
         a.offline(); b.offline()
-        val s = node.connect().also { it.login(a.me.userId, a.me.accountKey) }
+        val s = node.connect().also { it.login(a.me.userId, a.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
 
         val update = Content.newBuilder().setLocationUpdate(LocationUpdate.newBuilder().setMessageId(bs(ByteArray(16) { 1 }))
             .setGroup(GroupContext.newBuilder().setGroupId(bs(gid))).setFixMs(clock.now())).setSentMs(clock.now()).build()

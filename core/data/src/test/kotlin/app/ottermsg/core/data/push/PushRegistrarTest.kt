@@ -21,7 +21,7 @@ class PushRegistrarTest {
     @After fun tearDown() = g.close()
 
     private suspend fun login(): FakeNode.Session =
-        node.connect().also { it.login(g.me.userId, g.me.accountKey) }
+        node.connect().also { it.login(g.me.userId, g.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
 
     @Test fun sendsOnlyWhenChanged() = runBlocking {
         g.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()

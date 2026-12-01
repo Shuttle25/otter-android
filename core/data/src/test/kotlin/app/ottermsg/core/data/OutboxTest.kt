@@ -33,7 +33,7 @@ class OutboxTest {
         b.register(a.invites.create().link, "Боря", "borya").getOrThrow()
         a.offline()
         val s = node.connect()
-        s.login(b.me.userId, b.me.accountKey)
+        s.login(b.me.userId, b.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE)
         b.directory.sync(s) // the inviter from the link is used only once the directory confirms it (C23)
         return b.messages.conversationWith(a.me.userId) to s
     }

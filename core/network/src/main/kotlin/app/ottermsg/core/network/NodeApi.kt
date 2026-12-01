@@ -44,8 +44,8 @@ interface NodeApi {
     suspend fun hello(): Hello
     suspend fun nodeId(): ByteArray = hello().nodeId.toByteArray()
     suspend fun register(req: RegisterRequest)
-    /** auth.login (D165: with the app's versionCode and client kind; 0 = unknown); the answer names the newest install the node knows (D52). */
-    suspend fun login(userId: ByteArray, account: Ed25519.KeyPair, appVersion: Int = 0, client: ClientKind = ClientKind.PHONE): LoginResponse
+    /** auth.login (D165: with the app's versionCode and client kind, always explicit; 0 = unknown); the answer names the newest install the node knows (D52). */
+    suspend fun login(userId: ByteArray, account: Ed25519.KeyPair, appVersion: Int, client: ClientKind): LoginResponse
     suspend fun manifest(): Record
     /** directory.sync: on a node from 0.11.0 the caller's visible set (D135), on an older one every entry. */
     suspend fun directory(): List<Record>

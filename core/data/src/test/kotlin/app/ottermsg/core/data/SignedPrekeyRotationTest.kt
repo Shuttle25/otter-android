@@ -49,7 +49,7 @@ class SignedPrekeyRotationTest {
     /** The signed / Kyber prekey another member gets for us. */
     private suspend fun served(): Pair<Int, Int> {
         val other = node.connect()
-        other.login(a.me.userId, a.me.accountKey)
+        other.login(a.me.userId, a.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE)
         return other.fetchPrekeys(a.me.userId, 1).let { it.signedPrekey.id to it.kyberPrekey.id }.also { other.close() }
     }
 
