@@ -132,6 +132,39 @@ class Settings @Inject constructor(private val dao: SettingsDao) {
     /** Time this install was created (registration or restore); 0 for installs from before M6. */
     suspend fun installedMs(): Long = long(INSTALLED_MS) ?: 0
     suspend fun setInstalledMs(v: Long) = putLong(INSTALLED_MS, v)
+
+    /** D163 signed / Kyber last-resort prekey rotation: the id the next rotation starts from (never 1). */
+    suspend fun signedPrekeyNextId(): Int = int(SIGNED_PREKEY_NEXT_ID) ?: 2
+    suspend fun setSignedPrekeyNextId(v: Int) = putInt(SIGNED_PREKEY_NEXT_ID, v)
+    /** When a node last accepted our signed prekeys; 0 (an install from before D163) = due at once. */
+    suspend fun signedPrekeyRotatedMs(): Long = long(SIGNED_PREKEY_ROTATED_MS) ?: 0
+    suspend fun setSignedPrekeyRotatedMs(v: Long) = putLong(SIGNED_PREKEY_ROTATED_MS, v)
+    /** The published signed + Kyber prekey id (both share it). */
+    suspend fun signedPrekeyCurrentId(): Int = int(SIGNED_PREKEY_CURRENT_ID) ?: 1
+    suspend fun setSignedPrekeyCurrentId(v: Int) = putInt(SIGNED_PREKEY_CURRENT_ID, v)
+    /** Id of a rotation whose keys are (being) generated but not yet accepted by a node; null = none. */
+    suspend fun pendingSignedRotation(): Int? = int(SIGNED_PREKEY_PENDING)?.takeIf { it != 0 }
+    suspend fun setPendingSignedRotation(v: Int?) = if (v == null) dao.delete(SIGNED_PREKEY_PENDING) else putInt(SIGNED_PREKEY_PENDING, v)
+    /** Replaced signed / Kyber prekeys: id -> when replaced; deleted 30 days later. */
+    suspend fun retiredSignedPrekeys(): Map<Int, Long> = idTimes(RETIRED_SIGNED_PREKEYS)
+    suspend fun setRetiredSignedPrekeys(m: Map<Int, Long>) = putIdTimes(RETIRED_SIGNED_PREKEYS, m)
+    suspend fun retiredKyberPrekeys(): Map<Int, Long> = idTimes(RETIRED_KYBER_PREKEYS)
+    suspend fun setRetiredKyberPrekeys(m: Map<Int, Long>) = putIdTimes(RETIRED_KYBER_PREKEYS, m)
+    /** Registration, restore and «Этот телефон снова главный» publish id 1: the rotation clock restarts at [nowMs]. */
+    suspend fun resetSignedPrekeyRotation(nowMs: Long) {
+        setSignedPrekeyCurrentId(1)
+        setSignedPrekeyNextId(2)
+        setPendingSignedRotation(null)
+        setSignedPrekeyRotatedMs(nowMs)
+    }
+    private suspend fun idTimes(key: String): Map<Int, Long> =
+        dao.get(key)?.decodeToString()?.split('\n')?.mapNotNull { line ->
+            val id = line.substringBefore(':').toIntOrNull() ?: return@mapNotNull null
+            val ms = line.substringAfter(':', "").toLongOrNull() ?: return@mapNotNull null
+            id to ms
+        }?.toMap() ?: emptyMap()
+    private suspend fun putIdTimes(key: String, m: Map<Int, Long>) =
+        dao.put(SettingEntity(key, m.entries.joinToString("\n") { (k, v) -> "$k:$v" }.encodeToByteArray()))
     /** A restore wrote the database but prekeys/resets are not done yet (InstallGuard finishes it). */
     suspend fun restorePending(): Boolean = (int(RESTORE_PENDING) ?: 0) != 0
     suspend fun setRestorePending(v: Boolean) = putInt(RESTORE_PENDING, if (v) 1 else 0)
@@ -296,6 +329,12 @@ class Settings @Inject constructor(private val dao: SettingsDao) {
         const val CATALOG_LISTED = "catalog_listed"
         const val REGISTRATION_ID = "registration_id"
         const val NEXT_ONE_TIME_ID = "next_one_time_id"
+        const val SIGNED_PREKEY_NEXT_ID = "signed_prekey_next_id"
+        const val SIGNED_PREKEY_ROTATED_MS = "signed_prekey_rotated_ms"
+        const val SIGNED_PREKEY_CURRENT_ID = "signed_prekey_current_id"
+        const val SIGNED_PREKEY_PENDING = "signed_prekey_pending"
+        const val RETIRED_SIGNED_PREKEYS = "signed_prekeys_retired"
+        const val RETIRED_KYBER_PREKEYS = "kyber_prekeys_retired"
         const val NETWORK_PUB = "network_pub"
         const val OWN_INVITE_RECORD = "own_invite_record"
         const val OWN_INVITE_PROOF = "own_invite_proof"

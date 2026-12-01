@@ -138,6 +138,7 @@ class Registration @Inject constructor(
             settings.setRegistrationId(registrationId)
             settings.setInstalledMs(now)
             settings.setNextOneTimeId(nextId)
+            settings.resetSignedPrekeyRotation(now) // id 1 published now; the first rotation is due in 7 days (D163)
             settings.setNetworkPub(networkPub)
             settings.setOwnInvite(inviteRecord, proof)
             db.manifestDao().insert(ManifestEntity(manifest.version, bundle.manifest.toByteArray(), receivedMs = now))

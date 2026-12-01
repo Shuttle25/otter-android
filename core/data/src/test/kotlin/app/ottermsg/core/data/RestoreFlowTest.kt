@@ -104,6 +104,8 @@ class RestoreFlowTest {
         restored.restore.withWords(boris.invites.create().link, Bip39.toMnemonic(anna.seed)).getOrThrow()
         restored.online()
         eventually(what = "boris sees the restored phone's reset") { boris.direct(anna.me.userId).any { it.kind == MessageKind.SYSTEM_RESET } }
+        assertTrue("restore restarts the signed prekey rotation (D163)", restored.settings.signedPrekeyRotatedMs() > 0)
+        assertEquals(1, restored.settings.signedPrekeyCurrentId())
         restored.offline()
         anna.online()
         assertTrue(anna.settings.superseded())

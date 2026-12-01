@@ -63,6 +63,13 @@ class OtterProtocolStore(
     override fun loadKyberPreKeys() = kv.keys(Table.KYBER_PREKEY).map { KyberPreKeyRecord(kv.get(Table.KYBER_PREKEY, it)!!) }
     override fun storeKyberPreKey(kyberPreKeyId: Int, record: KyberPreKeyRecord) = kv.put(Table.KYBER_PREKEY, "$kyberPreKeyId", record.serialize())
     override fun containsKyberPreKey(kyberPreKeyId: Int) = kv.get(Table.KYBER_PREKEY, "$kyberPreKeyId") != null
+    /** Not in libsignal's interface: drops a retired Kyber prekey and its used-base-key marks (D163). */
+    fun removeKyberPreKey(kyberPreKeyId: Int) {
+        kv.delete(Table.KYBER_PREKEY, "$kyberPreKeyId")
+        kv.keys(Table.KYBER_USED).filter { it.startsWith("$kyberPreKeyId:") }.forEach { kv.delete(Table.KYBER_USED, it) }
+    }
+    fun signedPreKeyIds(): List<Int> = kv.keys(Table.SIGNED_PREKEY).mapNotNull { it.toIntOrNull() }
+    fun kyberPreKeyIds(): List<Int> = kv.keys(Table.KYBER_PREKEY).mapNotNull { it.toIntOrNull() }
     override fun markKyberPreKeyUsed(kyberPreKeyId: Int, signedPreKeyId: Int, baseKey: ECPublicKey) {
         val k = "$kyberPreKeyId:$signedPreKeyId:${baseKey.serialize().toHex()}"
         if (kv.get(Table.KYBER_USED, k) != null) throw ReusedBaseKeyException("kyber prekey $kyberPreKeyId reused with same base key")

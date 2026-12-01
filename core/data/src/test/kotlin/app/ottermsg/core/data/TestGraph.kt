@@ -113,6 +113,7 @@ class TestGraph(
     val groups = GroupRepository(db, accounts, applier, outbox, clock, location)
     val groupRevocations = app.ottermsg.core.data.group.GroupRevocations(db, accounts, groups, applier, settings, clock)
     val prekeys = PrekeyRefill(accounts, settings, signal, clock, db.manifestDao())
+    val rotation = app.ottermsg.core.data.signal.SignedPrekeyRotation(accounts, settings, signal, clock)
     @Volatile var session: FakeNode.Session? = null
     private var sessionScope: CoroutineScope? = null
     val invites = InviteRepository(accounts, settings, db.manifestDao(), { session }, clock)
@@ -141,7 +142,7 @@ class TestGraph(
     private val endpointStats = app.ottermsg.core.network.InMemoryEndpointStats()
     val engine = SyncEngine(endpointStats, app.ottermsg.core.network.NodeSelector(router, endpointStats, clock::now),
         accounts, settings, manifests, directory, receiver, outbox, prekeys, profile, media, scope, true, clock, guard, backups,
-        news, groupRevocations, pushMonitor = pushMonitor)
+        news, groupRevocations, rotation, pushMonitor = pushMonitor)
     val foreground = app.ottermsg.core.data.sync.ForegroundSync({ engine.acquire(SyncEngine.FOREGROUND) },
         { engine.release(SyncEngine.FOREGROUND) }, scope)
     val seed = ByteArray(32).also(SecureRandom()::nextBytes)

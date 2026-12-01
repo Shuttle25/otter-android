@@ -102,6 +102,12 @@ class InstallGuard @Inject constructor(
         }.setInstalledMs(settings.installedMs()).build()
         settings.setNextOneTimeId(next)
         api.uploadPrekeys(me.sign(RecordCodec.body(RecordType.PREKEYS, me.userId, payload.toByteArray(), createdMs = now)))
+        // D163: id 1 is current again; keys of earlier rotations (or a pending one) on this phone are kept 30 days
+        val others = signal.withSessions { store, _ -> store.signedPreKeyIds().toSet() to store.kyberPreKeyIds().toSet() }
+        fun retire(old: Map<Int, Long>, ids: Set<Int>) = old + (ids - 1 - old.keys).associateWith { now }
+        settings.setRetiredSignedPrekeys(retire(settings.retiredSignedPrekeys(), others.first) - 1)
+        settings.setRetiredKyberPrekeys(retire(settings.retiredKyberPrekeys(), others.second) - 1)
+        settings.resetSignedPrekeyRotation(now)
         settings.setRestorePending(false)
         directory.sync(api) // a words-only restore has no contacts yet: everyone must get the reset
         resets.sendToAll()

@@ -18,6 +18,7 @@ import app.ottermsg.core.data.push.PushMonitor
 import app.ottermsg.core.data.push.PushRegistrar
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.data.signal.PrekeyRefill
+import app.ottermsg.core.data.signal.SignedPrekeyRotation
 import app.ottermsg.core.network.Candidate
 import app.ottermsg.core.network.ConnectionManager
 import app.ottermsg.core.network.ConnectionState
@@ -60,6 +61,7 @@ class SyncEngine @Inject constructor(
     @ApplicationScope private val appScope: CoroutineScope, @param:AllowPlaintext private val allowPlaintext: Boolean,
     private val clock: Clock, private val guard: InstallGuard, private val backups: BackupManager,
     private val news: NewsRepository, private val groupRevocations: GroupRevocations,
+    private val rotation: SignedPrekeyRotation,
     netLog: NetLog = NetLog.None,
     private val pushRegistrar: PushRegistrar = PushRegistrar(accounts, settings, clock),
     private val pushMonitor: PushMonitor = PushMonitor(settings, clock),
@@ -179,6 +181,9 @@ class SyncEngine @Inject constructor(
             catch (e: Exception) { log.log(Level.WARNING, "news sync failed", e) } // again on the next login or `news` event
         }
         prekeys.refillIfPending(api)
+        try { rotation.rotateIfDue(api) } // D163; a failed publish is tried again at the next sync
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { log.log(Level.WARNING, "signed prekey rotation failed", e) }
         session.launch { profile.run(api) }
         session.launch { media.run(api) }
         session.launch { outbox.run(api) }

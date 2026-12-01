@@ -30,6 +30,20 @@ object PreKeyFactory {
         return SignedPreKey.newBuilder().setId(id).setPublicKey(bs(pub)).setSignature(bs(sig)).build()
     }
 
+    /**
+     * The signed EC and Kyber last-resort prekeys of rotation [id] (D163): generated only if not stored yet, so a
+     * retried publish carries the same keys.
+     */
+    fun rotation(store: OtterProtocolStore, id: Int, nowMs: Long): Pair<SignedPreKey, SignedPreKey> {
+        val signed = if (store.containsSignedPreKey(id)) store.loadSignedPreKey(id).let {
+            SignedPreKey.newBuilder().setId(id).setPublicKey(bs(it.keyPair.publicKey.serialize())).setSignature(bs(it.signature)).build()
+        } else signed(store, id, nowMs)
+        val kyber = if (store.containsKyberPreKey(id)) store.loadKyberPreKey(id).let {
+            SignedPreKey.newBuilder().setId(id).setPublicKey(bs(it.keyPair.publicKey.serialize())).setSignature(bs(it.signature)).build()
+        } else kyberLastResort(store, id, nowMs)
+        return signed to kyber
+    }
+
     fun oneTime(store: OtterProtocolStore, firstId: Int, count: Int, ownerNode: ByteArray): List<OneTimePreKey> =
         (0 until count).map { i ->
             val id = firstId + i
