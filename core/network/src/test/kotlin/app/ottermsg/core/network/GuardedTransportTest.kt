@@ -179,6 +179,46 @@ class GuardedTransportTest {
         assertGuarded(OkHttpTransport(), c)
     }
 
+    /**
+     * D164 fix round 1: after a failed upgrade the next WebSocket gets a fresh connection, on every node client. The
+     * node answers each connection's first request with a non-101 answer: a plain 503 with a body (OkHttp 5.2.1 would
+     * pool that connection and reuse it), or a 204 carrying a body that hides a fake head. A request on a reused
+     * connection would get 101 + a 2 GiB frame, which the guard no longer watches there.
+     */
+    @Test fun failedUpgradeNeverReusesTheConnection() {
+        val fake200 = "HTTP/1.1 200 OK\r\nContent-Length: 99999999999\r\n\r\n"
+        for (first in listOf("HTTP/1.1 503 Busy\r\nContent-Length: 4\r\n\r\nbusy",
+            "HTTP/1.1 204 No Content\r\nContent-Length: ${fake200.length}\r\n\r\n$fake200")) failedUpgradeNeverReuses(first.toByteArray())
+    }
+
+    private fun failedUpgradeNeverReuses(first: ByteArray) {
+        val reused = Ws.upgrade() + Ws.header(true, 2, HUGE)
+        val trust = HandshakeCertificates.Builder().addTrustedCertificate(held.certificate).build().trustManager
+        val plain = KeepAliveNode(null, first, reused).also { closeables += it }
+        val tls = KeepAliveNode(serverTls(held), first, reused).also { closeables += it }
+        val ways = listOf(
+            "ws:// (base)" to Pair(OkHttpTransport(), wsCandidate0(plain.port)),
+            "unpinned wss (base)" to Pair(OkHttpTransport(OkHttpTransport.defaultClient(trust)), wssCandidate0(tls.port, emptyList())),
+            "pinned wss (clientFor)" to Pair(OkHttpTransport(), wssCandidate0(tls.port, listOf(spkiPin(held.certificate)))),
+            "custom base client" to Pair(OkHttpTransport(okhttp3.OkHttpClient.Builder().socketFactory(GuardedSocketFactory()).build()), wsCandidate0(plain.port)),
+            "tunnel outer (clientFor(via))" to Pair(OkHttpTransport(), Candidate(ByteArray(16) { 1 }, "f1 via ru", "wss://f1.test:443/x", "f1.test",
+                listOf(spkiPin(heldTarget.certificate)), 0, via = wsCandidate0(plain.port))),
+        )
+        for ((name, way) in ways) {
+            val (transport, c) = way
+            val before = plain.connections.get() + tls.connections.get()
+            repeat(3) { i ->
+                val e = runCatching { runBlocking { withTimeout(5_000) { transport.connect(c).incoming.receive() } } }.exceptionOrNull()
+                assertTrue("${String(first).lineSequence().first()} / $name #$i: $e", e != null && e !is kotlinx.coroutines.TimeoutCancellationException && e.oversize()?.message != HUGE_MESSAGE)
+            }
+            assertEquals("${String(first).lineSequence().first()} / $name: a fresh connection each time", 3, plain.connections.get() + tls.connections.get() - before)
+            assertEquals("$name: no connection reused", 0, plain.reusedRequests.get() + tls.reusedRequests.get())
+        }
+    }
+
+    private fun wsCandidate0(port: Int) = Candidate(ByteArray(16), "n", "ws://localhost:$port/", "localhost", emptyList(), 0)
+    private fun wssCandidate0(port: Int, pins: List<ByteArray>) = Candidate(ByteArray(16), "n", "wss://localhost:$port/", "localhost", pins, 0)
+
     private fun helloFrame(): ByteArray = Frame.newBuilder().setEvent(Event.newBuilder().setType("hello")
         .setBody(Hello.newBuilder().setProtocolVersion(1).setNodeId(com.google.protobuf.ByteString.copyFrom(ByteArray(16) { 1 }))
             .setNonce(com.google.protobuf.ByteString.copyFrom(ByteArray(32) { 2 })).build().toByteString())).build().toByteArray()
@@ -313,6 +353,41 @@ class GuardedTransportTest {
 
         override fun close() = server.close()
     }
+}
+
+/** An HTTP/1.1 server that keeps connections open: the first request on each gets [first], any later one [reused]. */
+class KeepAliveNode(private val tls: SSLContext?, private val first: ByteArray, private val reused: ByteArray) : Closeable {
+    private val server = ServerSocket(0, 50, InetAddress.getByName("localhost"))
+    val port: Int get() = server.localPort
+    val connections = AtomicInteger()
+    val reusedRequests = AtomicInteger()
+
+    init {
+        thread(isDaemon = true, name = "keep-alive-node") {
+            while (true) {
+                val s = try { server.accept() } catch (_: IOException) { break }
+                connections.incrementAndGet()
+                thread(isDaemon = true) { runCatching { serve(s) } }
+            }
+        }
+    }
+
+    private fun serve(raw: Socket) {
+        val s = tls?.let { (it.socketFactory.createSocket(raw, raw.inetAddress.hostAddress, raw.port, true) as SSLSocket).apply { useClientMode = false } } ?: raw
+        s.use {
+            val input = s.getInputStream()
+            val out = s.getOutputStream()
+            var n = 0
+            while (true) {
+                val sb = StringBuilder()
+                while (!sb.endsWith("\r\n\r\n")) { val b = input.read(); if (b < 0) return; sb.append(b.toChar()) }
+                if (n++ == 0) out.write(first) else { reusedRequests.incrementAndGet(); out.write(reused) }
+                out.flush()
+            }
+        }
+    }
+
+    override fun close() = server.close()
 }
 
 /** An unmasked, final binary frame (what a node sends). */

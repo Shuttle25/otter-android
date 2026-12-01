@@ -145,22 +145,81 @@ class FrameGuardTest {
         }
     }
 
-    @Test fun httpResponsesBeforeTheUpgradeAreSkippedByTheirLength() {
-        // A node (or CDN) may answer on the same kept-alive connection with an ordinary response first; its body is not
-        // frames. The 101 that follows is guarded.
-        val chunked = "HTTP/1.1 503 Busy\r\nTransfer-Encoding: chunked\r\n\r\n5;x=y\r\nhello\r\n10\r\n" + "x".repeat(16) + "\r\n0\r\nT: 1\r\n\r\n"
-        val sized = "HTTP/1.1 404 Not Found\r\ncontent-length: 4\r\n\r\n\u0082\u007fÿÿ"
-        val bare = "HTTP/1.1 100 Continue\n\nHTTP/1.1 204 No Content\r\n\r\n"
-        val prefix = (chunked + sized + bare).toByteArray(Charsets.ISO_8859_1)
-        val ok = prefix + Ws.upgrade(lf = true) + Ws.header(true, 2, 1) + byteArrayOf(1)
+    @Test fun interimHeadsAreSkippedAndTheUpgradeIsGuarded() {
+        // 100 and 102–199 are followed by another head (as OkHttp waits for the real answer); bare LF line ends too.
+        val interim = "HTTP/1.1 100 Continue\n\nHTTP/1.1 102 Processing\r\nX: y\r\n\r\n".toByteArray()
+        val ok = interim + Ws.upgrade(lf = true) + Ws.header(true, 2, 1) + byteArrayOf(1)
         assertArrayEquals(ok, drain(FrameGuardInputStream(ByteArrayInputStream(ok)), chunk = 3))
-        val hostile = prefix + Ws.upgrade() + Ws.header(true, 2, 2L shl 30)
-        assertThrows(OversizeFrame::class.java) { drain(FrameGuardInputStream(LimitedStream(Source(hostile, chunk = 1), hostile.size + 100)), chunk = 0) }
-        // a body without a length runs to the end of the connection: it can never be followed by a WebSocket
-        val eof = "HTTP/1.1 200 OK\r\n\r\n".toByteArray() + Ws.header(true, 2, 2L shl 30)
-        assertArrayEquals(eof, drain(FrameGuardInputStream(ByteArrayInputStream(eof))))
+        val hostile = interim + Ws.upgrade() + Ws.header(true, 2, 2L shl 30)
+        val e = assertThrows(OversizeFrame::class.java) { drain(FrameGuardInputStream(LimitedStream(Source(hostile, chunk = 1), hostile.size + 100)), chunk = 0) }
+        assertEquals("frame: ${2L shl 30} bytes > $max", e.message)
+        // OkHttp strips one '\r' from a line: "\r\r\n" is a header line, not the end of the head
+        val crcr = "HTTP/1.1 101 S\r\n\r\r\nA: b\r\n\r\n".toByteArray() + Ws.header(true, 2, 2L shl 30)
+        assertEquals("frame: ${2L shl 30} bytes > $max",
+            assertThrows(OversizeFrame::class.java) { drain(FrameGuardInputStream(ByteArrayInputStream(crcr)), chunk = 0) }.message)
         // an endless response head fails like OkHttp's own 256 KiB header limit
         assertThrows(IOException::class.java) { drain(FrameGuardInputStream(LimitedStream(Source("HTTP/1.1 101 x\r\nA: ".toByteArray()), 1 shl 20))) }
+    }
+
+    /** After a final answer that is not 101 the guard parses no HTTP body: at most 64 KiB more, then it fails closed. */
+    @Test fun nonUpgradeAnswerFailsClosedAfter64KiB() {
+        val head = "HTTP/1.1 503 Busy\r\nContent-Length: 10\r\n\r\n".toByteArray()
+        val ok = head + ByteArray(64 * 1024) { 0x82.toByte() } // even bytes that look like frame headers
+        assertArrayEquals(ok, drain(FrameGuardInputStream(ByteArrayInputStream(ok)), chunk = 1000))
+        val over = head + ByteArray(64 * 1024 + 1)
+        val e = assertThrows(OversizeFrame::class.java) { drain(FrameGuardInputStream(ByteArrayInputStream(over)), chunk = 1000) }
+        assertEquals("http: 65537 bytes > 65536", e.message)
+        // byte by byte: the 65,537th byte's read throws
+        val guard = FrameGuardInputStream(ByteArrayInputStream(over))
+        var handed = 0
+        assertThrows(OversizeFrame::class.java) { while (guard.read() >= 0) handed++ }
+        assertEquals(head.size + 64 * 1024, handed)
+    }
+
+    /**
+     * Review fix round 1: answers whose body OkHttp frames differently (204 with a length, a later Transfer-Encoding
+     * overriding chunked, a header name with a space) followed by a 101 and a 2 GiB frame header. The guard never
+     * frames bodies, so each ends in a thrown exception after at most 64 KiB, never in unguarded frames.
+     */
+    @Test fun bodyFramingTricksEndInAnException() {
+        val upgradeAndHuge = Ws.upgrade() + Ws.header(true, 2, 2L shl 30)
+        val fake200 = "HTTP/1.1 200 OK\r\nContent-Length: 99999999999\r\n\r\n"
+        val attacks = mapOf(
+            "204 + Content-Length" to "HTTP/1.1 204 No Content\r\nContent-Length: ${fake200.length}\r\n\r\n$fake200",
+            "duplicate Transfer-Encoding" to "HTTP/1.1 503 Busy\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\nContent-Length: 5\r\n\r\nhello",
+            "Transfer-Encoding with a space" to "HTTP/1.1 503 Busy\r\nTransfer-Encoding : chunked\r\nContent-Length: 5\r\n\r\nhello",
+        )
+        for ((name, prefix) in attacks) {
+            val firstHead = prefix.substringBefore("\r\n\r\n").length + 4
+            val all = prefix.toByteArray() + upgradeAndHuge
+            for (chunk in listOf(0, 7, 8192)) {
+                val guard = FrameGuardInputStream(LimitedStream(Source(all), all.size + (1 shl 20))) // then 1 MiB of payload
+                var handed = 0L
+                val buf = ByteArray(maxOf(chunk, 1))
+                val e = assertThrows("$name, chunk $chunk", OversizeFrame::class.java) {
+                    while (true) {
+                        val n = if (chunk == 0) (if (guard.read() < 0) -1 else 1) else guard.read(buf, 0, chunk)
+                        if (n < 0) break
+                        handed += n
+                    }
+                }
+                assertTrue("$name: ${e.message}", e.message!!.startsWith("http: "))
+                assertTrue("$name, chunk $chunk: handed $handed", handed <= firstHead + 64 * 1024)
+            }
+        }
+    }
+
+    @Test fun readsAtAnOffsetAreScannedInPlace() {
+        val payload = ByteArray(5000) { (it * 7).toByte() }
+        val ok = Ws.upgrade() + Ws.header(true, 2, payload.size.toLong()) + payload + Ws.header(true, 9, 1) + byteArrayOf(9)
+        val guard = FrameGuardInputStream(ByteArrayInputStream(ok))
+        val buf = ByteArray(64) { 0x7f } // junk outside the window must not be scanned
+        val out = ByteArrayOutputStream()
+        while (true) { val n = guard.read(buf, 37, 11); if (n < 0) break; out.write(buf, 37, n) }
+        assertArrayEquals(ok, out.toByteArray())
+        val bad = Ws.upgrade() + Ws.header(true, 2, 10) + ByteArray(10) + Ws.header(true, 2, max + 1)
+        val g2 = FrameGuardInputStream(ByteArrayInputStream(bad))
+        assertThrows(OversizeFrame::class.java) { while (g2.read(buf, 50, 13) >= 0) {} }
     }
 
     @Test fun nothingIsReadAheadOfTheCaller() {

@@ -109,8 +109,10 @@ class GuardedSocket internal constructor(val inner: Socket) : Socket() {
  */
 class GuardedSslSocket internal constructor(val inner: SSLSocket) : SSLSocket() {
     /**
-     * OkHttp asks for the stream after the handshake. An HTTP/2 connection (only a plain HTTPS call that offered h2 can
-     * get one; OkHttp's WebSocket client offers HTTP/1.1 only) is left unguarded: it never carries a WebSocket.
+     * An HTTP/2 connection (only a plain HTTPS call that offered h2 can get one; OkHttp's WebSocket client offers HTTP/1.1
+     * only) is left unguarded: it never carries a WebSocket. The decision is made once, when the stream is first
+     * requested — OkHttp does that after the handshake, when the negotiated protocol is known. Asked any earlier, the
+     * protocol is not "h2" yet (or the call fails, e.g. before API 29), so the stream is guarded: it fails closed.
      */
     private val input: InputStream by lazy {
         val raw = inner.inputStream

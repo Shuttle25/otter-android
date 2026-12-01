@@ -29,10 +29,16 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class OkHttpTransport(private val base: OkHttpClient = defaultClient()) : Transport {
+class OkHttpTransport(base: OkHttpClient = defaultClient()) : Transport {
+    /**
+     * D164: node connections are never reused (no idle pool). After an answer that is not `101` the frame guard stops
+     * parsing HTTP and fails the connection after a little more data; a pooled connection could otherwise carry a later
+     * upgrade the guard no longer watches. Every client below derives from this one, so all share the empty pool.
+     */
+    private val base: OkHttpClient = base.newBuilder().connectionPool(noReuse()).build()
     private val clients = ConcurrentHashMap<String, OkHttpClient>()
 
-    /** Unpinned → the base client (system trust); pinned → one derived client per pin set (shared pool). */
+    /** Unpinned → the base client (system trust); pinned → one derived client per pin set (sharing the empty pool). */
     internal fun clientFor(c: Candidate): OkHttpClient {
         if (c.pins.isEmpty()) return base
         return clients.getOrPut(c.pinsKey) {
@@ -111,7 +117,7 @@ class OkHttpTransport(private val base: OkHttpClient = defaultClient()) : Transp
             .dns { host -> listOf(InetAddress.getByAddress(host, ByteArray(4))) } // never resolve the target (it may be blocked)
             .proxy(Proxy.NO_PROXY)
             .retryOnConnectionFailure(false)
-            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+            .connectionPool(noReuse())
             .sslSocketFactory(GuardedSslSocketFactory(tm.sslContext().socketFactory), tm)
             .build()
         return try { openWebSocket(inner, c.url, onEnd = sock::close) } catch (e: Throwable) { sock.close(); throw e }
@@ -125,8 +131,12 @@ class OkHttpTransport(private val base: OkHttpClient = defaultClient()) : Transp
         internal fun defaultClient(tm: X509TrustManager): OkHttpClient = OkHttpClient.Builder()
             .socketFactory(GuardedSocketFactory())
             .sslSocketFactory(GuardedSslSocketFactory(systemSslContext(tm).socketFactory), tm)
+            .connectionPool(noReuse())
             .connectTimeout(10, TimeUnit.SECONDS).pingInterval(60, TimeUnit.SECONDS)
             .addInterceptor(NoCompression).build()
+
+        /** A pool that keeps no idle connection: each one is closed when its call ends, never reused (D164). */
+        internal fun noReuse() = ConnectionPool(0, 1, TimeUnit.SECONDS)
 
         /** The platform's default trust (Android: honours network security config), as OkHttp would pick it. */
         private fun systemTrustManager(): X509TrustManager {
