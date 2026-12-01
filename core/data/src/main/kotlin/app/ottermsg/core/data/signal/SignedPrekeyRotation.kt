@@ -32,6 +32,10 @@ class SignedPrekeyRotation @Inject constructor(
     suspend fun rotateIfDue(api: NodeApi) = mutex.withLock {
         prune(clock.now())
         val id = settings.pendingSignedRotation() ?: run {
+            // A negative difference (the clock was ahead at the last rotation) stalls rotation on purpose. It is bounded
+            // to about 5 min: rotatedMs is written only after the node accepted the record, which it does not for a
+            // createdMs too far ahead. Rotating anyway would not help: a record backdated below the last one is
+            // ignored by the node, which keeps the newest PREKEYS.
             if (clock.now() - settings.signedPrekeyRotatedMs() < ROTATE_MS) return@withLock
             val start = settings.signedPrekeyNextId()
             signal.withSessions { store, _ -> PreKeyRetention.freeId(store, start) }
