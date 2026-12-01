@@ -65,7 +65,7 @@
     <string name="reprotect_update">Update</string>
     <string name="reprotect_later">Later</string>
     <string name="reprotect_wrong">Wrong password</string>
-    <string name="reprotect_memory">Not enough memory. Close other apps and try again.</string>
+    <string name="reprotect_memory">Not enough memory to protect the backup</string>
     <string name="reprotect_offline">No connection. Try again when you\'re online</string>
     <string name="reprotect_needed_cd">Backup protection needs an update</string>
     <!-- notifications (M5, D61/D62) -->

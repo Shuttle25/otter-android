@@ -65,7 +65,7 @@
     <string name="reprotect_update">Обновить</string>
     <string name="reprotect_later">Позже</string>
     <string name="reprotect_wrong">Неверный пароль</string>
-    <string name="reprotect_memory">Не хватает памяти. Закройте другие приложения и попробуйте снова.</string>
+    <string name="reprotect_memory">Недостаточно памяти для защиты копии</string>
     <string name="reprotect_offline">Нет связи. Попробуйте, когда появится сеть</string>
     <string name="reprotect_needed_cd">Нужно обновить защиту копии</string>
     <!-- notifications (M5, D61/D62) -->

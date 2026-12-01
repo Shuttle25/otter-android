@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
 
@@ -53,5 +54,27 @@ class BackupKeysTest {
         assertNull(BackupKeys.Profile.match(65536, 4, 1, 16))
         assertNull(BackupKeys.Profile.match(131072, 4, 1, 15))
         assertThrows(IllegalArgumentException::class.java) { BackupKeys.derive("x", ByteArray(8), p2) }
+    }
+
+    /** D168: one FINE line per profile derivation, tag "otter-kdf": time and heap, never the password or salt. */
+    @Test fun derivationLogsTimeAndHeapOnly() {
+        val records = mutableListOf<java.util.logging.LogRecord>()
+        val logger = java.util.logging.Logger.getLogger("otter-kdf")
+        val handler = object : java.util.logging.Handler() {
+            override fun publish(r: java.util.logging.LogRecord) { records += r }
+            override fun flush() {}
+            override fun close() {}
+        }
+        val oldLevel = logger.level
+        logger.level = java.util.logging.Level.FINE; logger.addHandler(handler)
+        try {
+            val salt = ByteArray(16) { 0x5a }
+            BackupKeys.derive("секретный-пароль", salt, BackupKeys.Profile.P1)
+            assertEquals(1, records.size)
+            val msg = records.single().message
+            assertEquals(java.util.logging.Level.FINE, records.single().level)
+            assertTrue(msg, msg.startsWith("otter-kdf profile=P1 ms=") && "heapUsedMiB=" in msg)
+            assertFalse("секретный" in msg); assertFalse("5a5a" in msg.lowercase())
+        } finally { logger.removeHandler(handler); logger.level = oldLevel }
     }
 }

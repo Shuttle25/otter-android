@@ -2,7 +2,15 @@ package app.ottermsg.core.data.backup
 
 import app.ottermsg.core.crypto.BackupKeys
 import app.ottermsg.core.crypto.RecordCodec
+import androidx.test.core.app.ApplicationProvider
 import app.ottermsg.core.data.FakeNode
+import app.ottermsg.core.data.XorWrapper
+import app.ottermsg.core.data.account.SeedVault
+import app.ottermsg.core.data.invite.OnlineApi
+import app.ottermsg.core.data.platform.AndroidAppDirs
+import app.ottermsg.core.data.settings.Settings
+import app.ottermsg.core.database.dao.SettingsDao
+import app.ottermsg.core.database.entity.SettingEntity
 import app.ottermsg.core.data.TestClock
 import app.ottermsg.core.data.TestGraph
 import app.ottermsg.core.data.bs
@@ -166,11 +174,70 @@ class ReprotectTest {
     @Test fun reprotectOutOfMemoryChangesNothing() = runBlocking<Unit> {
         p1Backup()
         val cheap = a.backups.derive
-        a.backups.derive = { s, salt, p -> if (p == P1) cheap(s, salt, p) else throw OutOfMemoryError("128 MiB") }
+        for (dies in listOf(P2, P1)) { // the new keys, or already the check
+            a.backups.derive = { s, salt, p -> if (p != dies) cheap(s, salt, p) else throw OutOfMemoryError("128 MiB") }
+            val before = state()
+            assertEquals(BackupManager.ERR_MEMORY, a.backups.reprotect(pw))
+            assertEquals(before, state())
+            assertTrue(a.backups.needsReprotect.first())
+        }
+    }
+
+    /** A BackupManager over [a]'s database whose Settings DAO dies at the write of the backup secret. */
+    private fun dyingAtSecret(): BackupManager {
+        val real = a.db.settingsDao()
+        val dying = object : SettingsDao by real {
+            override suspend fun put(s: SettingEntity) {
+                if (s.key == Settings.BACKUP_SECRET) throw IllegalStateException("process killed")
+                real.put(s)
+            }
+        }
+        return BackupManager(AndroidAppDirs(ApplicationProvider.getApplicationContext()), a.db, a.accounts, Settings(dying),
+            SeedVault(XorWrapper), { OnlineApi { a.session } }, clock).apply { derive = a.backups.derive }
+    }
+
+    private suspend fun keys() = listOf(a.settings.backupSalt()!!.toList(), a.settings.backupSecret()!!.toList(),
+        a.settings.backupProfile(), a.settings.backupVersion())
+
+    /** Fix round 1: salt, profile and secret are one transaction — a crash between them leaves the old three. */
+    @Test fun reprotectKeysWrittenAtomically() = runBlocking<Unit> {
+        p1Backup()
+        val before = keys()
+        assertTrue(runCatching { dyingAtSecret().reprotect(pw) }.exceptionOrNull() is IllegalStateException)
+        assertEquals(before, keys())
+        assertTrue(a.backups.needsReprotect.first())
+        assertEquals(BackupManager.OK, a.backups.reprotect(pw)) // the old keys still open it: the prompt still works
+    }
+
+    @Test fun setPasswordKeysWrittenAtomically() = runBlocking<Unit> {
+        p1Backup()
+        val before = keys()
+        assertTrue(runCatching { dyingAtSecret().setPassword("ёжик туман лошадь река") }.exceptionOrNull() is IllegalStateException)
+        assertEquals(before, keys())
+        assertEquals(BackupManager.OK, a.backups.reprotect(pw))
+    }
+
+    /** OutOfMemoryError in the derivation: a typed error, nothing written (the transaction never starts). */
+    @Test fun setPasswordOutOfMemoryChangesNothing() = runBlocking<Unit> {
+        p1Backup()
+        a.backups.derive = { _, _, _ -> throw OutOfMemoryError("128 MiB") }
         val before = state()
-        assertEquals(BackupManager.ERR_MEMORY, a.backups.reprotect(pw))
+        assertEquals(BackupManager.ERR_MEMORY, a.backups.setPassword("ёжик туман лошадь река"))
         assertEquals(before, state())
         assertTrue(a.backups.needsReprotect.first())
+    }
+
+    /** Minor 4: the password changed while reprotect derived its keys → nothing uploaded, a generic failure. */
+    @Test fun reprotectPasswordChangedMeanwhile() = runBlocking<Unit> {
+        p1Backup()
+        val cheap = a.backups.derive
+        a.backups.derive = { s, salt, p ->
+            if (p != P1) runBlocking { a.settings.setBackupSecret(SeedVault(XorWrapper).wrap(ByteArray(64) { 9 })) }
+            cheap(s, salt, p)
+        }
+        val creates = node.blobCreates; val pubs = node.backupPublishes
+        assertEquals(BackupManager.ERR_NETWORK, a.backups.reprotect(pw))
+        assertEquals(creates, node.blobCreates); assertEquals(pubs, node.backupPublishes)
     }
 
     @Test fun reprotectSuccessUploadsP2() = runBlocking<Unit> {

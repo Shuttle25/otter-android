@@ -31,10 +31,12 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- «Не ограничивать Otter» (D123): opens Android's own dialog; nothing keeps the phone awake (Firebase wakes it) -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- largeHeap (D168): the backup key derivation (Argon2 profile 2) needs one 128 MiB array; LargeHeapTest guards it -->
     <application
         android:name=".OtterApp"
         android:label="@string/app_name"
         android:allowBackup="false"
+        android:largeHeap="true"
         android:supportsRtl="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

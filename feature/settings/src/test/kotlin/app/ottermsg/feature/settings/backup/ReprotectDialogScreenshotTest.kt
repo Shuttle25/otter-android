@@ -97,7 +97,7 @@ class ReprotectDialogScreenshotTest {
         compose.onNodeWithText("Позже").assertIsDisplayed()
         if (ui.pw.isEmpty()) compose.onNodeWithText("Обновить").assertIsNotEnabled()
         else compose.onNodeWithText("Обновить").assertIsEnabled()
-        ui.error?.let { compose.onNodeWithText(if (it == R.string.reprotect_wrong) "Неверный пароль" else "Не хватает памяти", substring = true).assertIsDisplayed() }
+        ui.error?.let { compose.onNodeWithText(if (it == R.string.reprotect_wrong) "Неверный пароль" else "Недостаточно памяти для защиты копии", substring = true).assertIsDisplayed() }
         // both buttons stay inside the card at every width and font size
         val card = compose.onNodeWithTag("card").getBoundsInRoot()
         for (b in listOf("Позже", "Обновить")) {
@@ -146,7 +146,13 @@ class ReprotectViewModelTest {
         advanceUntilIdle()
         assertFalse("offline: not yet", vm.ui.value.open)
         fake.online.value = true; advanceUntilIdle()
-        assertTrue(vm.ui.value.open); assertEquals(42L, shown)
+        assertTrue(vm.ui.value.open)
+        assertEquals("marked only once the dialog is on screen", 0L, shown)
+        vm.onShown(); advanceUntilIdle()
+        assertEquals(42L, shown)
+        shown = 7; vm.onShown(); advanceUntilIdle()
+        assertEquals("marked once", 7L, shown)
+        shown = 42
         vm.later(); advanceUntilIdle()
         assertFalse(vm.ui.value.open)
         // the next app start: already asked once — the Settings row keeps the dot and the action
@@ -160,6 +166,10 @@ class ReprotectViewModelTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm3.promptOnce() }
         advanceUntilIdle()
         assertFalse(vm3.ui.value.open)
+        // opened from the backup screen (not the app-start prompt): does not count as the prompt
+        val fromRow = ReprotectViewModel(FakeReprotect(), { 0L }, { error("must not be marked") })
+        fromRow.open(); fromRow.onShown(); advanceUntilIdle()
+        assertTrue(fromRow.ui.value.open)
     }
 
     @Test fun wrongPasswordKeepsDialogOkCloses() = runTest(dispatcher) {
@@ -172,11 +182,15 @@ class ReprotectViewModelTest {
         fake.result = BackupManager.ERR_OFFLINE
         vm.submit(); advanceUntilIdle()
         assertTrue(vm.ui.value.open); assertEquals(R.string.reprotect_offline, vm.ui.value.error)
+        fake.result = BackupManager.ERR_MEMORY // OutOfMemoryError in the derivation: the error state, the dialog stays
+        vm.submit(); advanceUntilIdle()
+        assertTrue(vm.ui.value.open); assertEquals(R.string.reprotect_memory, vm.ui.value.error)
+        assertEquals(R.string.reprotect_memory, app.ottermsg.feature.settings.BackupViewModel.messageFor(BackupManager.ERR_MEMORY))
         fake.result = BackupManager.OK
         vm.onPw("корова лодка зима семь"); assertNull(vm.ui.value.error)
         vm.submit(); advanceUntilIdle()
         assertFalse(vm.ui.value.open)
-        assertEquals(listOf("ёжик туман лошадь", "ёжик туман лошадь", "корова лодка зима семь"), fake.passwords)
+        assertEquals(listOf("ёжик туман лошадь", "ёжик туман лошадь", "ёжик туман лошадь", "корова лодка зима семь"), fake.passwords)
     }
 }
 

@@ -12,6 +12,7 @@ import app.ottermsg.core.data.media.BlobMetaBuilder
 import app.ottermsg.core.data.platform.AppDirs
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.database.OtterDatabase
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.network.NodeApi
 import app.ottermsg.core.network.RpcException
 import app.ottermsg.proto.v1.BackupMeta
@@ -71,11 +72,15 @@ class BackupManager @Inject constructor(
         val salt = BackupKeys.newSalt()
         val profile = BackupKeys.Profile.CURRENT
         val keys = derived { derive(password, salt, profile) } ?: return ERR_MEMORY
+        val wrapped = vault.wrap(keys.backupKey + keys.authSecret)
         mutex.withLock {
-            settings.setBackupSalt(salt)
-            settings.setBackupProfile(profile)
-            settings.setBackupSecret(vault.wrap(keys.backupKey + keys.authSecret))
-            settings.setBackupError(0)
+            // salt, profile and secret belong together: one transaction, or a crash leaves a salt the secret doesn't fit
+            db.tx {
+                settings.setBackupSalt(salt)
+                settings.setBackupProfile(profile)
+                settings.setBackupSecret(wrapped)
+                settings.setBackupError(0)
+            }
         }
         return runNow()
     }
@@ -153,7 +158,8 @@ class BackupManager @Inject constructor(
     private suspend fun run(api: NodeApi, next: NewKeys? = null): Int = mutex.withLock {
         val wrapped = settings.backupSecret() ?: return ERR_OFF
         // the password was changed while [reprotect] derived its keys: the new password stands
-        if (next != null && !wrapped.contentEquals(next.replaces)) return if (settings.backupProfile() == BackupKeys.Profile.P1) ERR_WRONG_PASSWORD else OK
+        // (already re-protected by that change → OK; otherwise a generic failure, the prompt stays)
+        if (next != null && !wrapped.contentEquals(next.replaces)) return if (settings.backupProfile() == BackupKeys.Profile.P1) ERR_NETWORK else OK
         running.value = true
         val file = File(dirs.cache, "backup-${System.nanoTime()}.otb")
         try {
@@ -187,14 +193,17 @@ class BackupManager @Inject constructor(
                 .setKdfMKib(profile.mKib).setKdfT(profile.t).setKdfP(profile.p)
                 .setAuthVerifier(bs(BackupKeys.Keys(backupKey, authSecret).verifier)).setBlobKey(bs(blobKey)).setSize(file.length()).build()
             api.backupPublish(me.sign(RecordCodec.body(RecordType.BACKUP_META, me.userId, bm.toByteArray(), createdMs = clock.now())))
-            if (next != null) {
-                settings.setBackupSalt(next.salt)
-                settings.setBackupProfile(next.profile)
-                settings.setBackupSecret(vault.wrap(secret))
+            val newWrapped = next?.let { vault.wrap(secret) }
+            db.tx { // the new keys (D168) and the version they were published with: all or nothing
+                if (next != null) {
+                    settings.setBackupSalt(next.salt)
+                    settings.setBackupProfile(next.profile)
+                    settings.setBackupSecret(checkNotNull(newWrapped))
+                }
+                settings.setBackupVersion(version)
+                settings.setBackupLastMs(clock.now())
+                settings.setBackupError(0)
             }
-            settings.setBackupVersion(version)
-            settings.setBackupLastMs(clock.now())
-            settings.setBackupError(0)
             OK
         } catch (e: CancellationException) {
             throw e

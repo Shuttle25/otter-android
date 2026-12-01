@@ -78,19 +78,31 @@ class ReprotectViewModel internal constructor(
     @Inject constructor(backups: BackupControl, settings: AppSettings) :
         this(backups, settings::reprotectPromptShownMs, { settings.setReprotectPromptShownMs(System.currentTimeMillis()) })
 
-    data class Ui(val open: Boolean = false, val pw: String = "", val busy: Boolean = false, @param:StringRes val error: Int? = null)
+    /** [fromPrompt]: opened by the app-start prompt; it counts as asked once it is on screen ([onShown]). */
+    data class Ui(val open: Boolean = false, val pw: String = "", val busy: Boolean = false, @param:StringRes val error: Int? = null,
+                  val fromPrompt: Boolean = false)
 
     private val _ui = MutableStateFlow(Ui())
     val ui: StateFlow<Ui> = _ui
     val needed: StateFlow<Boolean> = backups.needsReprotect.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    /** App start: waits until the backup needs it and the app is online, then shows the dialog — once per install. */
+    /**
+     * App start: waits until the backup needs it and the app is online, then opens the dialog. It counts as asked —
+     * once per install — when the dialog is first composed ([onShown]), not before.
+     */
     suspend fun promptOnce() {
         if (shownMs() != 0L) return
         combine(backups.needsReprotect, backups.online) { need, online -> need && online }.first { it }
         if (shownMs() != 0L) return
-        markShown()
-        open()
+        _ui.update { if (it.open) it else Ui(open = true, fromPrompt = true) }
+    }
+
+    private var marked = false
+    /** The dialog is on screen: an app-start prompt is now asked (stored once). */
+    fun onShown() {
+        if (marked || !_ui.value.fromPrompt) return
+        marked = true
+        viewModelScope.launch { markShown() }
     }
 
     /** The «Резервная копия» screen (reached from the row with the dot) opens it while it is needed. */
@@ -121,17 +133,23 @@ class ReprotectViewModel internal constructor(
     }
 }
 
-/** App start hook (next to the notification prompt): shows the dialog once while it is needed and the app is online. */
+/**
+ * App start hook: shows the dialog once while it is needed and the app is online. [ready]: the notification prompts
+ * of the same start are done, so the two never stack (Android 14+ first start).
+ */
 @Composable
-fun ReprotectPromptOnce(vm: ReprotectViewModel = hiltViewModel()) {
-    LaunchedEffect(vm) { vm.promptOnce() }
+fun ReprotectPromptOnce(ready: Boolean, vm: ReprotectViewModel = hiltViewModel()) {
+    LaunchedEffect(vm, ready) { if (ready) vm.promptOnce() }
     ReprotectHost(vm)
 }
 
 @Composable
 fun ReprotectHost(vm: ReprotectViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    if (ui.open) ReprotectDialog(ui, vm::onPw, vm::submit, vm::later)
+    if (ui.open) {
+        LaunchedEffect(Unit) { vm.onShown() }
+        ReprotectDialog(ui, vm::onPw, vm::submit, vm::later)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
