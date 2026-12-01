@@ -11,6 +11,7 @@ import app.ottermsg.proto.v1.BackupFetchResponse
 import app.ottermsg.proto.v1.BlobChunk
 import app.ottermsg.proto.v1.BlobGetRequest
 import app.ottermsg.proto.v1.BlobPutRequest
+import app.ottermsg.proto.v1.ClientKind
 import app.ottermsg.proto.v1.BlobStatus
 import app.ottermsg.proto.v1.DirectoryGetRequest
 import app.ottermsg.proto.v1.DirectoryLookupRequest
@@ -43,8 +44,8 @@ interface NodeApi {
     suspend fun hello(): Hello
     suspend fun nodeId(): ByteArray = hello().nodeId.toByteArray()
     suspend fun register(req: RegisterRequest)
-    /** auth.login; the answer names the newest install the node knows (D52). */
-    suspend fun login(userId: ByteArray, account: Ed25519.KeyPair): LoginResponse
+    /** auth.login (D165: with the app's versionCode and client kind; 0 = unknown); the answer names the newest install the node knows (D52). */
+    suspend fun login(userId: ByteArray, account: Ed25519.KeyPair, appVersion: Int = 0, client: ClientKind = ClientKind.PHONE): LoginResponse
     suspend fun manifest(): Record
     /** directory.sync: on a node from 0.11.0 the caller's visible set (D135), on an older one every entry. */
     suspend fun directory(): List<Record>
@@ -125,13 +126,14 @@ class RemoteNodeApi(
 
     override suspend fun register(req: RegisterRequest) { rpc.call("register", req) }
 
-    override suspend fun login(userId: ByteArray, account: Ed25519.KeyPair): LoginResponse {
+    override suspend fun login(userId: ByteArray, account: Ed25519.KeyPair, appVersion: Int, client: ClientKind): LoginResponse {
         val h = rpc.hello.await()
         val ts = clock()
         val sig = account.sign(AuthMessage.build(h.nodeId.toByteArray(), h.nonce.toByteArray(), ts))
         // an older node answers with an empty body: parses as zeros
         return LoginResponse.parseFrom(rpc.call("auth.login", LoginRequest.newBuilder().setUserId(ByteString.copyFrom(userId))
-            .setDeviceId(1).setTsMs(ts).setSignature(ByteString.copyFrom(sig)).build()))
+            .setDeviceId(1).setTsMs(ts).setSignature(ByteString.copyFrom(sig))
+            .setAppVersion(appVersion).setClient(client).build())) // D165: the node may gate or count by it
     }
 
     override suspend fun manifest(): Record = ManifestResponse.parseFrom(rpc.call("manifest.get", Empty.getDefaultInstance())).manifest

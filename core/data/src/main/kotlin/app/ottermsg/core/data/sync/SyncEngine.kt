@@ -62,6 +62,7 @@ class SyncEngine @Inject constructor(
     private val clock: Clock, private val guard: InstallGuard, private val backups: BackupManager,
     private val news: NewsRepository, private val groupRevocations: GroupRevocations,
     private val rotation: SignedPrekeyRotation,
+    private val installed: app.ottermsg.core.data.news.InstalledVersion, private val identity: ClientIdentity,
     netLog: NetLog = NetLog.None,
     private val pushRegistrar: PushRegistrar = PushRegistrar(accounts, settings, clock),
     private val pushMonitor: PushMonitor = PushMonitor(settings, clock),
@@ -143,7 +144,7 @@ class SyncEngine @Inject constructor(
         // Subscribe before login: the node pushes queued envelopes right after auth.login.
         session.launch(start = CoroutineStart.UNDISPATCHED) { api.events.collect { e -> onEvent(api, e) } }
         val login = try {
-            api.login(me.userId, me.accountKey)
+            api.login(me.userId, me.accountKey, installed.code(), identity.kind())
         } catch (e: RpcException) {
             if (e.status != Status.STATUS_REVOKED) throw e
             if (answeredRevoked(api)) return

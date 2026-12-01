@@ -36,4 +36,6 @@
     <string name="news_title">Новости Выдры</string>
     <string name="newchat_search">Имя или @имя_пользователя</string>
     <string name="newchat_find">Найти @%1$s</string>
+    <string name="outdated_banner">Приложение устарело для этой сети</string>
+    <string name="outdated_update">Обновить</string>
 </resources>

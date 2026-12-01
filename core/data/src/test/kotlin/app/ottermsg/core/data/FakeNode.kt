@@ -70,9 +70,10 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
      */
     fun signManifest(version: Long, withSelf: Boolean = true, extraHosts: List<String> = emptyList(),
                      newsKeys: List<ByteArray> = emptyList(), foundingMembers: List<ByteArray> = emptyList(),
-                     sigV1UntilMs: Long = 0, noBackupsHosts: Set<String> = emptySet(), selfPin: ByteArray? = null): Record {
+                     sigV1UntilMs: Long = 0, noBackupsHosts: Set<String> = emptySet(), selfPin: ByteArray? = null,
+                     minAppVersion: Int = 0): Record {
         val b = Manifest.newBuilder().setVersion(version).setIssuedMs(version).setNetworkPub(bs(network.publicKey))
-            .setSigV1UntilMs(sigV1UntilMs)
+            .setSigV1UntilMs(sigV1UntilMs).setMinAppVersion(minAppVersion)
         newsKeys.forEach { b.addNewsKeys(bs(it)) }
         foundingMembers.forEach { b.addFoundingMembers(bs(it)) }
         if (withSelf) b.addNodes(NodeInfo.newBuilder().setNodeId(bs(nodeId)).setLabel("fake")
@@ -396,7 +397,7 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
             sessions.filter { it.user != null }.forEach { it.emit("directory", app.ottermsg.proto.v1.Empty.getDefaultInstance()) }
         } }
 
-        override suspend fun login(userId: ByteArray, account: Ed25519.KeyPair): LoginResponse { check(); synchronized(lock) {
+        override suspend fun login(userId: ByteArray, account: Ed25519.KeyPair, appVersion: Int, client: app.ottermsg.proto.v1.ClientKind): LoginResponse { check(); synchronized(lock) {
             val u = users[userId.hex()] ?: fail(Status.STATUS_UNAUTHORIZED, "unknown user")
             if (!u.entry.accountPub.toByteArray().contentEquals(account.publicKey)) fail(Status.STATUS_UNAUTHORIZED, "bad signature")
             if (user != null) fail(Status.STATUS_INVALID, "already logged in")

@@ -43,6 +43,9 @@ import kotlinx.coroutines.flow.Flow
     /** Deletes the news message with record key [messageId] (ANNOUNCEMENT_DELETED, revoked key). */
     @Query("DELETE FROM messages WHERE message_id = :messageId AND kind = ${MessageKind.NEWS}") suspend fun deleteNews(messageId: ByteArray): Int
     @Query("SELECT * FROM messages WHERE kind = ${MessageKind.NEWS} ORDER BY local_id") suspend fun allNews(): List<MessageEntity>
+    /** The Announcement bytes of every news message (D165: the newest APK it announces). */
+    @Query("SELECT system_data FROM messages WHERE kind = ${MessageKind.NEWS} AND system_data IS NOT NULL")
+    fun observeNewsData(): kotlinx.coroutines.flow.Flow<List<ByteArray>>
     @Query("SELECT COUNT(*) FROM messages WHERE conversation_id = :cid") suspend fun count(cid: Long): Int
     @Query("SELECT * FROM messages WHERE conversation_id = :cid ORDER BY sent_ms, local_id") suspend fun forConversation(cid: Long): List<MessageEntity>
     /** A re-key (D111): the messages of chat [from] join chat [to]. */

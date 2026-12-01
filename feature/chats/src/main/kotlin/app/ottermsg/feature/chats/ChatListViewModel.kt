@@ -136,6 +136,7 @@ fun chatListState(rows: List<ChatRow>?, directorySynced: Boolean, connection: Co
 @HiltViewModel
 class ChatListViewModel @Inject constructor(
     private val messages: MessageRepository, sync: SyncEngine, directory: DirectorySync, contacts: ContactRepository,
+    gate: app.ottermsg.core.data.news.AppVersionGate,
 ) : ViewModel() {
     val connection: StateFlow<ConnectionState> = sync.connection
     // removed and re-keyed accounts too: their old group messages keep the author's name
@@ -146,6 +147,10 @@ class ChatListViewModel @Inject constructor(
     }.onStart { emit(null) }
     val state: StateFlow<ChatListState> = combine(rows, directory.synced, connection, ::chatListState)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatListState.Loading)
+
+    /** D165: null = up to date; otherwise the strip, with «Обновить» only when the news holds a newer APK. */
+    val outdated: StateFlow<app.ottermsg.core.data.news.Outdated?> = gate.outdated
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** D146: long-press menu in the chat list. */
     fun setMuted(id: Long, muted: Boolean) { viewModelScope.launch { messages.setMuted(id, muted) } }

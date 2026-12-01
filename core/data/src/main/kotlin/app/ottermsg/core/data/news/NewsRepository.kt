@@ -14,6 +14,7 @@ import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.core.network.NodeApi
 import app.ottermsg.proto.v1.Record
 import app.ottermsg.core.database.tx
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.Locale
@@ -70,6 +71,11 @@ class NewsRepository @Inject constructor(
         if (ignored > 0) log.info("$ignored news record(s) ignored (unknown or revoked key, or malformed)")
         if (removed) clearNotification()
         notify?.let { alerts.onIncoming(it) } // after the commit: the notifier reads the stored messages
+    }
+
+    /** The highest versionCode of an APK announced in the news (0 = none); follows deletions. */
+    fun newestUpdateCode(): kotlinx.coroutines.flow.Flow<Int> = db.messageDao().observeNewsData().map { rows ->
+        rows.maxOfOrNull { runCatching { app.ottermsg.proto.v1.Announcement.parseFrom(it) }.getOrNull()?.takeIf { a -> a.hasUpdate() }?.update?.versionCode ?: 0 } ?: 0
     }
 
     /** After a manifest update: drop news signed by keys no longer listed (D65). */

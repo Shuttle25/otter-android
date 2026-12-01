@@ -42,6 +42,7 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object DataModule {
+    @Provides fun clientIdentity(i: app.ottermsg.core.data.sync.RuntimeClientIdentity): app.ottermsg.core.data.sync.ClientIdentity = i // D165
     @Provides fun clock(): Clock = Clock { System.currentTimeMillis() }
     @Provides @Singleton fun transport(): Transport = OkHttpTransport()
     @Provides @Singleton fun endpointStats(s: RoomEndpointStats): EndpointStats = s
