@@ -73,7 +73,7 @@ class RestoreManager @Inject constructor(
     private val accounts: AccountRepository, private val settings: Settings, private val clock: Clock,
     @param:AllowPlaintext private val allowPlaintext: Boolean,
     private val fileCheck: app.ottermsg.core.data.media.FileShareCheck,
-    private val installed: app.ottermsg.core.data.news.InstalledVersion, private val identity: app.ottermsg.core.data.sync.ClientIdentity,
+    private val installed: app.ottermsg.core.data.news.InstalledVersion, private val identity: app.ottermsg.core.data.sync.RuntimeClientIdentity,
 ) : Restorer {
     /** Key derivation; tests swap in cheap parameters (the profile's numbers are ignored then). */
     internal var derive: (String, ByteArray, BackupKeys.Profile) -> BackupKeys.Keys = { pw, salt, p -> BackupKeys.derive(pw, salt, p) }

@@ -10,6 +10,7 @@ fun interface ClientIdentity { fun kind(): ClientKind }
  * ART reports `java.vm.name` = "Dalvik", so a phone is told from a desktop JVM without any Android import.
  * [property] reads a system property (injectable for tests).
  */
+/** Injected by its concrete type: the @Inject constructor takes nothing, so no DI module (Hilt or the desktop's Dagger) binds it. */
 class RuntimeClientIdentity(private val property: (String) -> String?) : ClientIdentity {
     @Inject constructor() : this(System::getProperty)
 

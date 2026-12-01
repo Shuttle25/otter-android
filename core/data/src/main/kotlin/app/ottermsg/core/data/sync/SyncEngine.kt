@@ -62,7 +62,7 @@ class SyncEngine @Inject constructor(
     private val clock: Clock, private val guard: InstallGuard, private val backups: BackupManager,
     private val news: NewsRepository, private val groupRevocations: GroupRevocations,
     private val rotation: SignedPrekeyRotation,
-    private val installed: app.ottermsg.core.data.news.InstalledVersion, private val identity: ClientIdentity,
+    private val installed: app.ottermsg.core.data.news.InstalledVersion, private val identity: RuntimeClientIdentity,
     netLog: NetLog = NetLog.None,
     private val pushRegistrar: PushRegistrar = PushRegistrar(accounts, settings, clock),
     private val pushMonitor: PushMonitor = PushMonitor(settings, clock),
