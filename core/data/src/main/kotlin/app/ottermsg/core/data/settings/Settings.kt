@@ -201,9 +201,18 @@ class Settings @Inject constructor(private val dao: SettingsDao) {
     fun observeBackupEnabled(): Flow<Boolean> = dao.observe(BACKUP_SECRET).map { it != null }
     /** Profile of the stored backup keys (C1); P1 for backups made before 0.9.0. */
     suspend fun backupProfile(): BackupKeys.Profile =
-        dao.get(BACKUP_PROFILE)?.decodeToString()?.let { n -> BackupKeys.Profile.entries.firstOrNull { it.name == n } }
-            ?: BackupKeys.Profile.P1
+        parseProfile(dao.get(BACKUP_PROFILE))
     suspend fun setBackupProfile(p: BackupKeys.Profile) = dao.put(SettingEntity(BACKUP_PROFILE, p.name.encodeToByteArray()))
+    fun observeBackupProfile(): Flow<BackupKeys.Profile> = dao.observe(BACKUP_PROFILE).map(::parseProfile)
+    private fun parseProfile(raw: ByteArray?): BackupKeys.Profile =
+        raw?.decodeToString()?.let { n -> BackupKeys.Profile.entries.firstOrNull { it.name == n } } ?: BackupKeys.Profile.P1
+    /** D168: the profile whose numbers our published decoy carries; null = a decoy from before 0.20.0 (P1) or none. */
+    suspend fun backupDecoyProfile(): BackupKeys.Profile? =
+        dao.get(BACKUP_DECOY_PROFILE)?.decodeToString()?.let { n -> BackupKeys.Profile.entries.firstOrNull { it.name == n } }
+    suspend fun setBackupDecoyProfile(p: BackupKeys.Profile) = dao.put(SettingEntity(BACKUP_DECOY_PROFILE, p.name.encodeToByteArray()))
+    /** D168: when «Обновите защиту копии» was shown at app start (0 = never); it is shown once. */
+    suspend fun reprotectPromptShownMs(): Long = long(REPROTECT_PROMPT_SHOWN_MS) ?: 0
+    suspend fun setReprotectPromptShownMs(v: Long) = putLong(REPROTECT_PROMPT_SHOWN_MS, v)
     /** C20: the decoy BACKUP_META of an account without a backup has been published. */
     suspend fun backupDecoyDone(): Boolean = (int(BACKUP_DECOY) ?: 0) != 0
     suspend fun setBackupDecoyDone(v: Boolean) = putInt(BACKUP_DECOY, if (v) 1 else 0)
@@ -319,6 +328,8 @@ class Settings @Inject constructor(private val dao: SettingsDao) {
         const val BACKUP_ERROR = "backup_error"
         const val BACKUP_PROFILE = "backup_profile"
         const val BACKUP_DECOY = "backup_decoy_done"
+        const val BACKUP_DECOY_PROFILE = "backup_decoy_profile"
+        const val REPROTECT_PROMPT_SHOWN_MS = "reprotect_prompt_shown_ms"
         const val PHOTO_AUTO = "photo_auto_download"
         const val PHOTO_GALLERY = "photo_save_gallery"
         const val AUTO_WIFI = 0

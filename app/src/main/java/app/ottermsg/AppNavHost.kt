@@ -42,6 +42,7 @@ import app.ottermsg.feature.settings.AppearanceRoute
 import app.ottermsg.feature.settings.RecoveryPhraseRoute
 import app.ottermsg.feature.settings.EditNameRoute
 import app.ottermsg.feature.settings.BackupRoute
+import app.ottermsg.feature.settings.backup.ReprotectPromptOnce
 import app.ottermsg.feature.settings.NetLogRoute
 import app.ottermsg.feature.settings.NetworkStatusRoute
 import app.ottermsg.feature.settings.NotificationsRoute
@@ -115,6 +116,7 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
         }
         composable(Routes.CHATS) {
             NotificationPermissionOnce()
+            ReprotectPromptOnce() // D168: «Обновите защиту копии», once, at an app start with the network reachable
             ChatListRoute(
                 myName = me?.displayName.orEmpty(), mySeed = me?.userId ?: ByteArray(0),
                 onOpen = { nav.navigate(Routes.conversation(it)) },

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,12 +24,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.ottermsg.core.ui.theme.Dimens
 
-/** Settings row (guide §5/§10): min 56 dp, 72 dp with a caption; the whole row is one target. */
+/**
+ * Settings row (guide §5/§10): min 56 dp, 72 dp with a caption; the whole row is one target. [dot]: a small badge on
+ * the icon that asks for attention, announced with that description (e.g. «Нужно обновить защиту копии», D168).
+ */
 @Composable
-fun OtterSettingsRow(title: String, subtitle: String? = null, icon: ImageVector? = null, onClick: (() -> Unit)? = null) {
+fun OtterSettingsRow(title: String, subtitle: String? = null, icon: ImageVector? = null, onClick: (() -> Unit)? = null,
+                     dot: String? = null) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = if (subtitle == null) Dimens.settingsRowMin else Dimens.settingsRowWithCaptionMin)
@@ -36,7 +44,9 @@ fun OtterSettingsRow(title: String, subtitle: String? = null, icon: ImageVector?
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (dot != null) BadgedBox(badge = { Badge(Modifier.semantics { contentDescription = dot }) }) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(Dimens.s16))
         }
         Column(Modifier.weight(1f).testTag(ROW_TEXT_TAG), verticalArrangement = Arrangement.Center) {

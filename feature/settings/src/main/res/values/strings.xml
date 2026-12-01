@@ -59,6 +59,15 @@
     <string name="backup_quota">На сервере не хватает места для копии</string>
     <string name="backup_failed">Не удалось создать копию. Попробуем позже</string>
     <string name="backup_mismatch">Пароли не совпадают</string>
+    <!-- D168: «Обновите защиту копии» (Argon2 profile 2) -->
+    <string name="reprotect_title">Обновите защиту копии</string>
+    <string name="reprotect_text">Введите пароль резервной копии ещё раз — копия будет защищена надёжнее.</string>
+    <string name="reprotect_update">Обновить</string>
+    <string name="reprotect_later">Позже</string>
+    <string name="reprotect_wrong">Неверный пароль</string>
+    <string name="reprotect_memory">Не хватает памяти. Закройте другие приложения и попробуйте снова.</string>
+    <string name="reprotect_offline">Нет связи. Попробуйте, когда появится сеть</string>
+    <string name="reprotect_needed_cd">Нужно обновить защиту копии</string>
     <!-- notifications (M5, D61/D62) -->
     <string name="settings_notifications_section">Уведомления</string>
     <string name="settings_notifications">Уведомления</string>

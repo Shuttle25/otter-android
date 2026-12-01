@@ -38,7 +38,20 @@ class BackupKeysTest {
         assertNull(BackupKeys.Profile.match(65536, 1, 1, 16))
         assertNull(BackupKeys.Profile.match(65536, 3, 4, 16))
         assertNull(BackupKeys.Profile.match(65536, 3, 1, 8))
-        assertEquals(BackupKeys.Profile.P1, BackupKeys.Profile.CURRENT)
         assertThrows(IllegalArgumentException::class.java) { BackupKeys.derive("x", ByteArray(15), BackupKeys.Profile.P1) }
+    }
+
+    /** D168: profile 2 (128 MiB, t 4, p 1) is in the fixed table and is what new passwords use; near misses are refused. */
+    @Test fun p2Matches() {
+        val p2 = BackupKeys.Profile.match(131072, 4, 1, 16)
+        assertEquals("P2", p2?.name)
+        assertEquals(listOf(131072, 4, 1), listOf(p2!!.mKib, p2.t, p2.p))
+        assertEquals(BackupKeys.Profile.P1, BackupKeys.Profile.match(65536, 3, 1, 16)) // old backups still restore
+        assertEquals(p2, BackupKeys.Profile.CURRENT)
+        assertNull(BackupKeys.Profile.match(131072, 3, 1, 16))
+        assertNull(BackupKeys.Profile.match(131072, 4, 2, 16))
+        assertNull(BackupKeys.Profile.match(65536, 4, 1, 16))
+        assertNull(BackupKeys.Profile.match(131072, 4, 1, 15))
+        assertThrows(IllegalArgumentException::class.java) { BackupKeys.derive("x", ByteArray(8), p2) }
     }
 }

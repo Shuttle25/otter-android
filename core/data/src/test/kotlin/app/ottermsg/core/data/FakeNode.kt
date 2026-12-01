@@ -521,6 +521,7 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
         } }
 
         override suspend fun blobCreate(meta: Record): app.ottermsg.proto.v1.BlobStatus { check(); synchronized(lock) {
+            blobCreates++
             failBlobPut?.let { fail(it, "blob refused") }
             val b = verifyUser(meta)
             if (b.type != RecordType.BLOB_META) fail(Status.STATUS_INVALID, "not a blob meta")
@@ -611,7 +612,7 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
             clashCandidates(username)?.let { return (authAnswer ?: { a -> a })(BackupAuthResponse.newBuilder().addAllCandidates(it).build()) }
             val m = backupByName(username)?.second
             val answer = if (m != null) BackupAuthResponse.newBuilder().setSalt(m.salt).setKdfMKib(m.kdfMKib).setKdfT(m.kdfT).setKdfP(m.kdfP).build()
-            else BackupAuthResponse.newBuilder().setSalt(bs(fakeSalt(username))).setKdfMKib(65536).setKdfT(3).setKdfP(1).build()
+            else BackupAuthResponse.newBuilder().setSalt(bs(fakeSalt(username))).setKdfMKib(131072).setKdfT(4).setKdfP(1).build() // P2 (D168)
             return (authAnswer ?: { it })(answer)
         } }
 
@@ -633,6 +634,7 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
         } }
 
         override suspend fun backupPublish(meta: Record) { check(); synchronized(lock) {
+            backupPublishes++
             val b = verifyUser(meta)
             if (b.type != RecordType.BACKUP_META || !b.author.toByteArray().contentEquals(me())) fail(Status.STATUS_INVALID, "not the author's backup meta")
             val m = BackupMeta.parseFrom(b.payload)
@@ -644,7 +646,9 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
                 if (blob.author != b.author.hex() || !blob.meta.persistent) fail(Status.STATUS_INVALID, "not the author's persistent blob")
             }
             val cur = backups[b.author.hex()]
-            if (cur != null && cur.second.version >= m.version) return // latest version wins (D50)
+            // latest version wins (D50); an equal version (a newer decoy, D168) wins by created_ms, like the Go node
+            if (cur != null && (cur.second.version > m.version ||
+                    cur.second.version == m.version && RecordBody.parseFrom(cur.first.body).createdMs >= b.createdMs)) return
             backups[b.author.hex()] = meta to m
             if (cur != null && cur.second.version > 0 && cur.second.blobKey != m.blobKey) {
                 blobs.remove(cur.second.blobKey.hex()); goneBlobs += cur.second.blobKey.hex()
@@ -674,6 +678,9 @@ class FakeNode(private val clock: () -> Long, val nodeId: ByteArray = ByteArray(
     @Volatile var fetchAnswer: ((BackupFetchResponse) -> BackupFetchResponse)? = null
     /** Rewrites every directory answer. */
     @Volatile var directoryAnswer: ((List<Record>) -> List<Record>)? = null
+    /** blob.create and backup.publish calls received (anything a backup run sends). */
+    @Volatile var blobCreates = 0; private set
+    @Volatile var backupPublishes = 0; private set
     /** backup.fetch calls received (an auth_secret left the phone). */
     @Volatile var backupFetches = 0; private set
     private val authFailures = HashMap<String, MutableList<Long>>()

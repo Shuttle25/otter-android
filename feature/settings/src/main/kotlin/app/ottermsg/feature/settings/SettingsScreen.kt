@@ -77,11 +77,17 @@ class SettingsViewModel internal constructor(
     private val saveScreenSecure: suspend (Boolean) -> Unit = {}, themeMode: Flow<Int> = emptyFlow(),
     listed: Flow<Boolean> = emptyFlow(), private val saveListed: suspend (Boolean) -> Unit = {},
     saver: Flow<Boolean> = emptyFlow(), private val saveSaver: suspend (Boolean) -> Unit = {},
+    needsReprotect: Flow<Boolean> = emptyFlow(),
 ) : ViewModel() {
-    @Inject constructor(accounts: AccountRepository, sync: SyncEngine, settings: AppSettings, profile: ProfileRepository) :
+    @Inject constructor(accounts: AccountRepository, sync: SyncEngine, settings: AppSettings, profile: ProfileRepository,
+                        backups: BackupControl) :
         this(accounts.account, sync.connection, settings.observeCallsRelayOnly(), { settings.setCallsRelayOnly(it) },
             settings.observeAppLockOn(), settings.observeScreenSecure(), { settings.setScreenSecure(it) }, settings.observeThemeMode(),
-            settings.observeCatalogListed(), { profile.setListed(it) }, settings.observeVideoSaver(), { settings.setVideoSaver(it) })
+            settings.observeCatalogListed(), { profile.setListed(it) }, settings.observeVideoSaver(), { settings.setVideoSaver(it) },
+            backups.needsReprotect)
+
+    /** «Резервная копия» row dot (D168): the backup still needs «Обновите защиту копии». */
+    val backupNeedsUpdate: StateFlow<Boolean> = needsReprotect.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** «Звонки только через сервер» (D79), on by default. */
     val callsRelayOnly: StateFlow<Boolean> = relayOnly.stateIn(viewModelScope, SharingStarted.Eagerly, true)
@@ -117,6 +123,7 @@ data class SettingsUi(
     val profile: ProfileHeader? = null, val connection: ConnectionState = ConnectionState.Connecting,
     val relayOnly: Boolean = true, val appLockOn: Boolean = false, val screenSecure: Boolean = false, val themeMode: Int = 0,
     val catalogListed: Boolean = false, val saver: Boolean = false, val fsiBlocked: Boolean = false,
+    val backupNeedsUpdate: Boolean = false,
 )
 
 /** Settings: one plain list of rows, no section headers (owner 2026-11-16). */
@@ -132,6 +139,7 @@ fun SettingsRoute(onBack: () -> Unit, onInvite: () -> Unit, onProfile: () -> Uni
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
     val catalogListed by vm.catalogListed.collectAsStateWithLifecycle()
     val saver by vm.videoSaver.collectAsStateWithLifecycle()
+    val backupNeedsUpdate by vm.backupNeedsUpdate.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Re-read on every resume: the member may come back from Android's settings with full-screen ringing allowed.
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -139,7 +147,7 @@ fun SettingsRoute(onBack: () -> Unit, onInvite: () -> Unit, onProfile: () -> Uni
         Build.VERSION.SDK_INT >= 34 && !NotificationManagerCompat.from(context).canUseFullScreenIntent()
     }
     val ui = SettingsUi(account?.let { ProfileHeader(it.displayName, it.username, it.userId) }, connection, relayOnly, appLockOn,
-        screenSecure, themeMode, catalogListed, saver, fsiBlocked)
+        screenSecure, themeMode, catalogListed, saver, fsiBlocked, backupNeedsUpdate)
     SettingsScreen(ui, onBack, onInvite, onProfile, onPhotos, onBackup, onNotifications, onNetwork, onAppLock, onAppearance, onPhrase,
         versionText, onScreenSecure = vm::setScreenSecure, onCatalogListed = vm::setCatalogListed, onRelayOnly = vm::setCallsRelayOnly,
         onSaver = vm::setVideoSaver, onFsiFix = {
@@ -171,7 +179,9 @@ internal fun SettingsScreen(
             SecurityRows(ui.appLockOn, onAppLock, ui.screenSecure, onScreenSecure)
             SwitchRow(stringResource(R.string.settings_catalog_listed), stringResource(R.string.settings_catalog_listed_sub),
                 ui.catalogListed, onCatalogListed, icon = Icons.Outlined.TravelExplore)
-            OtterSettingsRow(stringResource(R.string.settings_backup), icon = Icons.Outlined.CloudDone, onClick = onBackup)
+            // D168: a dot while the backup needs «Обновите защиту копии»; the backup screen then opens the dialog
+            OtterSettingsRow(stringResource(R.string.settings_backup), icon = Icons.Outlined.CloudDone, onClick = onBackup,
+                dot = if (ui.backupNeedsUpdate) stringResource(R.string.reprotect_needed_cd) else null)
             OtterSettingsRow(stringResource(R.string.settings_phrase), icon = Icons.Outlined.Key, onClick = onPhrase)
             val online = ui.connection as? ConnectionState.Online
             // label and transport only (never the address); the row opens «Состояние сети» (D123)

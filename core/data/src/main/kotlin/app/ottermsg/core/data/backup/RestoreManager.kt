@@ -53,6 +53,8 @@ sealed class RestoreError : Exception() {
     data object UnknownAccount : RestoreError() { private fun readResolve(): Any = UnknownAccount }
     data object Corrupt : RestoreError() { private fun readResolve(): Any = Corrupt }
     data object Network : RestoreError() { private fun readResolve(): Any = Network }
+    /** D168: no room for the key derivation (P2 needs 128 MiB). */
+    data object Memory : RestoreError() { private fun readResolve(): Any = Memory }
 }
 
 /** Seam for the onboarding ViewModel tests. */
@@ -154,7 +156,9 @@ class RestoreManager @Inject constructor(
         if (auth.candidatesCount > 0) throw RestoreError.WrongPassword
         // C1: the node's numbers only select one of our profiles; anything else ends here, before the password is used
         val profile = BackupKeys.Profile.match(auth.kdfMKib, auth.kdfT, auth.kdfP, auth.salt.size()) ?: throw RestoreError.Corrupt
-        val keys = withContext(Dispatchers.Default) { derive(password, auth.salt.toByteArray(), profile) }
+        val keys = withContext(Dispatchers.Default) {
+            try { derive(password, auth.salt.toByteArray(), profile) } catch (e: OutOfMemoryError) { throw RestoreError.Memory }
+        }
         val res = api.backupFetch(username, keys.authSecret)
         val metaBody = RecordBody.parseFrom(res.backupMeta.body)
         val meta = BackupMeta.parseFrom(metaBody.payload)

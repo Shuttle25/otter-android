@@ -152,6 +152,7 @@ class OnboardingViewModel @Inject constructor(private val registration: Registra
             RestoreError.Corrupt -> R.string.onb_restore_err_corrupt
             RestoreError.BadLink -> R.string.onb_invite_invalid
             RestoreError.Network -> R.string.onb_restore_err_network
+            RestoreError.Memory -> R.string.onb_restore_err_memory
             else -> R.string.onb_err_unknown
         }
 
