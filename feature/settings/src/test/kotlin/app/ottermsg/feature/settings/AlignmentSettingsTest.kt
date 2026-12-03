@@ -113,8 +113,8 @@ class AlignmentSettingsTest {
             NotificationsScreen(NotificationsUi(PushMode.SAVER, enabled = true, googleWake = false), systemOn = false,
                 onBack = {}, onEnabled = {}, onSystem = {})
         } }
-        // mode, blocked, show, Google wake, wake-off warning, system settings: all after a 24 dp icon + 16 dp gap
-        near(oneTextLine(6), 56.dp, 0.5.dp)
+        // fast status, saver mode, blocked, show, Google wake, wake-off warning, system settings: after a 24 dp icon + 16 dp gap
+        near(oneTextLine(7), 56.dp, 0.5.dp)
         trailingOnGutter(3)
     }
 
@@ -134,8 +134,12 @@ class AlignmentSettingsTest {
             PhotoStorageScreen(Settings.AUTO_WIFI, save = false, sizes = 5_000L to 123_000L, onBack = {}, onAuto = {},
                 onSave = {}, onClear = {})
         } }
-        // three radio rows, the gallery switch, the cache size, the stored size
-        near(oneTextLine(6), 56.dp, 0.5.dp)
+        // three radio rows start after the radio button; the gallery switch, the cache and the stored rows start on the
+        // gutter, like the section headers (F7)
+        val rows = compose.allBounds("row_text")
+        assertEquals(6, rows.size)
+        rows.take(3).forEach { near(it.left, 56.dp, 0.5.dp) }
+        rows.drop(3).forEach { near(it.left, 16.dp, 0.5.dp) }
         trailingOnGutter(1)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/m14_photostorage.png")
     }

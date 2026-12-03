@@ -35,6 +35,7 @@ import app.ottermsg.core.data.push.PushMonitor
 import app.ottermsg.core.data.push.PushSwitches
 import app.ottermsg.core.data.settings.Settings as AppSettings
 import app.ottermsg.core.ui.components.OtterSettingsRow
+import app.ottermsg.core.ui.components.OtterStatusRow
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.components.SwitchRow
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -91,13 +92,12 @@ fun NotificationsScreen(
         val u = ui ?: return@Scaffold
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             val fast = u.mode == PushMode.FAST
-            OtterSettingsRow(stringResource(if (fast) R.string.notif_mode_fast else R.string.notif_mode_saver),
-                subtitle = stringResource(when {
-                    fast -> R.string.notif_mode_fast_hint
-                    !u.googleWake -> R.string.notif_mode_saver_off_hint
-                    else -> R.string.notif_mode_saver_hint
-                }),
-                icon = if (fast) Icons.Outlined.NotificationsActive else Icons.Outlined.BatterySaver)
+            // «Быстрые уведомления» is a status (F6): working in FAST mode, unavailable in battery-saver mode.
+            OtterStatusRow(stringResource(R.string.notif_mode_fast), stringResource(if (fast) R.string.notif_status_on else R.string.notif_status_off),
+                icon = Icons.Outlined.NotificationsActive)
+            if (!fast) OtterSettingsRow(stringResource(R.string.notif_mode_saver),
+                subtitle = stringResource(if (!u.googleWake) R.string.notif_mode_saver_off_hint else R.string.notif_mode_saver_hint),
+                icon = Icons.Outlined.BatterySaver)
             if (!systemOn) OtterSettingsRow(stringResource(R.string.notif_blocked), icon = Icons.Outlined.NotificationsOff)
             SwitchRow(stringResource(R.string.notif_show), null, u.enabled, onEnabled, icon = Icons.Outlined.Notifications)
             SwitchRow(stringResource(R.string.notif_google_wake), stringResource(R.string.notif_google_wake_hint), u.googleWake, onGoogleWake,
