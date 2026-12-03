@@ -11,6 +11,12 @@ class AnchoredMenuPositionTest {
     private val popup = IntSize(400, 300)
     private val gap = 24
 
+    // F5 (D170): below the anchor first (the menu's top just under it), above only when there is no room below.
+    @Test fun roomBelowOpensBelowRightAligned() {
+        val bubble = IntRect(left = 600, top = 1200, right = 1050, bottom = 1300)
+        assertEquals(IntOffset(1050 - 400, 1300 + 24), anchoredMenuOffset(bubble, window, popup, alignEnd = true, gapPx = gap))
+    }
+
     @Test fun outgoingNearBottomOpensAboveRightAligned() {
         val bubble = IntRect(left = 600, top = 2000, right = 1050, bottom = 2150)
         assertEquals(IntOffset(1050 - 400, 2000 - 24 - 300), anchoredMenuOffset(bubble, window, popup, alignEnd = true, gapPx = gap))
@@ -18,7 +24,7 @@ class AnchoredMenuPositionTest {
 
     @Test fun incomingAlignsToStart() {
         val bubble = IntRect(left = 30, top = 1200, right = 500, bottom = 1300)
-        assertEquals(IntOffset(30, 1200 - 24 - 300), anchoredMenuOffset(bubble, window, popup, alignEnd = false, gapPx = gap))
+        assertEquals(IntOffset(30, 1300 + 24), anchoredMenuOffset(bubble, window, popup, alignEnd = false, gapPx = gap))
     }
 
     @Test fun bubbleAtTopOpensBelow() {
@@ -26,9 +32,9 @@ class AnchoredMenuPositionTest {
         assertEquals(IntOffset(30, 250 + 24), anchoredMenuOffset(bubble, window, popup, alignEnd = false, gapPx = gap))
     }
 
-    @Test fun tallBubbleGoesToTop() {
+    @Test fun tallBubbleGoesToWindowBottom() { // fits neither side: overlaps the bubble at the bottom, never over the top bar
         val bubble = IntRect(left = 30, top = 200, right = 500, bottom = 2300)
-        assertEquals(IntOffset(30, 0), anchoredMenuOffset(bubble, window, popup, alignEnd = false, gapPx = gap))
+        assertEquals(IntOffset(30, 2400 - 300), anchoredMenuOffset(bubble, window, popup, alignEnd = false, gapPx = gap))
     }
 
     @Test fun narrowWindowClampsX() {
