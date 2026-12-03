@@ -62,6 +62,7 @@ fun ChatListRoute(myName: String, mySeed: ByteArray, onOpen: (Long) -> Unit, onN
     val state by vm.state.collectAsStateWithLifecycle()
     val names by vm.names.collectAsStateWithLifecycle()
     val connection by vm.connection.collectAsStateWithLifecycle()
+    val outdated by vm.outdated.collectAsStateWithLifecycle()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -73,6 +74,10 @@ fun ChatListRoute(myName: String, mySeed: ByteArray, onOpen: (Long) -> Unit, onN
                     }
                 })
                 ConnectionBanner(connection)
+                outdated?.let { o ->
+                    val newsId = (state as? ChatListState.Content)?.rows?.firstOrNull { it.news }?.id
+                    OutdatedBanner(onUpdate = if (o.hasUpdate && newsId != null) ({ onOpen(newsId) }) else null)
+                }
             }
         },
         floatingActionButton = {

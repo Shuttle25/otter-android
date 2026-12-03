@@ -40,7 +40,7 @@ class AccountRevokedTest {
         b.register(a.invites.create().link, "Боря", "borya").getOrThrow()
         a.offline()
         val s = node.connect()
-        s.login(b.me.userId, b.me.accountKey)
+        s.login(b.me.userId, b.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE)
         b.directory.sync(s) // A confirmed by the directory (C23)
         s.close()
         val local = b.messages.sendText(b.messages.conversationWith(a.me.userId), "привет")!!
@@ -129,7 +129,7 @@ class AccountRevokedTest {
     @Test fun revokedSendAloneIsNotFinal() = runBlocking {
         val local = setup()
         val s = node.connect()
-        s.login(b.me.userId, b.me.accountKey)
+        s.login(b.me.userId, b.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE)
         node.failSend = Status.STATUS_REVOKED // one node says so: the message waits, the engine decides
         b.outbox.drainOnce(s)
         assertEquals(MessageStatus.PENDING, b.db.messageDao().get(local)!!.status)

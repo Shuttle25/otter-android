@@ -64,7 +64,7 @@ class InstallGuardTest {
     @Test fun signedNewerInstallSupersedesThisPhone() = runBlocking<Unit> {
         a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
         a.online(); a.offline()
-        val other = node.connect().apply { login(a.me.userId, a.me.accountKey) }
+        val other = node.connect().apply { login(a.me.userId, a.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         other.publishInstall(install(77, a.settings.installedMs() + 1000))
         a.online()
         assertTrue(a.settings.superseded())

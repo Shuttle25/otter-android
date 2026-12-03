@@ -42,7 +42,7 @@ class NewsApiTest {
     private suspend fun api(): RemoteNodeApi {
         val c = g.manifests.candidates(true).first()
         val api = RemoteNodeApi(RpcClient(FakeNodeTransport(node).connect(c), scope), clock::now)
-        api.login(g.me.userId, g.me.accountKey)
+        api.login(g.me.userId, g.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE)
         return api
     }
 

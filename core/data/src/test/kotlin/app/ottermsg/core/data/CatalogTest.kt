@@ -22,7 +22,7 @@ class CatalogTest {
     @After fun close() { g.close(); others.forEach { it.close() } }
 
     private suspend fun catalog() = g.db.contactDao().observeCatalog().first().map { it.username }.toSet()
-    private suspend fun TestGraph.login() = node.connect().also { it.login(me.userId, me.accountKey) }
+    private suspend fun TestGraph.login() = node.connect().also { it.login(me.userId, me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
 
     @Test fun showsOnlyRelatedAndListed() = runBlocking {
         g.register(node.bootstrapLink(), "Я", "me_user").getOrThrow()

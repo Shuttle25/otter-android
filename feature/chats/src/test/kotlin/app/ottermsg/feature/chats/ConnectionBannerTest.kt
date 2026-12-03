@@ -20,7 +20,7 @@ private object FakeApi : NodeApi {
     override val events = kotlinx.coroutines.flow.emptyFlow<app.ottermsg.proto.v1.Event>()
     override suspend fun hello() = TODO()
     override suspend fun register(req: app.ottermsg.proto.v1.RegisterRequest) = TODO()
-    override suspend fun login(userId: ByteArray, account: app.ottermsg.core.crypto.Ed25519.KeyPair): app.ottermsg.proto.v1.LoginResponse = TODO()
+    override suspend fun login(userId: ByteArray, account: app.ottermsg.core.crypto.Ed25519.KeyPair, appVersion: Int, client: app.ottermsg.proto.v1.ClientKind): app.ottermsg.proto.v1.LoginResponse = TODO()
     override suspend fun manifest() = TODO()
     override suspend fun directory() = TODO()
     override suspend fun uploadPrekeys(record: app.ottermsg.proto.v1.Record) = TODO()

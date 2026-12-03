@@ -5,6 +5,31 @@ Design decisions are numbered `Dnnn` in [otter-docs](https://github.com/Shuttle2
 milestones are in `09-roadmap.md`. The matching node changes are in
 [otter-server/CHANGELOG.md](https://github.com/Shuttle25/otter-server/blob/main/CHANGELOG.md).
 
+## 0.20.0 (24) — 2026-12-01 — M17 security pass (server 0.14.0)
+
+- Signed prekey rotation (D163): every 7 days the phone makes a new signed prekey and a new Kyber prekey and publishes
+  them; replaced ones are kept 30 days for messages already on their way. Registration, restore and «Этот телефон
+  снова главный» start again at id 1. The desktop rotates the same way (shared engine).
+- Frame guard (D164): every connection to a node (pinned and unpinned WSS, plain `ws://`, both layers of the restore
+  tunnel) reads WebSocket frame headers as they arrive and drops the connection before a frame over 4 MiB is read
+  («Журнал подключений»: `limit: frame`). After a failed upgrade at most 64 KiB more are read (`limit: http`); node
+  connections are never reused.
+- Version at login and outdated banner (D165): the app sends its versionCode and client kind at login (nodes keep
+  counts only). When the network's minimum app version is above this one, the chat list shows «Приложение устарело
+  для этой сети» with «Обновить» (opens «Новости Выдры», shown when a newer APK is offered); the app keeps working.
+- Argon2 profile 2 (D168): new and changed backup passwords use 128 MiB, t 4. A phone with only a decoy republishes it
+  once with the new numbers. A phone with an older backup asks once «Обновите защиту копии» (password checked first,
+  then a new backup); after «Позже» the «Резервная копия» row shows a dot and the same action. Out of memory during
+  the derivation shows «Недостаточно памяти для защиты копии» / «Недостаточно памяти для восстановления». One
+  `otter-kdf` log line per derivation (time and heap, no secrets).
+- Notes:
+  - Restoring a backup made with 0.20.0 needs app 0.20.0 (older apps refuse the new numbers as «Копия повреждена»).
+  - Registration is refused when the phone's clock is more than 5 minutes ahead of the node (server 0.14.0 checks
+    the new prekeys' time, as it already did for every later upload).
+  - The app requests a large heap (`android:largeHeap`), since profile 2 needs about 135 MiB of Java heap.
+  - Desktop backups stay P1 until a new password is set there: the desktop has no «Обновите защиту копии» prompt.
+- Room unchanged (v15, key–value settings only). Needs server 0.14.0 on every node first.
+
 ## 0.19.0 (23) — 2026-11-30 — M16 profile photos
 
 - Profile photos (D162): Settings → Профиль → camera badge → «Выбрать фото» / «Сделать фото» / «Удалить фото»; the M14

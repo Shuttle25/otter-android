@@ -107,7 +107,7 @@ class SigCutoverTest {
     }
 
     private suspend fun deliver(rec: Record) {
-        val s = node.connect().also { it.login(g.me.userId, g.me.accountKey) }
+        val s = node.connect().also { it.login(g.me.userId, g.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         g.receiver.handle(s, listOf(rec))
         s.close()
     }

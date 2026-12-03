@@ -28,7 +28,7 @@ class PushSwitchesTest {
 
     private suspend fun setup(): Pair<PushSwitches, FakeTokens> {
         g.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
-        val api = node.connect().also { it.login(g.me.userId, g.me.accountKey) }
+        val api = node.connect().also { it.login(g.me.userId, g.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         val src = FakeTokens()
         return PushSwitches(g.settings, PushRegistrar(g.accounts, g.settings, g.clock), OnlineApi { api }, src) to src
     }

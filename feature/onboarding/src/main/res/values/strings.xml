@@ -64,4 +64,5 @@
     <string name="onb_restore_err_unknown">Аккаунт с такими словами не найден в этой сети</string>
     <string name="onb_restore_err_corrupt">Копия повреждена. Попробуйте ещё раз позже</string>
     <string name="onb_restore_err_network">Нет связи с сервером</string>
+    <string name="onb_restore_err_memory">Недостаточно памяти для восстановления</string>
 </resources>

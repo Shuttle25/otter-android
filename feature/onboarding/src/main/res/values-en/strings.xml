@@ -64,4 +64,5 @@
     <string name="onb_restore_err_unknown">No account with these words in this network</string>
     <string name="onb_restore_err_corrupt">The backup is damaged. Try again later</string>
     <string name="onb_restore_err_network">Can\'t reach the server</string>
+    <string name="onb_restore_err_memory">Not enough memory to restore</string>
 </resources>

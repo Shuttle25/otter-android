@@ -50,8 +50,8 @@ class CallSignalingTest {
         a.online()
         b.register(a.invites.create().link, "Боря", "borya").getOrThrow()
         a.offline()
-        val sa = node.connect().also { it.login(a.me.userId, a.me.accountKey) }
-        val sb = node.connect().also { it.login(b.me.userId, b.me.accountKey) }
+        val sa = node.connect().also { it.login(a.me.userId, a.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
+        val sb = node.connect().also { it.login(b.me.userId, b.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         b.directory.sync(sb) // the inviter from the link is used only once the directory confirms it (C23)
         a.directory.sync(sa) // not left to the background sync that a.offline() may have cut short
         return sa to sb

@@ -53,6 +53,8 @@ sealed class RestoreError : Exception() {
     data object UnknownAccount : RestoreError() { private fun readResolve(): Any = UnknownAccount }
     data object Corrupt : RestoreError() { private fun readResolve(): Any = Corrupt }
     data object Network : RestoreError() { private fun readResolve(): Any = Network }
+    /** D168: no room for the key derivation (P2 needs 128 MiB). */
+    data object Memory : RestoreError() { private fun readResolve(): Any = Memory }
 }
 
 /** Seam for the onboarding ViewModel tests. */
@@ -73,6 +75,7 @@ class RestoreManager @Inject constructor(
     private val accounts: AccountRepository, private val settings: Settings, private val clock: Clock,
     @param:AllowPlaintext private val allowPlaintext: Boolean,
     private val fileCheck: app.ottermsg.core.data.media.FileShareCheck,
+    private val installed: app.ottermsg.core.data.news.InstalledVersion, private val identity: app.ottermsg.core.data.sync.RuntimeClientIdentity,
 ) : Restorer {
     /** Key derivation; tests swap in cheap parameters (the profile's numbers are ignored then). */
     internal var derive: (String, ByteArray, BackupKeys.Profile) -> BackupKeys.Keys = { pw, salt, p -> BackupKeys.derive(pw, salt, p) }
@@ -153,7 +156,9 @@ class RestoreManager @Inject constructor(
         if (auth.candidatesCount > 0) throw RestoreError.WrongPassword
         // C1: the node's numbers only select one of our profiles; anything else ends here, before the password is used
         val profile = BackupKeys.Profile.match(auth.kdfMKib, auth.kdfT, auth.kdfP, auth.salt.size()) ?: throw RestoreError.Corrupt
-        val keys = withContext(Dispatchers.Default) { derive(password, auth.salt.toByteArray(), profile) }
+        val keys = withContext(Dispatchers.Default) {
+            try { derive(password, auth.salt.toByteArray(), profile) } catch (e: OutOfMemoryError) { throw RestoreError.Memory }
+        }
         val res = api.backupFetch(username, keys.authSecret)
         val metaBody = RecordBody.parseFrom(res.backupMeta.body)
         val meta = BackupMeta.parseFrom(metaBody.payload)
@@ -199,7 +204,7 @@ class RestoreManager @Inject constructor(
         val account = SeedKeys.accountKeyPair(seed)
         val userId = Ids.id16(account.publicKey)
         val entry = connector.withNode(Endpoints.candidates(net.manifest, allowPlaintext)) { api ->
-            try { api.login(userId, account) } catch (e: RpcException) {
+            try { api.login(userId, account, installed.code(), identity.kind()) } catch (e: RpcException) {
                 if (e.status == Status.STATUS_UNAUTHORIZED || e.status == Status.STATUS_RETRY_LATER) throw RestoreError.UnknownAccount
                 throw e
             }

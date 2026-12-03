@@ -111,7 +111,10 @@ class NodeSelector(
 
     private suspend fun failed(c: Candidate, err: Throwable?) {
         stats.failure(c.key, clock())
-        netLog.add(NetLogEntry(c.label, c.logName(), classify(err ?: HandshakeFailed("unknown"), 0), err?.message ?: ""))
+        // A receive limit broken before hello (D164: the frame guard can fire right after the upgrade) is logged like one after it.
+        val over = err.oversize()
+        netLog.add(if (over != null) NetLogEntry(c.label, c.logName(), FailureClass.RESET, "limit: ${over.message}")
+            else NetLogEntry(c.label, c.logName(), classify(err ?: HandshakeFailed("unknown"), 0), err?.message ?: ""))
     }
 
     private suspend fun succeeded(c: Candidate, rttMs: Long) {

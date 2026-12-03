@@ -41,7 +41,7 @@ class ForgedEnvelopeTest {
     }
 
     private suspend fun handOver(forged: app.ottermsg.proto.v1.Record) {
-        val s = node.connect().also { it.login(a.me.userId, a.me.accountKey) }
+        val s = node.connect().also { it.login(a.me.userId, a.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         a.receiver.handle(s, listOf(forged))
         s.close()
         assertEquals("a forged copy must not be acknowledged", 1, node.mailbox(a.me.userId).size)
@@ -72,7 +72,7 @@ class ForgedEnvelopeTest {
         val body = RecordBody.parseFrom(real.body)
         val key = body.author.toByteArray() + body.id.toByteArray()
         a.db.seenEnvelopeDao().delete(key) // as if the process died between decrypt and commit
-        val s = node.connect().also { it.login(a.me.userId, a.me.accountKey) }
+        val s = node.connect().also { it.login(a.me.userId, a.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         a.receiver.handle(s, listOf(real))
         s.close()
         assertEquals(listOf("настоящее"), a.thread(b).map { it.body })

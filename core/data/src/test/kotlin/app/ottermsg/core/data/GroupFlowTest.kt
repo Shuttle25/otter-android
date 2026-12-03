@@ -161,7 +161,7 @@ class GroupFlowTest {
         val box = node.mailbox(d.me.userId)
         val fromB = box.filter { author(it).contentEquals(b.me.userId) }
         val fromA = box.filter { author(it).contentEquals(a.me.userId) }
-        val s = node.connect().also { it.login(d.me.userId, d.me.accountKey) }
+        val s = node.connect().also { it.login(d.me.userId, d.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         d.receiver.handle(s, fromB)
         assertEquals(1L, d.version(gid))
         assertEquals(1, d.db.groupDao().pendingUpdates(gid).size)
@@ -202,7 +202,7 @@ class GroupFlowTest {
         }
         val fromB = node.mailbox(c.me.userId).filter { author(it).contentEquals(b.me.userId) }
         val (group, skdm) = fromB.partition { isGroup(it) }
-        val s = node.connect().also { it.login(c.me.userId, c.me.accountKey) }
+        val s = node.connect().also { it.login(c.me.userId, c.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         c.receiver.handle(s, group)
         assertTrue(c.texts(gid).isEmpty())
         assertEquals(1, c.db.groupDao().pendingEnvelopesFrom(b.me.userId).size)

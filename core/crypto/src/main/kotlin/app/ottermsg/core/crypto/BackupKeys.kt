@@ -15,13 +15,15 @@ object BackupKeys {
     /**
      * Client-owned KDF profiles (C1). The numbers a node returns are only an ID: they must equal one of these exactly,
      * or the restore stops before the password is used. A stronger profile is added here and chosen by the phone
-     * ([CURRENT]) when a password is set — never by a node.
+     * ([CURRENT]) when a password is set — never by a node. P2 (D168): 128 MiB, t 4 — new and changed passwords; P1
+     * backups still restore and are re-protected with P2 once the member re-enters the password.
      */
     enum class Profile(val mKib: Int, val t: Int, val p: Int) {
-        P1(65536, 3, 1);
+        P1(65536, 3, 1),
+        P2(131072, 4, 1);
 
         companion object {
-            val CURRENT = P1
+            val CURRENT = P2
             fun match(mKib: Int, t: Int, p: Int, saltLen: Int): Profile? =
                 if (saltLen != SALT_LEN) null else entries.firstOrNull { it.mKib == mKib && it.t == t && it.p == p }
         }
@@ -47,8 +49,19 @@ object BackupKeys {
     /** master = Argon2id(password) with [profile] → 64 bytes; backup_key / auth_secret = HKDF(master, info). */
     fun derive(password: String, salt: ByteArray, profile: Profile): Keys {
         require(salt.size == SALT_LEN) { "salt must be $SALT_LEN bytes" }
-        return derive(password, salt, profile.mKib, profile.t, profile.p)
+        val rt = Runtime.getRuntime()
+        val usedBefore = rt.totalMemory() - rt.freeMemory()
+        val start = System.nanoTime()
+        val keys = derive(password, salt, profile.mKib, profile.t, profile.p)
+        // D168: time and heap of each real derivation (P2 = 128 MiB); never the password, salt or keys. INFO, so a
+        // release build shows it in logcat as is: `adb logcat -s otter-kdf`
+        val usedAfter = rt.totalMemory() - rt.freeMemory()
+        log.info { "otter-kdf profile=${profile.name} ms=${(System.nanoTime() - start) / 1_000_000} " +
+            "heapUsedMiB=${usedBefore shr 20}->${usedAfter shr 20} heapMaxMiB=${rt.maxMemory() shr 20}" }
+        return keys
     }
+
+    private val log: java.util.logging.Logger = java.util.logging.Logger.getLogger("otter-kdf")
 
     /** Raw parameters: only for [derive] with a profile and for tests (cheap parameters). */
     fun derive(password: String, salt: ByteArray, mKib: Int, t: Int, p: Int): Keys {

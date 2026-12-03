@@ -79,11 +79,13 @@ class LiveClient {
     val stats = InMemoryEndpointStats()
     val selector = NodeSelector(transport, stats, clock::now)
     val engine: SyncEngine = SyncEngine(stats, selector, accounts, settings, manifests, directory, receiver, outbox, prekeys, profile, media, scope, true, clock, guard, backups,
-        app.ottermsg.core.data.news.NewsRepository(db, manifests, clock, app.ottermsg.core.data.push.MessageAlerts.NONE, manifests), groupRevocations)
+        app.ottermsg.core.data.news.NewsRepository(db, manifests, clock, app.ottermsg.core.data.push.MessageAlerts.NONE, manifests), groupRevocations,
+        app.ottermsg.core.data.signal.SignedPrekeyRotation(accounts, settings, signal, clock), { 1 }, app.ottermsg.core.data.sync.RuntimeClientIdentity { "Dalvik" })
     val invites = InviteRepository(accounts, settings, db.manifestDao(), engine, clock)
     val registration = Registration(db, TransportConnector(selector), SeedVault(XorWrapper), accounts, settings, clock, allowPlaintext = true)
     val restore = app.ottermsg.core.data.backup.RestoreManager(db, TransportConnector(selector), SeedVault(XorWrapper), accounts, settings, clock,
-        allowPlaintext = true, fileCheck = app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
+        allowPlaintext = true, fileCheck = app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder),
+        installed = { 1 }, identity = app.ottermsg.core.data.sync.RuntimeClientIdentity { "Dalvik" })
 
     /** Before a restore (no manifest stored yet): makes the race start at node [label] of the invite's network. */
     suspend fun preferFor(link: String, label: String?) {

@@ -111,7 +111,7 @@ class FakeNodeTransport(private val node: FakeNode) : Transport {
                     ?: throw RpcException(Status.STATUS_UNAUTHORIZED, "unknown user")
                 if (!Ed25519.verify(pub, AuthMessage.build(node.nodeId, nonce, req.tsMs), req.signature.toByteArray()))
                     throw RpcException(Status.STATUS_UNAUTHORIZED, "bad signature")
-                s.login(user, Ed25519.KeyPair(ByteArray(32), pub)) // FakeNode compares only the public key
+                s.login(user, Ed25519.KeyPair(ByteArray(32), pub), req.appVersion, req.client) // FakeNode compares only the public key
             }
             "manifest.get" -> ManifestResponse.newBuilder().setManifest(s.manifest()).build()
             "directory.sync" -> RecordBatch.newBuilder().addAllRecords(s.directory()).build()

@@ -61,6 +61,8 @@ import app.ottermsg.core.network.ConnectionState
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.components.SecureWindow
 import app.ottermsg.core.ui.theme.Dimens
+import app.ottermsg.feature.settings.backup.ReprotectHost
+import app.ottermsg.feature.settings.backup.ReprotectViewModel
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -72,6 +74,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -85,6 +88,10 @@ interface BackupControl {
     val online: Flow<Boolean>
     suspend fun setPassword(password: String): Int
     suspend fun runNow(): Int
+    /** D168: a real backup still protected with profile P1 («Обновите защиту копии»). */
+    val needsReprotect: Flow<Boolean> get() = flowOf(false)
+    /** D168: re-enter the password; BackupManager.OK / ERR_WRONG_PASSWORD / ERR_OFFLINE / ERR_MEMORY / … */
+    suspend fun reprotect(password: String): Int = BackupManager.ERR_OFF
 }
 
 @Singleton
@@ -93,6 +100,8 @@ class RealBackupControl @Inject constructor(private val backups: BackupManager, 
     override val online = sync.connection.map { it is ConnectionState.Online }
     override suspend fun setPassword(password: String) = backups.setPassword(password)
     override suspend fun runNow() = backups.runNow()
+    override val needsReprotect = backups.needsReprotect
+    override suspend fun reprotect(password: String) = backups.reprotect(password)
 }
 
 @Module
@@ -139,6 +148,7 @@ class BackupViewModel @Inject constructor(private val backups: BackupControl) : 
             BackupManager.OK -> R.string.backup_done
             BackupManager.ERR_OFFLINE -> R.string.backup_offline
             BackupManager.ERR_QUOTA -> R.string.backup_quota
+            BackupManager.ERR_MEMORY -> R.string.reprotect_memory
             else -> R.string.backup_failed
         }
         fun errorText(code: Int): Int? = if (code == BackupManager.OK || code == BackupManager.ERR_WEAK) null else messageFor(code)
@@ -152,7 +162,11 @@ class BackupViewModel @Inject constructor(private val backups: BackupControl) : 
 }
 
 @Composable
-fun BackupRoute(onBack: () -> Unit, vm: BackupViewModel = hiltViewModel()) {
+fun BackupRoute(onBack: () -> Unit, vm: BackupViewModel = hiltViewModel(), reprotect: ReprotectViewModel = hiltViewModel()) {
+    // D168: the «Резервная копия» row with its dot leads here; the dialog opens over the screen while it is needed
+    val needsReprotect by reprotect.needed.collectAsStateWithLifecycle()
+    LaunchedEffect(reprotect) { reprotect.openIfNeeded() }
+    ReprotectHost(reprotect)
     val state by vm.state.collectAsStateWithLifecycle()
     val online by vm.online.collectAsStateWithLifecycle()
     val form by vm.form.collectAsStateWithLifecycle()
@@ -160,13 +174,15 @@ fun BackupRoute(onBack: () -> Unit, vm: BackupViewModel = hiltViewModel()) {
     val context = LocalContext.current
     LaunchedEffect(vm) { vm.message.collect { snackbar.showSnackbar(context.getString(it)) } }
     BackupScreen(state, online, form, snackbar, onBack = { if (form.open) vm.closeForm() else onBack() },
-        onOpenForm = vm::openForm, onPw = vm::onPw, onRepeat = vm::onRepeat, onSubmit = vm::submit, onRunNow = vm::runNow)
+        onOpenForm = vm::openForm, onPw = vm::onPw, onRepeat = vm::onRepeat, onSubmit = vm::submit, onRunNow = vm::runNow,
+        needsReprotect = needsReprotect, onReprotect = reprotect::open)
 }
 
 @Composable
 fun BackupScreen(
     state: BackupState?, online: Boolean, form: BackupViewModel.Form, snackbar: SnackbarHostState, onBack: () -> Unit,
     onOpenForm: () -> Unit, onPw: (String) -> Unit, onRepeat: (String) -> Unit, onSubmit: () -> Unit, onRunNow: () -> Unit,
+    needsReprotect: Boolean = false, onReprotect: () -> Unit = {},
 ) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(snackbar) },
         topBar = { OtterTopBar(stringResource(R.string.backup_title), onBack = onBack) }) { padding ->
@@ -179,7 +195,10 @@ fun BackupScreen(
                     Text(stringResource(R.string.backup_off_text), style = MaterialTheme.typography.bodyLarge)
                     PrimaryButton(stringResource(R.string.backup_enable), enabled = true, onClick = onOpenForm)
                 }
-                state is BackupState.On -> On(state, online, onRunNow, onOpenForm)
+                state is BackupState.On -> {
+                    if (needsReprotect) PrimaryButton(stringResource(R.string.reprotect_title), enabled = !state.running, onClick = onReprotect)
+                    On(state, online, onRunNow, onOpenForm)
+                }
             }
         }
     }

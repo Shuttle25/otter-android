@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
 
@@ -38,7 +39,42 @@ class BackupKeysTest {
         assertNull(BackupKeys.Profile.match(65536, 1, 1, 16))
         assertNull(BackupKeys.Profile.match(65536, 3, 4, 16))
         assertNull(BackupKeys.Profile.match(65536, 3, 1, 8))
-        assertEquals(BackupKeys.Profile.P1, BackupKeys.Profile.CURRENT)
         assertThrows(IllegalArgumentException::class.java) { BackupKeys.derive("x", ByteArray(15), BackupKeys.Profile.P1) }
+    }
+
+    /** D168: profile 2 (128 MiB, t 4, p 1) is in the fixed table and is what new passwords use; near misses are refused. */
+    @Test fun p2Matches() {
+        val p2 = BackupKeys.Profile.match(131072, 4, 1, 16)
+        assertEquals("P2", p2?.name)
+        assertEquals(listOf(131072, 4, 1), listOf(p2!!.mKib, p2.t, p2.p))
+        assertEquals(BackupKeys.Profile.P1, BackupKeys.Profile.match(65536, 3, 1, 16)) // old backups still restore
+        assertEquals(p2, BackupKeys.Profile.CURRENT)
+        assertNull(BackupKeys.Profile.match(131072, 3, 1, 16))
+        assertNull(BackupKeys.Profile.match(131072, 4, 2, 16))
+        assertNull(BackupKeys.Profile.match(65536, 4, 1, 16))
+        assertNull(BackupKeys.Profile.match(131072, 4, 1, 15))
+        assertThrows(IllegalArgumentException::class.java) { BackupKeys.derive("x", ByteArray(8), p2) }
+    }
+
+    /** D168: one INFO line per profile derivation, tag "otter-kdf": time and heap, never the password or salt. */
+    @Test fun derivationLogsTimeAndHeapOnly() {
+        val records = mutableListOf<java.util.logging.LogRecord>()
+        val logger = java.util.logging.Logger.getLogger("otter-kdf")
+        val handler = object : java.util.logging.Handler() {
+            override fun publish(r: java.util.logging.LogRecord) { records += r }
+            override fun flush() {}
+            override fun close() {}
+        }
+        val oldLevel = logger.level
+        logger.level = null; logger.addHandler(handler) // inherited default level (INFO), as on a phone
+        try {
+            val salt = ByteArray(16) { 0x5a }
+            BackupKeys.derive("секретный-пароль", salt, BackupKeys.Profile.P1)
+            assertEquals(1, records.size)
+            val msg = records.single().message
+            assertEquals(java.util.logging.Level.INFO, records.single().level) // INFO: reaches logcat on release builds
+            assertTrue(msg, msg.startsWith("otter-kdf profile=P1 ms=") && "heapUsedMiB=" in msg)
+            assertFalse("секретный" in msg); assertFalse("5a5a" in msg.lowercase())
+        } finally { logger.removeHandler(handler); logger.level = oldLevel }
     }
 }

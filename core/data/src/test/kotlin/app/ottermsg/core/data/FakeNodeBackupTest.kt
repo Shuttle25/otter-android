@@ -53,7 +53,7 @@ class FakeNodeBackupTest {
 
     @Test fun backupLatestWinsFakeSaltGrantAndLimit() = runBlocking<Unit> {
         a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
-        val s = node.connect().apply { login(a.me.userId, a.me.accountKey) }
+        val s = node.connect().apply { login(a.me.userId, a.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         val secret = ByteArray(32) { 1 }
         val salt = ByteArray(16) { 2 }
         val b1 = putBlob(s, ByteArray(10) { 3 })
@@ -85,7 +85,7 @@ class FakeNodeBackupTest {
 
     @Test fun newestInstallWins() = runBlocking<Unit> {
         a.register(node.bootstrapLink(), "Мама", "mama").getOrThrow()
-        val s = node.connect().apply { login(a.me.userId, a.me.accountKey) }
+        val s = node.connect().apply { login(a.me.userId, a.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         val (rid0, inst0) = node.loginInfo(a.me.userId)
         assertEquals(a.settings.installedMs(), inst0)
         val key = SignedPreKey.newBuilder().setId(9).setPublicKey(bs(ByteArray(33))).setSignature(bs(ByteArray(64))).build()
@@ -97,7 +97,7 @@ class FakeNodeBackupTest {
             .setInstalledMs(inst0).build().toByteArray())) // the replaced phone refills late
         assertEquals(rid0 + 1 to inst0 + 5000, node.loginInfo(a.me.userId))
         val again = node.connect()
-        val r = again.login(a.me.userId, a.me.accountKey)
+        val r = again.login(a.me.userId, a.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE)
         assertEquals(rid0 + 1, r.registrationId); assertEquals(inst0 + 5000, r.installedMs)
     }
 }

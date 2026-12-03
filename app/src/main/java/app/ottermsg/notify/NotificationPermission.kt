@@ -32,12 +32,15 @@ import javax.inject.Inject
  * full-screen notifications, so an incoming call wakes a locked phone. The Settings row stays as the later fix.
  */
 @Composable
-fun NotificationPermissionOnce(vm: PermissionViewModel = hiltViewModel()) {
+fun NotificationPermissionOnce(onFinished: () -> Unit = {}, vm: PermissionViewModel = hiltViewModel()) {
     val context = LocalContext.current
     // Saveable: a recreated activity must keep waiting for a POST_NOTIFICATIONS prompt that is still open.
     var notifPending by rememberSaveable { mutableStateOf(false) }
     var notifDone by rememberSaveable { mutableStateOf(false) }
     var showFsi by rememberSaveable { mutableStateOf(false) }
+    // both prompts answered or not needed: the next start-up prompt may show (D168 «Обновите защиту копии»)
+    var finished by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(finished) { if (finished) onFinished() }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         notifPending = false; notifDone = true
     }
@@ -51,17 +54,17 @@ fun NotificationPermissionOnce(vm: PermissionViewModel = hiltViewModel()) {
     LaunchedEffect(notifDone) {
         if (!notifDone || showFsi) return@LaunchedEffect
         val canUse = Build.VERSION.SDK_INT < 34 || NotificationManagerCompat.from(context).canUseFullScreenIntent()
-        if (vm.shouldAskFullScreenIntent(Build.VERSION.SDK_INT, canUse)) showFsi = true
+        if (vm.shouldAskFullScreenIntent(Build.VERSION.SDK_INT, canUse)) showFsi = true else finished = true
     }
     if (showFsi) FullScreenIntentDialog(
         onAllow = {
-            showFsi = false
+            showFsi = false; finished = true
             if (Build.VERSION.SDK_INT >= 34) runCatching {
                 context.startActivity(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
                     Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         },
-        onLater = { showFsi = false },
+        onLater = { showFsi = false; finished = true },
     )
 }
 

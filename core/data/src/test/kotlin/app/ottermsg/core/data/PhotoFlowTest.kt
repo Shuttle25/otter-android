@@ -179,7 +179,7 @@ class PhotoFlowTest {
         assertTrue("several chunks ($chunks)", chunks >= 3)
         // an earlier session got as far as chunk 0
         val s = node.connect()
-        s.login(a.me.userId, a.me.accountKey)
+        s.login(a.me.userId, a.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE)
         s.blobCreate(Record.parseFrom(att.metaRecord))
         val file = a.files.file(att.file!!)
         s.blobPut(att.blobKey, 0, file.readBytes().copyOfRange(0, 262144))
@@ -222,7 +222,7 @@ class PhotoFlowTest {
         b.offline()                 // no worker of its own: we drive the download through a hostile node
         b.photos.download(id)       // REMOTE → QUEUED
         assertTrue("needs ≥ 2 chunks", b.db.attachmentDao().forMessage(id)!!.size > 256 * 1024)
-        val s = node.connect().also { it.login(b.me.userId, b.me.accountKey) }
+        val s = node.connect().also { it.login(b.me.userId, b.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE) }
         var gets = 0
         val hostile = object : NodeApi by s {
             override suspend fun blobGet(key: ByteArray, index: Int): ByteArray { gets++; return s.blobGet(key, index).let { it.copyOf(it.size - 1) } }

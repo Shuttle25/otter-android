@@ -113,6 +113,7 @@ class TestGraph(
     val groups = GroupRepository(db, accounts, applier, outbox, clock, location)
     val groupRevocations = app.ottermsg.core.data.group.GroupRevocations(db, accounts, groups, applier, settings, clock)
     val prekeys = PrekeyRefill(accounts, settings, signal, clock, db.manifestDao())
+    val rotation = app.ottermsg.core.data.signal.SignedPrekeyRotation(accounts, settings, signal, clock)
     @Volatile var session: FakeNode.Session? = null
     private var sessionScope: CoroutineScope? = null
     val invites = InviteRepository(accounts, settings, db.manifestDao(), { session }, clock)
@@ -126,7 +127,8 @@ class TestGraph(
     }
     val registration get() = Registration(db, connector, SeedVault(XorWrapper), accounts, settings, clock, allowPlaintext = true)
     val restore get() = app.ottermsg.core.data.backup.RestoreManager(db, connector, SeedVault(XorWrapper), accounts, settings, clock, allowPlaintext = true,
-        fileCheck = app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder))
+        fileCheck = app.ottermsg.core.data.media.FileShareCheck(mimes = app.ottermsg.core.data.media.AndroidMimeTypes, thumbs = app.ottermsg.core.data.media.AndroidThumbDecoder),
+        installed = { 1 }, identity = app.ottermsg.core.data.sync.RuntimeClientIdentity { "Dalvik" })
         .apply { derive = { pw, salt, _ -> app.ottermsg.core.crypto.BackupKeys.derive(pw, salt, mKib = 1024, t = 1, p = 1) } }
     /** The engine's own connections (start / acquire) reach [node] through this. */
     val transport = FakeNodeTransport(node)
@@ -141,7 +143,7 @@ class TestGraph(
     private val endpointStats = app.ottermsg.core.network.InMemoryEndpointStats()
     val engine = SyncEngine(endpointStats, app.ottermsg.core.network.NodeSelector(router, endpointStats, clock::now),
         accounts, settings, manifests, directory, receiver, outbox, prekeys, profile, media, scope, true, clock, guard, backups,
-        news, groupRevocations, pushMonitor = pushMonitor)
+        news, groupRevocations, rotation, { 1 }, app.ottermsg.core.data.sync.RuntimeClientIdentity { "Dalvik" }, pushMonitor = pushMonitor)
     val foreground = app.ottermsg.core.data.sync.ForegroundSync({ engine.acquire(SyncEngine.FOREGROUND) },
         { engine.release(SyncEngine.FOREGROUND) }, scope)
     val seed = ByteArray(32).also(SecureRandom()::nextBytes)

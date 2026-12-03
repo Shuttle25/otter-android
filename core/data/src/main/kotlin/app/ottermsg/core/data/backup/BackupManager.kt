@@ -12,6 +12,7 @@ import app.ottermsg.core.data.media.BlobMetaBuilder
 import app.ottermsg.core.data.platform.AppDirs
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.database.OtterDatabase
+import app.ottermsg.core.database.tx
 import app.ottermsg.core.network.NodeApi
 import app.ottermsg.core.network.RpcException
 import app.ottermsg.proto.v1.BackupMeta
@@ -27,6 +28,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.inject.Inject
 import javax.inject.Provider
@@ -51,6 +53,14 @@ class BackupManager @Inject constructor(
     private val mutex = Mutex()
     private val running = MutableStateFlow(false)
 
+    /**
+     * D168: a real backup whose keys come from profile P1 — «Обновите защиту копии» until the member re-enters the
+     * password ([reprotect]) or sets a new one.
+     */
+    val needsReprotect: Flow<Boolean> = combine(settings.observeBackupEnabled(), settings.observeBackupProfile()) { on, p ->
+        on && p == BackupKeys.Profile.P1
+    }
+
     val state: Flow<BackupState> = combine(settings.observeBackupEnabled(), settings.observeBackupLastMs(),
         settings.observeBackupError(), running) { on, last, err, run ->
         if (!on) BackupState.Off else BackupState.On(last, run, err)
@@ -61,12 +71,16 @@ class BackupManager @Inject constructor(
         if (PasswordPolicy.check(password) != PasswordPolicy.Result.OK) return ERR_WEAK
         val salt = BackupKeys.newSalt()
         val profile = BackupKeys.Profile.CURRENT
-        val keys = withContext(Dispatchers.Default) { derive(password, salt, profile) }
+        val keys = derived { derive(password, salt, profile) } ?: return ERR_MEMORY
+        val wrapped = vault.wrap(keys.backupKey + keys.authSecret)
         mutex.withLock {
-            settings.setBackupSalt(salt)
-            settings.setBackupProfile(profile)
-            settings.setBackupSecret(vault.wrap(keys.backupKey + keys.authSecret))
-            settings.setBackupError(0)
+            // salt, profile and secret belong together: one transaction, or a crash leaves a salt the secret doesn't fit
+            db.tx {
+                settings.setBackupSalt(salt)
+                settings.setBackupProfile(profile)
+                settings.setBackupSecret(wrapped)
+                settings.setBackupError(0)
+            }
         }
         return runNow()
     }
@@ -76,6 +90,34 @@ class BackupManager @Inject constructor(
         val api = online.get().current() ?: return ERR_OFFLINE.also { settings.setBackupError(it) }
         return run(api)
     }
+
+    /**
+     * «Обновите защиту копии» (D168): checks [password] against the stored P1 keys (stored salt, P1, constant-time
+     * comparison of auth_secret), then uploads a new backup version with P2 keys and a new salt. Nothing is sent before
+     * the check passes, and the stored keys change only after the new backup is published: a wrong password, no
+     * connection, too little memory or a failed upload leave the P1 backup and the prompt as they were.
+     */
+    suspend fun reprotect(password: String): Int {
+        val wrapped = settings.backupSecret() ?: return ERR_OFF
+        val oldProfile = settings.backupProfile()
+        val oldSalt = settings.backupSalt() ?: return ERR_OFF
+        val check = derived { derive(password, oldSalt, oldProfile) } ?: return ERR_MEMORY
+        val stored = vault.unwrap(wrapped).copyOfRange(32, 64)
+        if (!MessageDigest.isEqual(check.authSecret, stored)) return ERR_WRONG_PASSWORD
+        val api = online.get().current() ?: return ERR_OFFLINE
+        val salt = BackupKeys.newSalt()
+        val profile = BackupKeys.Profile.CURRENT
+        val keys = derived { derive(password, salt, profile) } ?: return ERR_MEMORY
+        return run(api, NewKeys(salt, profile, keys, replaces = wrapped))
+    }
+
+    /** Runs a key derivation off the main thread; null when there is no room for it (P2 needs 128 MiB). */
+    private suspend fun derived(block: () -> BackupKeys.Keys): BackupKeys.Keys? = withContext(Dispatchers.Default) {
+        try { block() } catch (e: OutOfMemoryError) { null }
+    }
+
+    /** Keys for a backup run that become the stored ones only once that backup is published (D168). */
+    private class NewKeys(val salt: ByteArray, val profile: BackupKeys.Profile, val keys: BackupKeys.Keys, val replaces: ByteArray)
 
     /** From each sync session: back up if the last success is older than 24 h; without a backup, make sure of the decoy. */
     suspend fun runIfDue(api: NodeApi) {
@@ -87,10 +129,13 @@ class BackupManager @Inject constructor(
     /**
      * C20: an account without a backup publishes one decoy BACKUP_META (version 0, random salt and verifier, no blob),
      * so every node answers backup.auth for it exactly as for an account with a backup. A real backup replaces it.
-     * A node older than 0.9.0 refuses it (INVALID): tried again next session.
+     * A node older than 0.9.0 refuses it (INVALID): tried again next session. D168: a decoy published with older
+     * numbers (P1, before 0.20.0) is published once more with [BackupKeys.Profile.CURRENT]'s; the newer version-0
+     * meta wins on the nodes by created_ms, and a real backup (version ≥ 1) is never replaced by it.
      */
     internal suspend fun publishDecoyIfNeeded(api: NodeApi) {
-        if (settings.backupDecoyDone() || settings.backupVersion() != 0L) return
+        if (settings.backupVersion() != 0L) return
+        if (settings.backupDecoyDone() && settings.backupDecoyProfile() == BackupKeys.Profile.CURRENT) return
         val me = accounts.require()
         val profile = BackupKeys.Profile.CURRENT
         val meta = BackupMeta.newBuilder().setVersion(0).setSalt(bs(BackupKeys.newSalt()))
@@ -101,6 +146,7 @@ class BackupManager @Inject constructor(
             api.backupPublish(me.sign(RecordCodec.body(RecordType.BACKUP_META, me.userId, meta.toByteArray(),
                 createdMs = clock.now())))
             settings.setBackupDecoyDone(true)
+            settings.setBackupDecoyProfile(profile)
         } catch (e: RpcException) {
             // refused (an older node): next session
         } catch (e: IOException) {
@@ -108,12 +154,16 @@ class BackupManager @Inject constructor(
         }
     }
 
-    private suspend fun run(api: NodeApi): Int = mutex.withLock {
+    /** One backup run with the stored keys, or with [next] (stored only after this backup is published, D168). */
+    private suspend fun run(api: NodeApi, next: NewKeys? = null): Int = mutex.withLock {
         val wrapped = settings.backupSecret() ?: return ERR_OFF
+        // the password was changed while [reprotect] derived its keys: the new password stands
+        // (already re-protected by that change → OK; otherwise a generic failure, the prompt stays)
+        if (next != null && !wrapped.contentEquals(next.replaces)) return if (settings.backupProfile() == BackupKeys.Profile.P1) ERR_NETWORK else OK
         running.value = true
         val file = File(dirs.cache, "backup-${System.nanoTime()}.otb")
         try {
-            val secret = vault.unwrap(wrapped)
+            val secret = next?.let { it.keys.backupKey + it.keys.authSecret } ?: vault.unwrap(wrapped)
             val backupKey = secret.copyOfRange(0, 32); val authSecret = secret.copyOfRange(32, 64)
             val me = accounts.require()
             val id = ByteArray(16).also(SecureRandom()::nextBytes) // fresh per run: nodes collect a failed run's blob (D50)
@@ -137,14 +187,23 @@ class BackupManager @Inject constructor(
                 }
             }
             val version = settings.backupVersion() + 1
-            val profile = settings.backupProfile()
-            val bm = BackupMeta.newBuilder().setVersion(version).setSalt(bs(checkNotNull(settings.backupSalt())))
+            val profile = next?.profile ?: settings.backupProfile()
+            val salt = next?.salt ?: checkNotNull(settings.backupSalt())
+            val bm = BackupMeta.newBuilder().setVersion(version).setSalt(bs(salt))
                 .setKdfMKib(profile.mKib).setKdfT(profile.t).setKdfP(profile.p)
                 .setAuthVerifier(bs(BackupKeys.Keys(backupKey, authSecret).verifier)).setBlobKey(bs(blobKey)).setSize(file.length()).build()
             api.backupPublish(me.sign(RecordCodec.body(RecordType.BACKUP_META, me.userId, bm.toByteArray(), createdMs = clock.now())))
-            settings.setBackupVersion(version)
-            settings.setBackupLastMs(clock.now())
-            settings.setBackupError(0)
+            val newWrapped = next?.let { vault.wrap(secret) }
+            db.tx { // the new keys (D168) and the version they were published with: all or nothing
+                if (next != null) {
+                    settings.setBackupSalt(next.salt)
+                    settings.setBackupProfile(next.profile)
+                    settings.setBackupSecret(checkNotNull(newWrapped))
+                }
+                settings.setBackupVersion(version)
+                settings.setBackupLastMs(clock.now())
+                settings.setBackupError(0)
+            }
             OK
         } catch (e: CancellationException) {
             throw e
@@ -162,5 +221,7 @@ class BackupManager @Inject constructor(
     companion object {
         const val DAY_MS = 86_400_000L
         const val OK = 0; const val ERR_WEAK = 1; const val ERR_OFFLINE = 2; const val ERR_NETWORK = 3; const val ERR_QUOTA = 4; const val ERR_OFF = 5
+        /** D168 [reprotect]: the password does not open the current backup / no room for the key derivation. */
+        const val ERR_WRONG_PASSWORD = 6; const val ERR_MEMORY = 7
     }
 }

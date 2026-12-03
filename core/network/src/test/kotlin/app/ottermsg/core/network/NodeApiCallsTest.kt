@@ -18,6 +18,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NodeApiCallsTest {
+    @Test fun loginSendsVersionAndClient() = runTest {
+        var sent: app.ottermsg.proto.v1.LoginRequest? = null
+        val t = FakeTransport { r ->
+            if (r.method == "auth.login") sent = app.ottermsg.proto.v1.LoginRequest.parseFrom(r.body)
+            ok(app.ottermsg.proto.v1.LoginResponse.getDefaultInstance().toByteString())
+        }
+        val api = RemoteNodeApi(RpcClient(t.connect(cand("x")), backgroundScope))
+        val account = app.ottermsg.core.crypto.Ed25519.keyPairFromSeed(ByteArray(32) { 5 })
+        api.login(ByteArray(16), account, 24, app.ottermsg.proto.v1.ClientKind.PHONE)
+        assertEquals(24, sent!!.appVersion)
+        assertEquals(app.ottermsg.proto.v1.ClientKind.PHONE, sent!!.client)
+        api.login(ByteArray(16), account, 7, app.ottermsg.proto.v1.ClientKind.DESKTOP)
+        assertEquals(7, sent!!.appVersion)
+        assertEquals(app.ottermsg.proto.v1.ClientKind.DESKTOP, sent!!.client)
+    }
+
     @Test fun turnCredentialsAndPushStatus() = runTest {
         val bodies = mutableMapOf<String, ByteString>()
         val t = FakeTransport { r ->

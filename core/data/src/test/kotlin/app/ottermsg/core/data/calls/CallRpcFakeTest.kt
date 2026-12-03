@@ -35,7 +35,7 @@ class CallRpcFakeTest {
     private suspend fun api(login: Boolean = true): RemoteNodeApi {
         val c = g.manifests.candidates(true).first()
         val api = RemoteNodeApi(RpcClient(FakeNodeTransport(node).connect(c), scope), clock::now)
-        if (login) api.login(g.me.userId, g.me.accountKey)
+        if (login) api.login(g.me.userId, g.me.accountKey, 0, app.ottermsg.proto.v1.ClientKind.PHONE)
         return api
     }
 

@@ -36,4 +36,6 @@
     <string name="news_title">Otter News</string>
     <string name="newchat_search">Name or @username</string>
     <string name="newchat_find">Find @%1$s</string>
+    <string name="outdated_banner">This app is out of date for this network</string>
+    <string name="outdated_update">Update</string>
 </resources>

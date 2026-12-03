@@ -3,6 +3,9 @@ package app.ottermsg
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -42,6 +45,7 @@ import app.ottermsg.feature.settings.AppearanceRoute
 import app.ottermsg.feature.settings.RecoveryPhraseRoute
 import app.ottermsg.feature.settings.EditNameRoute
 import app.ottermsg.feature.settings.BackupRoute
+import app.ottermsg.feature.settings.backup.ReprotectPromptOnce
 import app.ottermsg.feature.settings.NetLogRoute
 import app.ottermsg.feature.settings.NetworkStatusRoute
 import app.ottermsg.feature.settings.NotificationsRoute
@@ -114,7 +118,11 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
             OnboardingRoute(onDone = { nav.navigate(Routes.CHATS) { popUpTo(Routes.ONBOARDING) { inclusive = true } } })
         }
         composable(Routes.CHATS) {
-            NotificationPermissionOnce()
+            // D168: «Обновите защиту копии» once, at an app start with the network reachable — after the notification
+            // prompts of this start, so the two dialogs never stack
+            var promptsDone by rememberSaveable { mutableStateOf(false) }
+            NotificationPermissionOnce(onFinished = { promptsDone = true })
+            ReprotectPromptOnce(ready = promptsDone)
             ChatListRoute(
                 myName = me?.displayName.orEmpty(), mySeed = me?.userId ?: ByteArray(0),
                 onOpen = { nav.navigate(Routes.conversation(it)) },

@@ -59,6 +59,15 @@
     <string name="backup_quota">Not enough space on the server</string>
     <string name="backup_failed">Backup failed. We\'ll try again later</string>
     <string name="backup_mismatch">Passwords don\'t match</string>
+    <!-- D168: re-protect the backup (Argon2 profile 2) -->
+    <string name="reprotect_title">Update backup protection</string>
+    <string name="reprotect_text">Enter your backup password again — the backup will be better protected.</string>
+    <string name="reprotect_update">Update</string>
+    <string name="reprotect_later">Later</string>
+    <string name="reprotect_wrong">Wrong password</string>
+    <string name="reprotect_memory">Not enough memory to protect the backup</string>
+    <string name="reprotect_offline">No connection. Try again when you\'re online</string>
+    <string name="reprotect_needed_cd">Backup protection needs an update</string>
     <!-- notifications (M5, D61/D62) -->
     <string name="settings_notifications_section">Notifications</string>
     <string name="settings_notifications">Notifications</string>

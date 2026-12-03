@@ -103,7 +103,7 @@ class BackupManagerTest {
         assertArrayEquals(a.me.userId + ByteArray(16), decoy.blobKey.toByteArray())
         val auth = node.connect().backupAuth("mama")
         assertEquals(decoy.salt, auth.salt)
-        assertEquals(listOf(65536, 3, 1), listOf(auth.kdfMKib, auth.kdfT, auth.kdfP))
+        assertEquals(listOf(131072, 4, 1), listOf(auth.kdfMKib, auth.kdfT, auth.kdfP)) // P2 (D168)
         val phone = TestGraph(node, clock)
         try {
             assertEquals(RestoreError.WrongPassword, phone.restore.withPassword(node.bootstrapLink(), "mama", "любой пароль здесь").exceptionOrNull())

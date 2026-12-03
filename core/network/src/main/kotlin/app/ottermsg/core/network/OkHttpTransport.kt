@@ -19,20 +19,31 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.SocketFactory
+import java.security.KeyStore
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class OkHttpTransport(private val base: OkHttpClient = defaultClient()) : Transport {
+class OkHttpTransport(base: OkHttpClient = defaultClient()) : Transport {
+    /**
+     * D164: node connections are never reused (no idle pool). After an answer that is not `101` the frame guard stops
+     * parsing HTTP and fails the connection after a little more data; a pooled connection could otherwise carry a later
+     * upgrade the guard no longer watches. Every client below derives from this one, so all share the empty pool.
+     */
+    private val base: OkHttpClient = base.newBuilder().connectionPool(noReuse()).build()
     private val clients = ConcurrentHashMap<String, OkHttpClient>()
 
-    /** Unpinned → the base client (system trust); pinned → one derived client per pin set (shared pool). */
+    /** Unpinned → the base client (system trust); pinned → one derived client per pin set (sharing the empty pool). */
     internal fun clientFor(c: Candidate): OkHttpClient {
         if (c.pins.isEmpty()) return base
         return clients.getOrPut(c.pinsKey) {
             val tm = PinnedTrustManager(c.pins)
-            base.newBuilder().sslSocketFactory(tm.sslContext().socketFactory, tm).build()
+            base.newBuilder().sslSocketFactory(GuardedSslSocketFactory(tm.sslContext().socketFactory), tm).build()
         }
     }
 
@@ -71,6 +82,7 @@ class OkHttpTransport(private val base: OkHttpClient = defaultClient()) : Transp
         val via = checkNotNull(c.via)
         require(c.pins.isNotEmpty() && c.url.startsWith("wss://")) { "a tunnel target must be pinned WSS" }
         val queue = LinkedBlockingQueue<ByteArray>()
+        val outerFailure = AtomicReference<Throwable?>()
         val outer = suspendCancellableCoroutine<WebSocket> { cont ->
             val ws = clientFor(via).newWebSocket(Request.Builder().url(via.url).build(), object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -83,37 +95,57 @@ class OkHttpTransport(private val base: OkHttpClient = defaultClient()) : Transp
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null); queue.offer(TunnelSocket.EOF) }
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { queue.offer(TunnelSocket.EOF) }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    outerFailure.set(t)
                     queue.offer(TunnelSocket.EOF)
                     if (cont.isActive) cont.resumeWithException(t)
                 }
             })
             cont.invokeOnCancellation { ws.cancel() }
         }
-        val sock = TunnelSocket(outer, queue)
+        val sock = TunnelSocket(outer, queue, outerFailure::get)
         val used = AtomicBoolean()
         fun once(): Socket = if (used.compareAndSet(false, true)) sock else throw SocketException("tunnel already used")
         val tm = PinnedTrustManager(c.pins)
         val inner = base.newBuilder()
-            .socketFactory(object : SocketFactory() {
+            .socketFactory(GuardedSocketFactory(object : SocketFactory() {
                 override fun createSocket(): Socket = once()
                 override fun createSocket(host: String?, port: Int): Socket = once()
                 override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket = once()
                 override fun createSocket(host: InetAddress?, port: Int): Socket = once()
                 override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket = once()
-            })
+            }))
             .dns { host -> listOf(InetAddress.getByAddress(host, ByteArray(4))) } // never resolve the target (it may be blocked)
             .proxy(Proxy.NO_PROXY)
             .retryOnConnectionFailure(false)
-            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
-            .sslSocketFactory(tm.sslContext().socketFactory, tm)
+            .connectionPool(noReuse())
+            .sslSocketFactory(GuardedSslSocketFactory(tm.sslContext().socketFactory), tm)
             .build()
         return try { openWebSocket(inner, c.url, onEnd = sock::close) } catch (e: Throwable) { sock.close(); throw e }
     }
 
     companion object {
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        /** The base client (unpinned candidates, e.g. CDN; pinned clients derive from it): system trust, guarded (D164). */
+        fun defaultClient(): OkHttpClient = defaultClient(systemTrustManager())
+
+        /** [defaultClient] with another trust (tests: a self-signed "system" CA). */
+        internal fun defaultClient(tm: X509TrustManager): OkHttpClient = OkHttpClient.Builder()
+            .socketFactory(GuardedSocketFactory())
+            .sslSocketFactory(GuardedSslSocketFactory(systemSslContext(tm).socketFactory), tm)
+            .connectionPool(noReuse())
             .connectTimeout(10, TimeUnit.SECONDS).pingInterval(60, TimeUnit.SECONDS)
             .addInterceptor(NoCompression).build()
+
+        /** A pool that keeps no idle connection: each one is closed when its call ends, never reused (D164). */
+        internal fun noReuse() = ConnectionPool(0, 1, TimeUnit.SECONDS)
+
+        /** The platform's default trust (Android: honours network security config), as OkHttp would pick it. */
+        private fun systemTrustManager(): X509TrustManager {
+            val f = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            f.init(null as KeyStore?)
+            return f.trustManagers.filterIsInstance<X509TrustManager>().single()
+        }
+        private fun systemSslContext(tm: X509TrustManager): SSLContext =
+            SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), null) }
     }
 
     /**
