@@ -26,4 +26,9 @@
     <string name="call_open_settings">Настройки</string>
     <string name="call_video_locked">Разблокируйте телефон, чтобы видеть видео</string>
     <string name="call_unlock">Разблокировать</string>
+    <string name="call_cap_mute">Микрофон</string>
+    <string name="call_cap_end">Завершить</string>
+    <string name="call_cap_speaker">Динамик</string>
+    <string name="call_cap_camera">Камера</string>
+    <string name="call_cap_saver">Экономия</string>
 </resources>

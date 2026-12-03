@@ -66,4 +66,23 @@ class CallScreenScreenshotTest {
     @Config(qualifiers = "+w160dp-h284dp")
     @Test fun pipPeerPaused() = capture(inCall.copy(speaker = true, video = VideoUi(cameraButton = CameraButton.ON,
         showLocal = true, notice = VideoNotice.WEAK_LINK)), "pip_peer_paused", pip = true)
+
+    /** M18 task 9: captions under the controls, 360 dp, font 1.3, Russian, dark (the call screen is always dark). */
+    private fun captureM18(ui: CallUi, name: String) {
+        compose.setContent {
+            OtterTheme(ThemeMode.DARK) {
+                CallScreen(ui, onAccept = {}, onDecline = {}, onHangUp = {}, onMute = {}, onSpeaker = {},
+                    remoteVideo = { m -> Box(m.background(Brush.verticalGradient(listOf(Color(0xFF1E3A5F), Color(0xFF2E6B4F))))) })
+            }
+        }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/m18_call_$name.png")
+    }
+
+    @Config(qualifiers = "ru-w360dp-h780dp-xxhdpi", fontScale = 1.3f)
+    @Test fun m18AudioCaptions() = captureM18(inCall.copy(video = VideoUi(cameraButton = CameraButton.OFF)), "audio")
+
+    @Config(qualifiers = "ru-w360dp-h780dp-xxhdpi", fontScale = 1.3f)
+    @Test fun m18VideoCaptions() = captureM18(inCall.copy(speaker = true, video = VideoUi(cameraButton = CameraButton.ON,
+        canSwitch = true, showRemote = true, showLocal = true)), "video")
 }

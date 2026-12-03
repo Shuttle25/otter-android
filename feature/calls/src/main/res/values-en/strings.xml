@@ -26,4 +26,9 @@
     <string name="call_open_settings">Settings</string>
     <string name="call_video_locked">Unlock the phone to see video</string>
     <string name="call_unlock">Unlock</string>
+    <string name="call_cap_mute">Mic</string>
+    <string name="call_cap_end">End</string>
+    <string name="call_cap_speaker">Speaker</string>
+    <string name="call_cap_camera">Camera</string>
+    <string name="call_cap_saver">Data saver</string>
 </resources>

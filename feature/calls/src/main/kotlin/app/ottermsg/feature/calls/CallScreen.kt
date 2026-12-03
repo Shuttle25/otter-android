@@ -22,12 +22,11 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cameraswitch
-import androidx.compose.material.icons.filled.DataSaverOff
-import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material.icons.outlined.DataSaverOn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledIconToggleButton
@@ -56,11 +55,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ottermsg.core.data.calls.CallNotice
 import app.ottermsg.core.ui.callLineText
@@ -151,14 +153,18 @@ fun CallScreen(
                     val top = if (v.cameraButton != CameraButton.HIDDEN) videoCells(v, onCamera, onSwitchCamera, onSaver) else emptyList()
                     ButtonGrid(top, listOf<@Composable () -> Unit>(
                         {
-                            FilledIconToggleButton(checked = ui.muted, onCheckedChange = { onMute() }, modifier = Modifier.size(64.dp)) {
-                                Icon(if (ui.muted) Icons.Filled.MicOff else Icons.Filled.Mic, stringResource(R.string.call_mute))
+                            Captioned(R.string.call_cap_mute, CAPTION_MUTE) {
+                                FilledIconToggleButton(checked = ui.muted, onCheckedChange = { onMute() }, modifier = Modifier.size(64.dp)) {
+                                    Icon(if (ui.muted) Icons.Filled.MicOff else Icons.Filled.Mic, stringResource(R.string.call_mute))
+                                }
                             }
                         },
-                        { RoundButton(Icons.Filled.CallEnd, stringResource(R.string.call_hang_up), HangUpRed, onHangUp) },
+                        { Captioned(R.string.call_cap_end, CAPTION_HANGUP) { RoundButton(Icons.Filled.CallEnd, stringResource(R.string.call_hang_up), HangUpRed, onHangUp) } },
                         {
-                            FilledIconToggleButton(checked = ui.speaker, onCheckedChange = { onSpeaker() }, modifier = Modifier.size(64.dp)) {
-                                Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.call_speaker))
+                            Captioned(R.string.call_cap_speaker, CAPTION_SPEAKER) {
+                                FilledIconToggleButton(checked = ui.speaker, onCheckedChange = { onSpeaker() }, modifier = Modifier.size(64.dp)) {
+                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.call_speaker))
+                                }
                             }
                         },
                     ))
@@ -183,20 +189,50 @@ private fun videoCells(v: VideoUi, onCamera: () -> Unit, onSwitchCamera: () -> U
     val enabled = v.cameraButton != CameraButton.DISABLED
     return listOf<(@Composable () -> Unit)?>(
         {
-            FilledIconToggleButton(checked = v.cameraButton == CameraButton.ON, onCheckedChange = { onCamera() }, enabled = enabled,
-                modifier = Modifier.size(56.dp)) {
-                Icon(if (v.cameraButton == CameraButton.ON) Icons.Filled.Videocam else Icons.Filled.VideocamOff, stringResource(R.string.call_camera))
+            Captioned(R.string.call_cap_camera, CAPTION_CAMERA) {
+                FilledIconToggleButton(checked = v.cameraButton == CameraButton.ON, onCheckedChange = { onCamera() }, enabled = enabled,
+                    modifier = Modifier.size(56.dp)) {
+                    Icon(if (v.cameraButton == CameraButton.ON) Icons.Filled.Videocam else Icons.Filled.VideocamOff, stringResource(R.string.call_camera))
+                }
             }
         },
         if (v.canSwitch) {
             { FilledIconButton(onClick = onSwitchCamera, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.Cameraswitch, stringResource(R.string.call_switch_camera)) } }
         } else null,
         {
-            FilledIconToggleButton(checked = v.saver, onCheckedChange = { onSaver() }, enabled = enabled, modifier = Modifier.size(56.dp)) {
-                Icon(if (v.saver) Icons.Filled.DataSaverOn else Icons.Filled.DataSaverOff, stringResource(R.string.call_saver))
+            Captioned(R.string.call_cap_saver, CAPTION_SAVER) {
+                FilledIconToggleButton(checked = v.saver, onCheckedChange = { onSaver() }, enabled = enabled, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Outlined.DataSaverOn, stringResource(R.string.call_saver))
+                }
             }
         },
     )
+}
+
+internal const val CAPTION_CAMERA = "call_caption_camera"
+internal const val CAPTION_SAVER = "call_caption_saver"
+internal const val CAPTION_MUTE = "call_caption_mute"
+internal const val CAPTION_HANGUP = "call_caption_hangup"
+internal const val CAPTION_SPEAKER = "call_caption_speaker"
+internal val CALL_CAPTION_TAGS = listOf(CAPTION_CAMERA, CAPTION_SAVER, CAPTION_MUTE, CAPTION_HANGUP, CAPTION_SPEAKER)
+
+/** Test probe: whether a caption was cut off (ellipsis). */
+internal val callCaptionTruncated = mutableMapOf<String, Boolean>()
+
+/**
+ * A control with a 12 sp caption 4 dp under it (M18 F13). The button keeps its full contentDescription; the caption has
+ * no semantics, so TalkBack reads one label.
+ */
+@Composable
+private fun Captioned(caption: Int, tag: String, button: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        button()
+        Spacer(Modifier.height(4.dp))
+        Text(stringResource(caption), style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { callCaptionTruncated[tag] = it.hasVisualOverflow },
+            modifier = Modifier.clearAndSetSemantics { testTag = tag })
+    }
 }
 
 /** D160 item 10: in a call, the buttons sit in one 3-column grid (cells `call_cell_0..5`); a hidden button leaves its cell empty. */
