@@ -23,6 +23,8 @@ private val LocalExtra = staticCompositionLocalOf { extra(OtterPalette.Light) }
 private fun extra(p: OtterPalette) = OtterExtraColors(Color(p.outgoingContainer), Color(p.onOutgoingContainer),
     Color(p.divider), Color(p.warning), Color(p.warningContainer), dark = p == OtterPalette.Dark)
 
+internal fun otterColorScheme(dark: Boolean) = scheme(if (dark) OtterPalette.Dark else OtterPalette.Light, dark)
+
 private fun scheme(p: OtterPalette, dark: Boolean) = (if (dark) darkColorScheme() else lightColorScheme()).copy(
     background = Color(p.background), onBackground = Color(p.onSurface),
     surface = Color(p.surface), onSurface = Color(p.onSurface),
@@ -32,6 +34,18 @@ private fun scheme(p: OtterPalette, dark: Boolean) = (if (dark) darkColorScheme(
     primaryContainer = Color(p.outgoingContainer), onPrimaryContainer = Color(p.onOutgoingContainer),
     outline = Color(p.outline), outlineVariant = Color(p.divider),
     error = Color(p.error), errorContainer = Color(p.errorContainer), onErrorContainer = Color(p.error),
+    onError = Color(p.onError),
+    secondary = Color(p.primary), onSecondary = Color(p.onPrimary),
+    secondaryContainer = Color(p.outgoingContainer), onSecondaryContainer = Color(p.onOutgoingContainer),
+    tertiary = Color(p.primary), onTertiary = Color(p.onPrimary),
+    tertiaryContainer = Color(p.outgoingContainer), onTertiaryContainer = Color(p.onOutgoingContainer),
+    surfaceTint = Color(p.primary),
+    surfaceContainerLowest = Color(p.containerLowest), surfaceContainerLow = Color(p.containerLow),
+    surfaceContainer = Color(p.container), surfaceContainerHigh = Color(p.containerHigh),
+    surfaceContainerHighest = Color(p.containerHighest),
+    surfaceBright = Color(p.surfaceBright), surfaceDim = Color(p.surfaceDim),
+    inverseSurface = Color(p.inverseSurface), inverseOnSurface = Color(p.inverseOnSurface), inversePrimary = Color(p.inversePrimary),
+    scrim = Color.Black,
 )
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
