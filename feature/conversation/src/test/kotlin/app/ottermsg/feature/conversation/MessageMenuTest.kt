@@ -152,6 +152,22 @@ class MessageMenuTest {
         assertSelectedRows(0); compose.onNodeWithText("Копировать").assertDoesNotExist()
     }
 
+    /** M18 final review M1: a row that leaves composition clears menuFor; it does not come back highlighted. */
+    @Config(qualifiers = "ru-w360dp-h640dp-xxhdpi")
+    @Test fun menuClearsWhenItsRowLeavesTheList() {
+        val full = menuChat()
+        var ui by mutableStateOf(full)
+        compose.setContent { OtterTheme { ConversationScreen(ui, "", false, {}, {}, {}, {}, {}) } }
+        longPress(MIDDLE); assertSelectedRows(1)
+        compose.onNodeWithText("Копировать").assertExists()
+        ui = full.copy(items = full.items.filterNot { (it as ConversationItem.Bubble).message.localId == MIDDLE })
+        compose.waitForIdle()
+        ui = full
+        compose.waitForIdle()
+        assertSelectedRows(0)
+        compose.onNodeWithText("Копировать").assertDoesNotExist()
+    }
+
     @Test fun everyItemHasIcon() {
         // a 1:1 chat: Копировать / Закрепить / Удалить у меня; a group's own message adds «Сведения»
         val chat = menuChat()

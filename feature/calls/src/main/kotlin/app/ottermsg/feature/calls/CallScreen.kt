@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -126,6 +127,7 @@ fun CallScreen(
     if (pip) { PipContent(ui, remoteVideo); return }
     val onVideo = v.showRemote
     val fg = if (onVideo) Color.White else MaterialTheme.colorScheme.onSurface
+    val capColor = if (onVideo) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(Modifier.fillMaxSize(), color = if (onVideo) Color.Black else MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
             if (onVideo) remoteVideo(Modifier.fillMaxSize().testTag(REMOTE_VIDEO_TAG))
@@ -149,18 +151,18 @@ fun CallScreen(
                 v.notice?.let { VideoNoticeRow(it, if (onVideo) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, onOpenSettings, onUnlock) }
                 if (ui.inCall) {
                     // D160 rule 5: the video buttons and the call buttons share one 3-column grid
-                    val top = if (v.cameraButton != CameraButton.HIDDEN) videoCells(v, onCamera, onSwitchCamera, onSaver) else emptyList()
+                    val top = if (v.cameraButton != CameraButton.HIDDEN) videoCells(v, capColor, onVideo, onCamera, onSwitchCamera, onSaver) else emptyList()
                     ButtonGrid(top, listOf<@Composable () -> Unit>(
                         {
-                            Captioned(R.string.call_cap_mute, CAPTION_MUTE) {
+                            Captioned(capColor, onVideo, R.string.call_cap_mute, CAPTION_MUTE) {
                                 FilledIconToggleButton(checked = ui.muted, onCheckedChange = { onMute() }, modifier = Modifier.size(64.dp)) {
                                     Icon(if (ui.muted) Icons.Filled.MicOff else Icons.Filled.Mic, stringResource(R.string.call_mute))
                                 }
                             }
                         },
-                        { Captioned(R.string.call_cap_end, CAPTION_HANGUP) { RoundButton(Icons.Filled.CallEnd, stringResource(R.string.call_hang_up), HangUpRed, onHangUp) } },
+                        { Captioned(capColor, onVideo, R.string.call_cap_end, CAPTION_HANGUP) { RoundButton(Icons.Filled.CallEnd, stringResource(R.string.call_hang_up), HangUpRed, onHangUp) } },
                         {
-                            Captioned(R.string.call_cap_speaker, CAPTION_SPEAKER) {
+                            Captioned(capColor, onVideo, R.string.call_cap_speaker, CAPTION_SPEAKER) {
                                 FilledIconToggleButton(checked = ui.speaker, onCheckedChange = { onSpeaker() }, modifier = Modifier.size(64.dp)) {
                                     Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.call_speaker))
                                 }
@@ -184,11 +186,11 @@ fun CallScreen(
  * Camera (disabled until the peer can do video, D127 + amendment A), switch (only while on) and the data saver: the top
  * row of the grid; without the switch its middle cell stays empty, so camera and saver stay over mute and speaker.
  */
-private fun videoCells(v: VideoUi, onCamera: () -> Unit, onSwitchCamera: () -> Unit, onSaver: () -> Unit): List<(@Composable () -> Unit)?> {
+private fun videoCells(v: VideoUi, capColor: Color, onVideo: Boolean, onCamera: () -> Unit, onSwitchCamera: () -> Unit, onSaver: () -> Unit): List<(@Composable () -> Unit)?> {
     val enabled = v.cameraButton != CameraButton.DISABLED
     return listOf<(@Composable () -> Unit)?>(
         {
-            Captioned(R.string.call_cap_camera, CAPTION_CAMERA) {
+            Captioned(capColor, onVideo, R.string.call_cap_camera, CAPTION_CAMERA) {
                 FilledIconToggleButton(checked = v.cameraButton == CameraButton.ON, onCheckedChange = { onCamera() }, enabled = enabled,
                     modifier = Modifier.size(56.dp)) {
                     Icon(if (v.cameraButton == CameraButton.ON) Icons.Filled.Videocam else Icons.Filled.VideocamOff, stringResource(R.string.call_camera))
@@ -197,13 +199,13 @@ private fun videoCells(v: VideoUi, onCamera: () -> Unit, onSwitchCamera: () -> U
         },
         if (v.canSwitch) {
             {
-                Captioned(R.string.call_cap_switch, CAPTION_SWITCH) {
+                Captioned(capColor, onVideo, R.string.call_cap_switch, CAPTION_SWITCH) {
                     FilledIconButton(onClick = onSwitchCamera, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.Cameraswitch, stringResource(R.string.call_switch_camera)) }
                 }
             }
         } else null,
         {
-            Captioned(R.string.call_cap_saver, CAPTION_SAVER) {
+            Captioned(capColor, onVideo, R.string.call_cap_saver, CAPTION_SAVER) {
                 FilledIconToggleButton(checked = v.saver, onCheckedChange = { onSaver() }, enabled = enabled, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Outlined.DataSaverOn, stringResource(R.string.call_saver))
                 }
@@ -218,19 +220,22 @@ internal const val CAPTION_MUTE = "call_caption_mute"
 internal const val CAPTION_HANGUP = "call_caption_hangup"
 internal const val CAPTION_SPEAKER = "call_caption_speaker"
 internal const val CAPTION_SWITCH = "call_caption_switch"
-internal val CALL_CAPTION_TAGS = listOf(CAPTION_CAMERA, CAPTION_SAVER, CAPTION_MUTE, CAPTION_HANGUP, CAPTION_SPEAKER)
+internal val CALL_CAPTION_TAGS = listOf(CAPTION_CAMERA, CAPTION_SAVER, CAPTION_MUTE, CAPTION_HANGUP, CAPTION_SPEAKER, CAPTION_SWITCH)
 
 /**
  * A control with a 12 sp caption 4 dp under it (M18 F13). The button keeps its full contentDescription; the caption has
  * no semantics, so TalkBack reads one label.
  */
 @Composable
-private fun Captioned(caption: Int, tag: String, button: @Composable () -> Unit) {
+private fun Captioned(color: Color, onVideo: Boolean, caption: Int, tag: String, button: @Composable () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         button()
         Spacer(Modifier.height(4.dp))
-        Text(stringResource(caption), style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        val base = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp)
+        // over video the caption is white with a soft shadow (light-theme onSurfaceVariant is <= 3.7:1 there)
+        val style = if (onVideo) base.copy(shadow = Shadow(Color.Black.copy(alpha = .6f), blurRadius = 4f)) else base
+        Text(stringResource(caption), style = style,
+            color = color, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag(tag).clearAndSetSemantics {})
     }
 }

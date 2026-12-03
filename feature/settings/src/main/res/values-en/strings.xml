@@ -80,7 +80,6 @@
     <string name="notif_status_on">Working</string>
     <string name="notif_status_off">Unavailable</string>
     <string name="notif_mode_fast">Fast notifications</string>
-    <string name="notif_mode_fast_hint">Delivered via Google, almost immediately</string>
     <string name="notif_mode_saver">Battery saver</string>
     <string name="notif_mode_saver_hint">Checking every 15 minutes: Google services are unavailable or not responding</string>
     <string name="notif_show">Show notifications</string>

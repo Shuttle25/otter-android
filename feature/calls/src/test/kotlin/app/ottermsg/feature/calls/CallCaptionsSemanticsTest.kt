@@ -30,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 class CallCaptionsSemanticsTest {
     @get:Rule val compose = createComposeRule()
     private val ui = CallUi(name = "Мама", status = CallStatus.Timer(5), inCall = true,
-        video = VideoUi(cameraButton = CameraButton.OFF))
+        video = VideoUi(cameraButton = CameraButton.OFF, canSwitch = true))
     private val cells = (0..5).map { "call_cell_$it" }
 
     private lateinit var style: androidx.compose.ui.text.TextStyle
@@ -66,7 +66,7 @@ class CallCaptionsSemanticsTest {
         show()
         val root = compose.onRoot().getUnclippedBoundsInRoot()
         val rects = CALL_CAPTION_TAGS.map { compose.onNodeWithTag(it, useUnmergedTree = true).getBoundsInRoot() }
-        assertEquals(5, rects.size)
+        assertEquals(6, rects.size)
         rects.forEach { assertTrue("inside the screen: $it", it.left >= root.left && it.right <= root.right && it.bottom <= root.bottom) }
         for (i in rects.indices) for (j in i + 1 until rects.size) {
             val a = rects[i]; val b = rects[j]
@@ -74,20 +74,20 @@ class CallCaptionsSemanticsTest {
             assertFalse("captions $i and $j overlap: $a $b", overlap)
         }
         // each caption sits inside its own grid cell and is not truncated
-        val pairs = listOf("call_caption_camera" to "call_cell_0", "call_caption_saver" to "call_cell_2",
+        val pairs = listOf("call_caption_camera" to "call_cell_0", "call_caption_saver" to "call_cell_2", "call_caption_switch" to "call_cell_1",
             "call_caption_mute" to "call_cell_3", "call_caption_hangup" to "call_cell_4", "call_caption_speaker" to "call_cell_5")
         for ((cap, cell) in pairs) {
             val c = compose.onNodeWithTag(cap, useUnmergedTree = true).getBoundsInRoot()
             val k = compose.onNodeWithTag(cell, useUnmergedTree = true).getBoundsInRoot()
             assertTrue("$cap inside $cell: $c $k", c.left >= k.left && c.right <= k.right)
         }
-        assertNotTruncated(CALL_CAPTION_TAGS.zip(listOf("Камера", "Экономия", "Микрофон", "Завершить", "Динамик")), rects)
+        assertNotTruncated(CALL_CAPTION_TAGS.zip(listOf("Камера", "Экономия", "Микрофон", "Завершить", "Динамик", "Повернуть")), rects)
     }
 
     private fun assertNotTruncated(captions: List<Pair<String, String>>, rects: List<androidx.compose.ui.unit.DpRect>) {
         val density = androidx.compose.ui.unit.Density(3f, 1.3f)
         captions.forEachIndexed { i, (tag, text) ->
-            val w = with(density) { rects[i].width.toPx() }.toInt()
+            val w = with(density) { rects[i].width.toPx() }.let { kotlin.math.ceil(it).toInt() }
             val r = measurer.measure(text, style, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 density = density, constraints = androidx.compose.ui.unit.Constraints(maxWidth = w))
             assertFalse("$tag truncated", r.hasVisualOverflow)

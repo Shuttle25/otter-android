@@ -62,6 +62,7 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.derivedStateOf
@@ -509,6 +510,7 @@ fun ConversationScreen(
                                     pinAction(m)?.let { (label, act) -> add(CustomAccessibilityAction(label) { act(); true }) }
                                 },
                                 menu = {
+                                    if (menuFor == m.localId) DisposableEffect(m.localId) { onDispose { if (menuFor == m.localId) menuFor = null } }
                                     AnchoredMenu(expanded = menuFor == m.localId, alignEnd = false,
                                         actions = buildList {
                                             add(MenuAction(copyLabel, Icons.Outlined.ContentCopy) { clipboard.setText(AnnotatedString(newsText)) })
@@ -571,6 +573,7 @@ fun ConversationScreen(
                                     add(CustomAccessibilityAction(deleteLabel) { confirmDelete = m; true })
                                 },
                                 menu = {
+                                    if (menuFor == m.localId) DisposableEffect(m.localId) { onDispose { if (menuFor == m.localId) menuFor = null } }
                                     AnchoredMenu(
                                         expanded = menuFor == m.localId, alignEnd = m.outgoing,
                                         actions = buildList {
