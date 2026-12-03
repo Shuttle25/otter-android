@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -39,6 +41,7 @@ import app.ottermsg.core.crypto.Bip39
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.security.PinResult
+import app.ottermsg.core.ui.components.OtterIntro
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.components.PhraseGrid
 import app.ottermsg.core.ui.components.SecureWindow
@@ -68,7 +71,7 @@ class RecoveryPhraseViewModel internal constructor(
 }
 
 @Composable
-fun RecoveryPhraseRoute(onBack: () -> Unit, vm: RecoveryPhraseViewModel = hiltViewModel()) {
+fun RecoveryPhraseRoute(onBack: () -> Unit, onOpenLock: () -> Unit, vm: RecoveryPhraseViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val lifecycle by owner.lifecycle.currentStateAsState()
@@ -91,12 +94,13 @@ fun RecoveryPhraseRoute(onBack: () -> Unit, vm: RecoveryPhraseViewModel = hiltVi
             DeviceAuth.deviceCredential(activity, title, onOk = { words = vm.words() }, onUnavailable = { if (lockOn) pinPad = true })
         } else if (lockOn) pinPad = true
     }
-    LaunchedEffect(Unit) { if (deviceSecure || lockOn) ask() }
+    // keyed on the lock state: coming back from «Блокировка приложения» with the lock on starts the gate by itself
+    LaunchedEffect(deviceSecure || lockOn) { if (deviceSecure || lockOn) ask() }
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
         topBar = { OtterTopBar(stringResource(R.string.settings_phrase), onBack = onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             RecoveryPhraseContent(words, canAuthenticate = deviceSecure || lockOn, pinPad = pinPad,
-                check = vm::check, onPinOk = { words = vm.words(); pinPad = false }, onAuthenticate = ask)
+                check = vm::check, onPinOk = { words = vm.words(); pinPad = false }, onAuthenticate = ask, onOpenLock = onOpenLock)
         }
     }
 }
@@ -115,7 +119,7 @@ private tailrec fun Context.fragmentActivity(): FragmentActivity? = when (this) 
 @Composable
 fun RecoveryPhraseContent(
     words: List<String>?, canAuthenticate: Boolean, pinPad: Boolean,
-    check: suspend (CharArray) -> PinResult, onPinOk: () -> Unit, onAuthenticate: () -> Unit,
+    check: suspend (CharArray) -> PinResult, onPinOk: () -> Unit, onAuthenticate: () -> Unit, onOpenLock: () -> Unit = {},
 ) {
     val text = Modifier.fillMaxWidth().padding(horizontal = Dimens.screenGutter, vertical = Dimens.s16)
     when {
@@ -126,7 +130,8 @@ fun RecoveryPhraseContent(
             PhraseGrid(words, Modifier.padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8),
                 style = MaterialTheme.typography.titleMedium)
         }
-        !canAuthenticate -> Text(stringResource(R.string.phrase_need_lock), style = MaterialTheme.typography.bodyLarge, modifier = text)
+        !canAuthenticate -> OtterIntro(Icons.Outlined.Key, stringResource(R.string.phrase_need_lock),
+            stringResource(R.string.phrase_enable_lock), onAction = onOpenLock)
         pinPad -> Column(Modifier.fillMaxWidth().padding(vertical = Dimens.s24), horizontalAlignment = Alignment.CenterHorizontally) {
             PinCheck(stringResource(R.string.phrase_enter_pin), check, onOk = { onPinOk() })
         }

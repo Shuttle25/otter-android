@@ -161,6 +161,7 @@
     <string name="settings_phrase">Фраза восстановления</string>
     <string name="phrase_warning">Никому не показывайте эти слова. Кто их знает — тот владеет аккаунтом.</string>
     <string name="phrase_need_lock">Сначала включите блокировку экрана телефона или блокировку Otter</string>
+    <string name="phrase_enable_lock">Включить блокировку Otter</string>
     <string name="phrase_auth_title">Подтвердите, что это вы</string>
     <string name="phrase_show">Показать слова</string>
     <string name="phrase_enter_pin">Введите PIN Otter</string>

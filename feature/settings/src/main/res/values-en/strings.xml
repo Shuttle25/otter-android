@@ -161,6 +161,7 @@
     <string name="settings_phrase">Recovery phrase</string>
     <string name="phrase_warning">Never show these words to anyone. Whoever knows them owns the account.</string>
     <string name="phrase_need_lock">First turn on the phone\'s screen lock or the Otter lock</string>
+    <string name="phrase_enable_lock">Turn on Otter lock</string>
     <string name="phrase_auth_title">Confirm it\'s you</string>
     <string name="phrase_show">Show the words</string>
     <string name="phrase_enter_pin">Enter the Otter PIN</string>

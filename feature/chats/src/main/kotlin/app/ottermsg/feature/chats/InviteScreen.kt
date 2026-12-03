@@ -36,6 +36,11 @@ import app.ottermsg.core.ui.theme.Dimens
 @Composable
 fun InviteRoute(onBack: () -> Unit, vm: InviteViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
+    InviteScreen(state, onBack, onRetry = vm::create)
+}
+
+@Composable
+fun InviteScreen(state: InviteUiState, onBack: () -> Unit, onRetry: () -> Unit) {
     val context = LocalContext.current
     val shareTitle = stringResource(R.string.invite_share)
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
@@ -49,7 +54,9 @@ fun InviteRoute(onBack: () -> Unit, vm: InviteViewModel = hiltViewModel()) {
                 InviteUiState.Loading -> Box(Modifier.heightIn(min = 256.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 InviteUiState.Error -> {
                     Text(stringResource(R.string.invite_error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
-                    Button(onClick = vm::create, modifier = Modifier.heightIn(min = Dimens.minTouch)) { Text(stringResource(R.string.invite_retry)) }
+                    Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch)) {
+                        Text(stringResource(R.string.invite_retry), textAlign = TextAlign.Center)
+                    }
                 }
                 InviteUiState.NoRights ->
                     Text(stringResource(R.string.invite_no_rights), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)

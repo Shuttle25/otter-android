@@ -54,6 +54,7 @@ import androidx.lifecycle.viewModelScope
 import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.security.PinResult
 import app.ottermsg.core.ui.components.OtterIllustration
+import app.ottermsg.core.ui.components.OtterIntro
 import app.ottermsg.core.ui.components.OtterSettingsRow
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.components.PinEntry
@@ -161,13 +162,10 @@ fun AppLockSetupContent(
         Step.CHANGED_PIN -> Column(padMod, horizontalAlignment = Alignment.CenterHorizontally) {
             NewPinFlow { onChangePin(old, it); old = ""; step = Step.MAIN }
         }
-        Step.MAIN -> if (!state.enabled) Column(Modifier.fillMaxWidth().padding(Dimens.screenGutter)) {
-            Text(stringResource(R.string.app_lock_explain), style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(Dimens.s24))
-            Button(onClick = { if (state.deviceSecure) step = Step.NEW_PIN else warnNoScreenLock = true }, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.minTouch)) {
-                Text(stringResource(R.string.app_lock_enable), textAlign = TextAlign.Center)
-            }
-        } else Column(Modifier.fillMaxWidth()) {
+        Step.MAIN -> if (!state.enabled) OtterIntro(Icons.Outlined.Lock, stringResource(R.string.app_lock_explain),
+            stringResource(R.string.app_lock_enable),
+            onAction = { if (state.deviceSecure) step = Step.NEW_PIN else warnNoScreenLock = true }
+        ) else Column(Modifier.fillMaxWidth()) {
             if (state.biometricAvailable) SwitchRow(stringResource(R.string.app_lock_biometric), null, state.biometric, onBiometric)
             Text(stringResource(R.string.app_lock_timeout), style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,

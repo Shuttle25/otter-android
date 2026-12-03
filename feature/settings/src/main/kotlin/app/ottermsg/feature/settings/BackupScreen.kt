@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -58,6 +59,7 @@ import app.ottermsg.core.data.backup.BackupState
 import app.ottermsg.core.data.backup.PasswordPolicy
 import app.ottermsg.core.data.sync.SyncEngine
 import app.ottermsg.core.network.ConnectionState
+import app.ottermsg.core.ui.components.OtterIntro
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.components.SecureWindow
 import app.ottermsg.core.ui.theme.Dimens
@@ -186,15 +188,18 @@ fun BackupScreen(
 ) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(snackbar) },
         topBar = { OtterTopBar(stringResource(R.string.backup_title), onBack = onBack) }) { padding ->
+        if (!form.open && state is BackupState.Off) {
+            Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
+                OtterIntro(Icons.Outlined.CloudUpload, stringResource(R.string.backup_off_text), stringResource(R.string.backup_enable), onAction = onOpenForm)
+            }
+            return@Scaffold
+        }
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
             .padding(horizontal = Dimens.screenGutter, vertical = Dimens.s16), verticalArrangement = Arrangement.spacedBy(Dimens.s16)) {
             when {
                 form.open -> PasswordForm(form, running = (state as? BackupState.On)?.running == true, onPw, onRepeat, onSubmit)
                 state == null -> {}
-                state is BackupState.Off -> {
-                    Text(stringResource(R.string.backup_off_text), style = MaterialTheme.typography.bodyLarge)
-                    PrimaryButton(stringResource(R.string.backup_enable), enabled = true, onClick = onOpenForm)
-                }
+                state is BackupState.Off -> {} // the intro below carries its own gutters
                 state is BackupState.On -> {
                     if (needsReprotect) PrimaryButton(stringResource(R.string.reprotect_title), enabled = !state.running, onClick = onReprotect)
                     On(state, online, onRunNow, onOpenForm)

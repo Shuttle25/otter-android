@@ -208,7 +208,7 @@ fun AppNavHost(hasAccount: Boolean, account: StateFlow<LocalAccount?>,
         composable(Routes.NOTIFICATIONS) { NotificationsRoute(onBack = { nav.popBackStack() }) }
         composable(Routes.APP_LOCK) { AppLockRoute(onBack = { nav.popBackStack() }) }
         composable(Routes.APPEARANCE) { AppearanceRoute(onBack = { nav.popBackStack() }) }
-        composable(Routes.PHRASE) { RecoveryPhraseRoute(onBack = { nav.popBackStack() }) }
+        composable(Routes.PHRASE) { RecoveryPhraseRoute(onBack = { nav.popBackStack() }, onOpenLock = { nav.navigate(Routes.APP_LOCK) }) }
         composable(Routes.NETWORK) { NetworkStatusRoute(onBack = { nav.popBackStack() }, onNetLog = { nav.navigate(Routes.NETLOG) }) }
         composable(Routes.NETLOG) { NetLogRoute(onBack = { nav.popBackStack() }, versionText = AppVersion.current) }
         composable(Routes.LOCATION_PICK, arguments = listOf(navArgument(LocationViewModel.ARG_CID) { type = NavType.LongType })) {
