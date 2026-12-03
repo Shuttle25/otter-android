@@ -31,4 +31,5 @@
     <string name="call_cap_speaker">Динамик</string>
     <string name="call_cap_camera">Камера</string>
     <string name="call_cap_saver">Экономия</string>
+    <string name="call_cap_switch">Повернуть</string>
 </resources>

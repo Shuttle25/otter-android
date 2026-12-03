@@ -31,4 +31,5 @@
     <string name="call_cap_speaker">Speaker</string>
     <string name="call_cap_camera">Camera</string>
     <string name="call_cap_saver">Data saver</string>
+    <string name="call_cap_switch">Flip</string>
 </resources>

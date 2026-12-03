@@ -57,7 +57,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -197,7 +196,11 @@ private fun videoCells(v: VideoUi, onCamera: () -> Unit, onSwitchCamera: () -> U
             }
         },
         if (v.canSwitch) {
-            { FilledIconButton(onClick = onSwitchCamera, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.Cameraswitch, stringResource(R.string.call_switch_camera)) } }
+            {
+                Captioned(R.string.call_cap_switch, CAPTION_SWITCH) {
+                    FilledIconButton(onClick = onSwitchCamera, modifier = Modifier.size(56.dp)) { Icon(Icons.Filled.Cameraswitch, stringResource(R.string.call_switch_camera)) }
+                }
+            }
         } else null,
         {
             Captioned(R.string.call_cap_saver, CAPTION_SAVER) {
@@ -214,10 +217,8 @@ internal const val CAPTION_SAVER = "call_caption_saver"
 internal const val CAPTION_MUTE = "call_caption_mute"
 internal const val CAPTION_HANGUP = "call_caption_hangup"
 internal const val CAPTION_SPEAKER = "call_caption_speaker"
+internal const val CAPTION_SWITCH = "call_caption_switch"
 internal val CALL_CAPTION_TAGS = listOf(CAPTION_CAMERA, CAPTION_SAVER, CAPTION_MUTE, CAPTION_HANGUP, CAPTION_SPEAKER)
-
-/** Test probe: whether a caption was cut off (ellipsis). */
-internal val callCaptionTruncated = mutableMapOf<String, Boolean>()
 
 /**
  * A control with a 12 sp caption 4 dp under it (M18 F13). The button keeps its full contentDescription; the caption has
@@ -230,8 +231,7 @@ private fun Captioned(caption: Int, tag: String, button: @Composable () -> Unit)
         Spacer(Modifier.height(4.dp))
         Text(stringResource(caption), style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            onTextLayout = { callCaptionTruncated[tag] = it.hasVisualOverflow },
-            modifier = Modifier.clearAndSetSemantics { testTag = tag })
+            modifier = Modifier.testTag(tag).clearAndSetSemantics {})
     }
 }
 
@@ -239,10 +239,10 @@ private fun Captioned(caption: Int, tag: String, button: @Composable () -> Unit)
 @Composable
 private fun ButtonGrid(top: List<(@Composable () -> Unit)?>, bottom: List<@Composable () -> Unit>) {
     Column(Modifier.fillMaxWidth().padding(bottom = Dimens.s32), verticalArrangement = Arrangement.spacedBy(Dimens.s16)) {
-        if (top.any { it != null }) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (top.any { it != null }) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             top.forEachIndexed { i, c -> Box(Modifier.weight(1f).testTag("call_cell_$i"), contentAlignment = Alignment.Center) { c?.invoke() } }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             bottom.forEachIndexed { i, c -> Box(Modifier.weight(1f).testTag("call_cell_${i + 3}"), contentAlignment = Alignment.Center) { c() } }
         }
     }
