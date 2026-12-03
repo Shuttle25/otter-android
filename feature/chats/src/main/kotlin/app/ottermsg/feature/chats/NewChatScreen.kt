@@ -110,7 +110,7 @@ internal fun NewChatScreen(
                     }
                 }
             }
-            if (empty) OtterEmptyState(stringResource(R.string.newchat_empty), Modifier.weight(1f))
+            if (empty) OtterEmptyState(stringResource(R.string.newchat_empty), Modifier.weight(1f), icon = Icons.Outlined.PersonSearch)
         }
     }
 }
