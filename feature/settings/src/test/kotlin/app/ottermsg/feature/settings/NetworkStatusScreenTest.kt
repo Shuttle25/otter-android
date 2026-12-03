@@ -48,6 +48,11 @@ class NetworkStatusScreenTest {
             onNetLog = onNetLog, zone = ZoneOffset.UTC) }
     }
 
+    @Test fun knownReasonShowsReadableText() {
+        show(ui.copy(connection = ConnectionState.Waiting(noon + 5_000, "unreachable")), restricted = false)
+        compose.onNodeWithText("Узел недоступен").assertIsDisplayed()
+    }
+
     @Test fun restrictedBatteryOffersTheSystemDialog() {
         var battery = 0; var details = 0
         show(ui, restricted = true, onBattery = { battery++ }, onAppDetails = { details++ })

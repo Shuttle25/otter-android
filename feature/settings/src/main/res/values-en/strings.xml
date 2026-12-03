@@ -149,7 +149,7 @@
     <string name="network_no_wake">No wake-ups through Google yet</string>
     <string name="network_battery">Battery</string>
     <string name="network_battery_restricted">Android may delay Otter notifications</string>
-    <string name="network_battery_fix">Don\'t restrict Otter</string>
+    <string name="network_battery_unrestrict">Don\'t restrict Otter</string>
     <string name="network_battery_ok">No restrictions</string>
     <string name="network_autostart">Autostart and background</string>
     <string name="network_autostart_hint">For phones that close apps in the background on their own</string>
@@ -175,4 +175,12 @@
     <string name="profile_photo_saved">Photo updated</string>
     <string name="profile_photo_failed">Couldn\'t save the photo</string>
     <string name="profile_photo_cd">Profile photo</string>
+    <string name="network_reason_unreachable">Node unreachable</string>
+    <string name="network_reason_refused">Connection refused</string>
+    <string name="network_reason_timeout">No answer</string>
+    <string name="network_reason_tls">Secure connection failed</string>
+    <string name="network_reason_limit_frame">Oversized message from node</string>
+    <string name="network_reason_limit_http">Bad answer from node</string>
+    <string name="network_reason_no_endpoints">No node addresses</string>
+    <string name="network_reason_lost">Connection lost</string>
 </resources>

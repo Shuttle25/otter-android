@@ -149,7 +149,7 @@
     <string name="network_no_wake">Пробуждений через Google ещё не было</string>
     <string name="network_battery">Батарея</string>
     <string name="network_battery_restricted">Android может задерживать уведомления Otter</string>
-    <string name="network_battery_fix">Не ограничивать Otter</string>
+    <string name="network_battery_unrestrict">Не ограничивать Otter</string>
     <string name="network_battery_ok">Ограничений нет</string>
     <string name="network_autostart">Автозапуск и фон</string>
     <string name="network_autostart_hint">Для телефонов, которые сами закрывают приложения в фоне</string>
@@ -175,4 +175,12 @@
     <string name="profile_photo_saved">Фото обновлено</string>
     <string name="profile_photo_failed">Не удалось сохранить фото</string>
     <string name="profile_photo_cd">Фото профиля</string>
+    <string name="network_reason_unreachable">Узел недоступен</string>
+    <string name="network_reason_refused">Узел отклонил соединение</string>
+    <string name="network_reason_timeout">Нет ответа</string>
+    <string name="network_reason_tls">Ошибка защищённого соединения</string>
+    <string name="network_reason_limit_frame">Слишком большое сообщение от узла</string>
+    <string name="network_reason_limit_http">Неверный ответ узла</string>
+    <string name="network_reason_no_endpoints">Нет адресов узлов</string>
+    <string name="network_reason_lost">Соединение потеряно</string>
 </resources>
