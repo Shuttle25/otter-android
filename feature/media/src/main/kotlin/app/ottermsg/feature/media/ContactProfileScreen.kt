@@ -168,7 +168,7 @@ fun ContactProfileScreen(
                     ).filter { it.second > 0 }
                     rows.forEachIndexed { i, (tab, n, look) ->
                         if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                        OtterSettingsRow(stringResource(look.second), icon = look.first, onClick = { onOpenMedia(tab) }, trailing = n.toString())
+                        OtterSettingsRow(stringResource(look.second), icon = look.first, onClick = { onOpenMedia(tab) }, trailing = n.toString(), role = Role.Button)
                     }
                 }
             }

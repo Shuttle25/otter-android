@@ -14,6 +14,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -29,13 +30,14 @@ const val SEARCH_LABEL_TAG = "search_label"
 
 /**
  * The one search field (M18 F12: New chat, New group): a magnifier in front, one line, the search key on the keyboard,
- * and a clear button (a 48 dp target at the trailing edge) while there is text. [onSearch] runs on the search key.
+ * and a clear button (a 48 dp target at the trailing edge) while there is text. [onSearch] runs on the search key; without it the key closes the keyboard.
  */
 @Composable
 fun OtterSearchField(
     value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
-    keyboardType: KeyboardType = KeyboardType.Text, onSearch: () -> Unit = {},
+    keyboardType: KeyboardType = KeyboardType.Text, onSearch: (() -> Unit)? = null,
 ) {
+    val keyboard = LocalSoftwareKeyboardController.current
     OutlinedTextField(value, onValueChange, singleLine = true,
         // D160 item 15: one line with an ellipsis, even at a large font on a narrow phone
         label = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(SEARCH_LABEL_TAG)) },
@@ -46,6 +48,6 @@ fun OtterSearchField(
             }
         }),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        keyboardActions = KeyboardActions(onSearch = { if (onSearch != null) onSearch() else keyboard?.hide() }),
         modifier = modifier.fillMaxWidth().padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8))
 }

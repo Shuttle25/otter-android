@@ -33,15 +33,15 @@ import app.ottermsg.core.ui.theme.Dimens
 /**
  * Settings row (guide §5/§10): min 56 dp, 72 dp with a caption; the whole row is one target. [dot]: a small badge on
  * the icon that asks for attention, announced with that description (e.g. «Нужно обновить защиту копии», D168).
- * [trailing]: a short text (a count) before the chevron, M18 F11.
+ * [role]: announced role of a clickable row (none by default). [trailing]: a short text (a count) before the chevron, M18 F11.
  */
 @Composable
 fun OtterSettingsRow(title: String, subtitle: String? = null, icon: ImageVector? = null, onClick: (() -> Unit)? = null,
-                     dot: String? = null, trailing: String? = null) {
+                     dot: String? = null, trailing: String? = null, role: Role? = null) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = if (subtitle == null) Dimens.settingsRowMin else Dimens.settingsRowWithCaptionMin)
-            .let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }
+            .let { if (onClick != null) it.clickable(role = role, onClick = onClick) else it }
             .padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8),
         verticalAlignment = Alignment.CenterVertically,
     ) {
