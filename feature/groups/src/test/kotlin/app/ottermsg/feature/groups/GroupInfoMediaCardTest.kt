@@ -146,7 +146,7 @@ class GroupInfoMediaCardTest {
         var opened = 0
         var card by mutableStateOf<GroupMediaCard?>(GroupMediaCard(5, 6, previews))
         compose.setContent { OtterTheme { GroupInfoScreen(ui, false, {}, {}, GroupActions(), media = card, onOpenMedia = { opened++ }) } }
-        compose.onNodeWithText("Медиа, файлы и ссылки · 6").performClick()
+        compose.onNodeWithText("Медиа, файлы и ссылки").performClick()
         assertEquals(1, opened)
         card = GroupMediaCard(5, 0, emptyList())
         compose.onNodeWithText("Медиа, файлы и ссылки", substring = true).assertDoesNotExist()

@@ -79,7 +79,7 @@ class AlignmentNewChatTest {
     @Config(qualifiers = "ru-w360dp-h780dp-xxhdpi", fontScale = 1.3f)
     @Test fun newChat_searchLabelOneLineLargeFont() {
         show(listOf(contact(1, "Анна", "anna")))
-        assertEquals(1, compose.onNodeWithTag("newchat_search_label", useUnmergedTree = true).layout().lineCount)
+        assertEquals(1, compose.onNodeWithTag("search_label", useUnmergedTree = true).layout().lineCount)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/m14_newchat_fs13.png")
     }
 }

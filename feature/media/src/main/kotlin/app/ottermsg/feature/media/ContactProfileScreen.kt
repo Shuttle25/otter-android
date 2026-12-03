@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ottermsg.core.data.calls.CallNotice
 import app.ottermsg.core.ui.components.MediaPreview
 import app.ottermsg.core.ui.components.OtterAvatar
+import app.ottermsg.core.ui.components.OtterSettingsRow
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.theme.Dimens
 import kotlinx.coroutines.launch
@@ -167,7 +168,7 @@ fun ContactProfileScreen(
                     ).filter { it.second > 0 }
                     rows.forEachIndexed { i, (tab, n, look) ->
                         if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                        CountRow(look.first, stringResource(look.second), n) { onOpenMedia(tab) }
+                        OtterSettingsRow(stringResource(look.second), icon = look.first, onClick = { onOpenMedia(tab) }, trailing = n.toString())
                     }
                 }
             }
@@ -186,19 +187,5 @@ private fun ActionTile(icon: ImageVector, label: String, onClick: () -> Unit, mo
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
         }
-    }
-}
-
-/** «Фото 12» row: min 56 dp, one button. */
-@Composable
-private fun CountRow(icon: ImageVector, title: String, count: Int, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowMin).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Dimens.s16),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(Dimens.s16))
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(Dimens.s4))
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

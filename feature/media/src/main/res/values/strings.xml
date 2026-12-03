@@ -18,7 +18,7 @@
     <string name="profile_settings">Настройки</string>
     <string name="profile_muted_done">Уведомления выключены</string>
     <string name="profile_unmuted_done">Уведомления включены</string>
-    <string name="media_title">Вложения</string>
+    <string name="media_title">Медиа, файлы и ссылки</string>
     <string name="media_search">Поиск по названию</string>
     <string name="media_original">ОРИГ</string>
     <string name="media_not_in_backup">Нет в копии</string>

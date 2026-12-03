@@ -18,7 +18,7 @@
     <string name="profile_settings">Settings</string>
     <string name="profile_muted_done">Notifications off</string>
     <string name="profile_unmuted_done">Notifications on</string>
-    <string name="media_title">Attachments</string>
+    <string name="media_title">Media, files and links</string>
     <string name="media_search">Search by name</string>
     <string name="media_original">ORIG</string>
     <string name="media_not_in_backup">Not in backup</string>

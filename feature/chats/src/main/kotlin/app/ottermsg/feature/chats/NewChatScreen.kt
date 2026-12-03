@@ -47,6 +47,7 @@ import app.ottermsg.core.ui.components.OtterAvatar
 import app.ottermsg.core.ui.components.PersonCard
 import app.ottermsg.core.ui.components.LeadingSlot
 import app.ottermsg.core.ui.components.OtterEmptyState
+import app.ottermsg.core.ui.components.OtterSearchField
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.theme.Dimens
 
@@ -81,14 +82,8 @@ internal fun NewChatScreen(
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
         topBar = { OtterTopBar(stringResource(R.string.newchat_title), onBack = onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            OutlinedTextField(query, onQuery, singleLine = true,
-                // D160 item 15: one line with an ellipsis, even at a large font on a narrow phone
-                label = { Text(stringResource(R.string.newchat_search), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("newchat_search_label")) },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { if (offer != null && !searching) onFind() }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8))
+            OtterSearchField(query, onQuery, stringResource(R.string.newchat_search), keyboardType = KeyboardType.Ascii,
+                onSearch = { if (offer != null && !searching) onFind() })
             lookupMessage(failed)?.let {
                 Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = Dimens.screenGutter).semantics { liveRegion = LiveRegionMode.Polite })

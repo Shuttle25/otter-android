@@ -14,7 +14,7 @@
     <string name="newchat_title">New conversation</string>
     <string name="newchat_empty">No one in the family yet. Invite your relatives and they will appear here.</string>
     <string name="newchat_invite">Invite to the family</string>
-    <string name="invite_title">Invite</string>
+    <string name="invite_title">Invite to the family</string>
     <string name="invite_text">Show this QR code to a relative or send the link. They scan it when they first open Otter.</string>
     <string name="invite_validity">Valid for 7 days, once</string>
     <string name="invite_share">Share link</string>

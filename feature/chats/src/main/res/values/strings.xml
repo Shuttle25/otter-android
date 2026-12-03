@@ -14,7 +14,7 @@
     <string name="newchat_title">Новая переписка</string>
     <string name="newchat_empty">В семье пока никого нет. Пригласите родных — они появятся здесь.</string>
     <string name="newchat_invite">Пригласить в семью</string>
-    <string name="invite_title">Приглашение</string>
+    <string name="invite_title">Пригласить в семью</string>
     <string name="invite_text">Покажите этот QR-код родственнику или отправьте ссылку. Он отсканирует код при первом запуске Otter.</string>
     <string name="invite_validity">Действует 7 дней, один раз</string>
     <string name="invite_share">Поделиться ссылкой</string>
