@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.sync.SyncEngine
 import app.ottermsg.core.network.ConnectionState
+import app.ottermsg.core.ui.components.OtterSectionHeader
 import app.ottermsg.core.ui.components.OtterSettingsRow
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.components.SwitchRow
@@ -126,7 +127,7 @@ data class SettingsUi(
     val backupNeedsUpdate: Boolean = false,
 )
 
-/** Settings: one plain list of rows, no section headers (owner 2026-11-16). */
+/** Settings: rows grouped under five section headers (D170). */
 @Composable
 fun SettingsRoute(onBack: () -> Unit, onInvite: () -> Unit, onProfile: () -> Unit, onPhotos: () -> Unit = {}, onBackup: () -> Unit = {},
                   onNotifications: () -> Unit = {}, onNetwork: () -> Unit = {}, onAppLock: () -> Unit = {},
@@ -171,23 +172,30 @@ internal fun SettingsScreen(
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             Spacer(Modifier.heightIn(min = Dimens.s8))
             ui.profile?.let { ProfileRow(it.name, it.username, it.userId, onProfile) }
+            OtterSectionHeader(stringResource(R.string.settings_section_general))
             OtterSettingsRow(stringResource(R.string.settings_invite), icon = Icons.Outlined.PersonAdd, onClick = onInvite)
             OtterSettingsRow(stringResource(R.string.settings_notifications), icon = Icons.Outlined.Notifications, onClick = onNotifications)
             OtterSettingsRow(stringResource(R.string.settings_appearance), subtitle = stringResource(appearanceLabel(ui.themeMode)),
                 icon = Icons.Outlined.Palette, onClick = onAppearance)
             OtterSettingsRow(stringResource(R.string.settings_photos), icon = Icons.Outlined.PhotoLibrary, onClick = onPhotos)
+            OtterSectionHeader(stringResource(R.string.settings_section_privacy))
             SecurityRows(ui.appLockOn, onAppLock, ui.screenSecure, onScreenSecure)
             SwitchRow(stringResource(R.string.settings_catalog_listed), stringResource(R.string.settings_catalog_listed_sub),
                 ui.catalogListed, onCatalogListed, icon = Icons.Outlined.TravelExplore)
+            OtterSectionHeader(stringResource(R.string.settings_section_data))
             // D168: a dot while the backup needs «Обновите защиту копии»; the backup screen then opens the dialog
             OtterSettingsRow(stringResource(R.string.settings_backup), icon = Icons.Outlined.CloudDone, onClick = onBackup,
                 dot = if (ui.backupNeedsUpdate) stringResource(R.string.reprotect_needed_cd) else null)
             OtterSettingsRow(stringResource(R.string.settings_phrase), icon = Icons.Outlined.Key, onClick = onPhrase)
-            val online = ui.connection as? ConnectionState.Online
-            // label and transport only (never the address); the row opens «Состояние сети» (D123)
-            OtterSettingsRow(stringResource(connectionLabel(ui.connection)), subtitle = online?.let { "${it.nodeLabel} · ${transportOf(it.url)}" },
-                icon = Icons.Outlined.Wifi, onClick = onNetwork)
+            OtterSectionHeader(stringResource(R.string.settings_section_calls))
             CallSettingsRows(ui.relayOnly, onRelayOnly, ui.fsiBlocked, onFsiFix = onFsiFix, saver = ui.saver, onSaver = onSaver)
+            OtterSectionHeader(stringResource(R.string.settings_section_network))
+            val online = ui.connection as? ConnectionState.Online
+            // title «Сеть», the status in the subtitle: label, node and transport only (never the address); opens «Состояние сети» (D123)
+            val status = stringResource(connectionLabel(ui.connection))
+            OtterSettingsRow(stringResource(R.string.settings_network),
+                subtitle = online?.let { "$status · ${it.nodeLabel} · ${transportOf(it.url)}" } ?: status,
+                icon = Icons.Outlined.Wifi, onClick = onNetwork)
             if (versionText.isNotEmpty()) VersionFooter(versionText)
         }
     }

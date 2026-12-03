@@ -3,6 +3,12 @@
     <string name="settings_title">Настройки</string>
     <string name="settings_invite">Пригласить в семью</string>
     <string name="settings_connection">Подключение</string>
+    <string name="settings_section_general">Общие</string>
+    <string name="settings_section_privacy">Приватность</string>
+    <string name="settings_section_data">Данные</string>
+    <string name="settings_section_calls">Звонки</string>
+    <string name="settings_section_network">Сеть</string>
+    <string name="settings_network">Сеть</string>
     <string name="settings_online">Подключено</string>
     <string name="settings_connecting">Подключаемся…</string>
     <string name="settings_offline">Нет подключения</string>
