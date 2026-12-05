@@ -30,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -192,9 +191,7 @@ fun NetworkStatusContent(
             Section(stringResource(R.string.network_battery))
             if (batteryRestricted) {
                 OtterSettingsRow(stringResource(R.string.network_battery_restricted), icon = Icons.Outlined.BatteryAlert)
-                TextButton(onClick = onBattery, modifier = Modifier.padding(horizontal = Dimens.s8)) {
-                    Text(stringResource(R.string.network_battery_fix))
-                }
+                OtterSettingsRow(stringResource(R.string.network_battery_unrestrict), icon = Icons.Outlined.BatterySaver, onClick = onBattery)
             } else {
                 OtterSettingsRow(stringResource(R.string.network_battery_ok), icon = Icons.Outlined.BatteryFull)
             }
@@ -231,7 +228,7 @@ private fun NowRow(u: NetworkStatusUi, time: TimeText) {
         }
         ConnectionState.Connecting -> OtterSettingsRow(stringResource(R.string.settings_connecting), icon = Icons.Outlined.Wifi)
         is ConnectionState.Waiting -> OtterSettingsRow(stringResource(R.string.network_waiting, time.seconds(c.retryAtMs)),
-            subtitle = maskIps(c.reason).ifBlank { null }, icon = Icons.Outlined.WifiOff)
+            subtitle = reasonText(c.reason)?.let { stringResource(it) } ?: maskIps(c.reason).ifBlank { null }, icon = Icons.Outlined.WifiOff)
         ConnectionState.Offline -> OtterSettingsRow(stringResource(R.string.settings_offline), icon = Icons.Outlined.WifiOff)
     }
 }

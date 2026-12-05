@@ -12,7 +12,12 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // Roborazzi screenshots (test-only): always recorded into build/, which git ignores
-        unitTests.all { it.systemProperty("roborazzi.test.record", "true") }
+        unitTests.all {
+            it.systemProperty("roborazzi.test.record", "true")
+            // EmptyStateIconTest scans feature sources: re-run (never cache) when they change
+            it.inputs.files(fileTree("../../feature") { include("*/src/main/**/*.kt") }).withPropertyName("featureSources")
+                .withPathSensitivity(PathSensitivity.RELATIVE)
+        }
     }
 }
 kotlin { jvmToolchain(21) }

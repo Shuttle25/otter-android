@@ -320,7 +320,7 @@ class ContactProfileTest {
     @Test fun cardAndRowsOpenTabs() {
         val opened = mutableListOf<MediaTab>()
         show({ full }, onMedia = { opened += it })
-        compose.onNodeWithText("Медиа, файлы и ссылки · 6").performClick()
+        compose.onNodeWithText("Медиа, файлы и ссылки").performClick()
         compose.onNodeWithText("Фото").assertExists()
         compose.onNodeWithText("Ссылки").assertExists()
         compose.onNodeWithText("Места").assertDoesNotExist()

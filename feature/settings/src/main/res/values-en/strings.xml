@@ -3,6 +3,12 @@
     <string name="settings_title">Settings</string>
     <string name="settings_invite">Invite to the family</string>
     <string name="settings_connection">Connection</string>
+    <string name="settings_section_general">General</string>
+    <string name="settings_section_privacy">Privacy</string>
+    <string name="settings_section_data">Data</string>
+    <string name="settings_section_calls">Calls</string>
+    <string name="settings_section_network">Network</string>
+    <string name="settings_network">Network</string>
     <string name="settings_online">Connected</string>
     <string name="settings_connecting">Connecting…</string>
     <string name="settings_offline">No connection</string>
@@ -34,7 +40,7 @@
     <string name="photos_save_sub">New photos from chats</string>
     <string name="photos_cache">Temporary files</string>
     <string name="photos_cache_clear">Clear</string>
-    <string name="photos_cache_note">Photos in chats are kept</string>
+    <string name="photos_cache_sub">%1$s · photos in chats are kept</string>
     <string name="photos_stored">Photos on this phone</string>
     <string name="settings_backup">Backup</string>
     <string name="backup_title">Backup</string>
@@ -71,8 +77,9 @@
     <!-- notifications (M5, D61/D62) -->
     <string name="settings_notifications_section">Notifications</string>
     <string name="settings_notifications">Notifications</string>
+    <string name="notif_status_on">Working</string>
+    <string name="notif_status_off">Unavailable</string>
     <string name="notif_mode_fast">Fast notifications</string>
-    <string name="notif_mode_fast_hint">Delivered via Google, almost immediately</string>
     <string name="notif_mode_saver">Battery saver</string>
     <string name="notif_mode_saver_hint">Checking every 15 minutes: Google services are unavailable or not responding</string>
     <string name="notif_show">Show notifications</string>
@@ -143,7 +150,7 @@
     <string name="network_no_wake">No wake-ups through Google yet</string>
     <string name="network_battery">Battery</string>
     <string name="network_battery_restricted">Android may delay Otter notifications</string>
-    <string name="network_battery_fix">Don\'t restrict Otter</string>
+    <string name="network_battery_unrestrict">Don\'t restrict Otter</string>
     <string name="network_battery_ok">No restrictions</string>
     <string name="network_autostart">Autostart and background</string>
     <string name="network_autostart_hint">For phones that close apps in the background on their own</string>
@@ -155,6 +162,7 @@
     <string name="settings_phrase">Recovery phrase</string>
     <string name="phrase_warning">Never show these words to anyone. Whoever knows them owns the account.</string>
     <string name="phrase_need_lock">First turn on the phone\'s screen lock or the Otter lock</string>
+    <string name="phrase_enable_lock">Turn on Otter lock</string>
     <string name="phrase_auth_title">Confirm it\'s you</string>
     <string name="phrase_show">Show the words</string>
     <string name="phrase_enter_pin">Enter the Otter PIN</string>
@@ -169,4 +177,12 @@
     <string name="profile_photo_saved">Photo updated</string>
     <string name="profile_photo_failed">Couldn\'t save the photo</string>
     <string name="profile_photo_cd">Profile photo</string>
+    <string name="network_reason_unreachable">Node unreachable</string>
+    <string name="network_reason_refused">Connection refused</string>
+    <string name="network_reason_timeout">No answer</string>
+    <string name="network_reason_tls">Secure connection failed</string>
+    <string name="network_reason_limit_frame">Oversized message from node</string>
+    <string name="network_reason_limit_http">Bad answer from node</string>
+    <string name="network_reason_no_endpoints">No node addresses</string>
+    <string name="network_reason_lost">Connection lost</string>
 </resources>

@@ -5,6 +5,27 @@ Design decisions are numbered `Dnnn` in [otter-docs](https://github.com/Shuttle2
 milestones are in `09-roadmap.md`. The matching node changes are in
 [otter-server/CHANGELOG.md](https://github.com/Shuttle25/otter-server/blob/main/CHANGELOG.md).
 
+## 0.21.0 (25) — 2026-12-03 — M18 design polish (server unchanged)
+
+- Colours (D170): every colour role of the theme now comes from Otter's palette, so menus, dialogs, bottom sheets,
+  switch tracks, the pin strip and the «Приложение устарело» banner no longer show Material's default lilac, in
+  light and dark.
+- Settings: section headers «Общие», «Приватность», «Данные», «Звонки», «Сеть»; the network row is titled «Сеть» and
+  shows the connection state under it. «Состояние сети» shows readable reasons instead of English codes, and
+  «Не ограничивать Otter» is a normal row with a chevron.
+- Message menu: opens at the pressed message (below it, or above when there is no room), the message is highlighted
+  while the menu is open, and every item has an icon.
+- «Быстрые уведомления» is a status row («Работают» / «Недоступны»): no ripple, no chevron. «Фото и память»:
+  «Сохранять в галерею» is a normal switch row, sizes are subtitles.
+- «Блокировка приложения», «Резервная копия», «Фраза восстановления» and the invite error share one layout (icon, text,
+  full-width button). The phrase screen offers «Включить блокировку Otter» and shows the phrase when you come back.
+- Titles match the row that opens them («Пригласить в семью», «Медиа, файлы и ссылки»); counts in the contact profile
+  are on the right. One search field, with a magnifier, in New chat, New group and Add members.
+- Call screen: short captions under the buttons («Микрофон», «Завершить», «Динамик», «Камера», «Экономия»,
+  «Повернуть»), readable over video in the light theme too; a data-saver icon.
+- Empty lists (photos, files, links, places, pinned messages, no people) show a small icon above the text.
+- Room unchanged (v15); no server change (server 0.14.0).
+
 ## 0.20.0 (24) — 2026-12-01 — M17 security pass (server 0.14.0)
 
 - Signed prekey rotation (D163): every 7 days the phone makes a new signed prekey and a new Kyber prekey and publishes

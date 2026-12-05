@@ -65,7 +65,7 @@ class PhotoStorageTest {
         }
         compose.onNodeWithText("Автозагрузка фото").assertExists()
         compose.onNodeWithText("Только по Wi-Fi").assertExists()
-        compose.onNodeWithText("Фото в чатах не удаляются").assertExists()
+        compose.onNodeWithText("фото в чатах не удаляются", substring = true).assertExists()
         compose.onNodeWithText("Фото на телефоне").assertExists()
         compose.onNodeWithText("Сохранять в галерею").assertExists()
         compose.onNodeWithText("Вручную").performClick()

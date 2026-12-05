@@ -3,6 +3,12 @@
     <string name="settings_title">Настройки</string>
     <string name="settings_invite">Пригласить в семью</string>
     <string name="settings_connection">Подключение</string>
+    <string name="settings_section_general">Общие</string>
+    <string name="settings_section_privacy">Приватность</string>
+    <string name="settings_section_data">Данные</string>
+    <string name="settings_section_calls">Звонки</string>
+    <string name="settings_section_network">Сеть</string>
+    <string name="settings_network">Сеть</string>
     <string name="settings_online">Подключено</string>
     <string name="settings_connecting">Подключаемся…</string>
     <string name="settings_offline">Нет подключения</string>
@@ -34,7 +40,7 @@
     <string name="photos_save_sub">Новые фото из чатов</string>
     <string name="photos_cache">Временные файлы</string>
     <string name="photos_cache_clear">Очистить</string>
-    <string name="photos_cache_note">Фото в чатах не удаляются</string>
+    <string name="photos_cache_sub">%1$s · фото в чатах не удаляются</string>
     <string name="photos_stored">Фото на телефоне</string>
     <string name="settings_backup">Резервная копия</string>
     <string name="backup_title">Резервная копия</string>
@@ -71,8 +77,9 @@
     <!-- notifications (M5, D61/D62) -->
     <string name="settings_notifications_section">Уведомления</string>
     <string name="settings_notifications">Уведомления</string>
+    <string name="notif_status_on">Работают</string>
+    <string name="notif_status_off">Недоступны</string>
     <string name="notif_mode_fast">Быстрые уведомления</string>
-    <string name="notif_mode_fast_hint">Приходят через Google, почти сразу</string>
     <string name="notif_mode_saver">Экономия батареи</string>
     <string name="notif_mode_saver_hint">Проверяем каждые 15 минут: сервисы Google недоступны или не отвечают</string>
     <string name="notif_show">Показывать уведомления</string>
@@ -143,7 +150,7 @@
     <string name="network_no_wake">Пробуждений через Google ещё не было</string>
     <string name="network_battery">Батарея</string>
     <string name="network_battery_restricted">Android может задерживать уведомления Otter</string>
-    <string name="network_battery_fix">Не ограничивать Otter</string>
+    <string name="network_battery_unrestrict">Не ограничивать Otter</string>
     <string name="network_battery_ok">Ограничений нет</string>
     <string name="network_autostart">Автозапуск и фон</string>
     <string name="network_autostart_hint">Для телефонов, которые сами закрывают приложения в фоне</string>
@@ -155,6 +162,7 @@
     <string name="settings_phrase">Фраза восстановления</string>
     <string name="phrase_warning">Никому не показывайте эти слова. Кто их знает — тот владеет аккаунтом.</string>
     <string name="phrase_need_lock">Сначала включите блокировку экрана телефона или блокировку Otter</string>
+    <string name="phrase_enable_lock">Включить блокировку Otter</string>
     <string name="phrase_auth_title">Подтвердите, что это вы</string>
     <string name="phrase_show">Показать слова</string>
     <string name="phrase_enter_pin">Введите PIN Otter</string>
@@ -169,4 +177,12 @@
     <string name="profile_photo_saved">Фото обновлено</string>
     <string name="profile_photo_failed">Не удалось сохранить фото</string>
     <string name="profile_photo_cd">Фото профиля</string>
+    <string name="network_reason_unreachable">Узел недоступен</string>
+    <string name="network_reason_refused">Узел отклонил соединение</string>
+    <string name="network_reason_timeout">Нет ответа</string>
+    <string name="network_reason_tls">Ошибка защищённого соединения</string>
+    <string name="network_reason_limit_frame">Слишком большое сообщение от узла</string>
+    <string name="network_reason_limit_http">Неверный ответ узла</string>
+    <string name="network_reason_no_endpoints">Нет адресов узлов</string>
+    <string name="network_reason_lost">Соединение потеряно</string>
 </resources>

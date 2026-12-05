@@ -9,21 +9,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonSearch
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,9 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ottermsg.core.data.directory.UsernameLookup
@@ -47,6 +41,7 @@ import app.ottermsg.core.ui.components.OtterAvatar
 import app.ottermsg.core.ui.components.PersonCard
 import app.ottermsg.core.ui.components.LeadingSlot
 import app.ottermsg.core.ui.components.OtterEmptyState
+import app.ottermsg.core.ui.components.OtterSearchField
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.theme.Dimens
 
@@ -81,14 +76,8 @@ internal fun NewChatScreen(
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
         topBar = { OtterTopBar(stringResource(R.string.newchat_title), onBack = onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            OutlinedTextField(query, onQuery, singleLine = true,
-                // D160 item 15: one line with an ellipsis, even at a large font on a narrow phone
-                label = { Text(stringResource(R.string.newchat_search), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("newchat_search_label")) },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { if (offer != null && !searching) onFind() }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8))
+            OtterSearchField(query, onQuery, stringResource(R.string.newchat_search), keyboardType = KeyboardType.Ascii,
+                onSearch = { if (offer != null && !searching) onFind() })
             lookupMessage(failed)?.let {
                 Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = Dimens.screenGutter).semantics { liveRegion = LiveRegionMode.Polite })
@@ -121,7 +110,7 @@ internal fun NewChatScreen(
                     }
                 }
             }
-            if (empty) OtterEmptyState(stringResource(R.string.newchat_empty), Modifier.weight(1f))
+            if (empty) OtterEmptyState(stringResource(R.string.newchat_empty), Modifier.weight(1f), icon = Icons.Outlined.PersonSearch)
         }
     }
 }

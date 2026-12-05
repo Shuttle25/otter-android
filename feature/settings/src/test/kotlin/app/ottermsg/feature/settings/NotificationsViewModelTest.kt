@@ -70,7 +70,7 @@ class NotificationsViewModelTest {
             OtterTheme { NotificationsScreen(NotificationsUi(PushMode.FAST, true), systemOn = true, {}, {}, {}) }
         }
         compose.onNodeWithText("Быстрые уведомления").assertExists()
-        compose.onNodeWithText("Приходят через Google, почти сразу").assertExists()
+        compose.onNodeWithText("Работают", substring = true).assertExists()
         compose.onNodeWithText("Уведомления запрещены в настройках Android").assertDoesNotExist()
     }
 

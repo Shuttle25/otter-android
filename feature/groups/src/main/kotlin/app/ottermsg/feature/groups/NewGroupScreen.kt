@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ottermsg.core.ui.components.OtterAvatar
+import app.ottermsg.core.ui.components.OtterSearchField
 import app.ottermsg.core.ui.components.OtterTopBar
 import app.ottermsg.core.ui.theme.Dimens
 
@@ -86,8 +87,7 @@ fun NewGroupScreen(
                 Text(stringResource(R.string.newgroup_members, ui.selectedCount), style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = Dimens.screenGutter, end = Dimens.screenGutter, top = Dimens.s16))
-                OutlinedTextField(ui.query, onQuery, label = { Text(stringResource(R.string.newgroup_search)) }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8))
+                OtterSearchField(ui.query, onQuery, stringResource(R.string.newgroup_search))
             }
             items(ui.contacts, key = { it.id.contentHashCode() }) { c -> PickRow(c, onToggle) }
         }

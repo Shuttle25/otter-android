@@ -33,9 +33,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
@@ -216,13 +218,13 @@ fun SharedMediaScreen(
                 MediaTab.FILES -> FilesTab(files, query, fileList, actions.onQuery) { r ->
                     tapFile(r.item.localId, r.file?.name, r.file?.state, r.file?.risky == true, r.item.outgoing, r.sender)
                 }
-                MediaTab.LINKS -> RowsTab(links, linkList, R.string.media_empty_links, key = { i, r -> "l${r.item.localId}:$i" }) { r ->
+                MediaTab.LINKS -> RowsTab(links, linkList, R.string.media_empty_links, Icons.Outlined.Link, key = { i, r -> "l${r.item.localId}:$i" }) { r ->
                     LinkRowView(r) {
                         val url = r.item.url
                         if (url != null) actions.onOpenUrl(url) else r.item.username?.let(actions.onUsername)
                     }
                 }
-                MediaTab.PLACES -> RowsTab(places, placeList, R.string.media_empty_places, key = { _, r -> r.item.localId }) { r -> PlaceRowView(r) { actions.onOpenPlace(r.focus) } }
+                MediaTab.PLACES -> RowsTab(places, placeList, R.string.media_empty_places, Icons.Outlined.Place, key = { _, r -> r.item.localId }) { r -> PlaceRowView(r) { actions.onOpenPlace(r.focus) } }
             }
         }
     }
@@ -246,7 +248,7 @@ private fun MonthHeader(title: String) {
 }
 
 @Composable
-private fun Empty(text: Int) = OtterEmptyState(stringResource(text), Modifier.fillMaxSize())
+private fun Empty(text: Int, icon: ImageVector) = OtterEmptyState(stringResource(text), Modifier.fillMaxSize(), icon = icon)
 
 private val TILE_GAP = 2.dp
 
@@ -254,7 +256,7 @@ private val TILE_GAP = 2.dp
 @Composable
 private fun PhotosTab(sections: List<Section<PhotoCell>>?, state: LazyGridState, thumbs: ThumbLoader, onTap: (PhotoCell) -> Unit) {
     if (sections == null) return
-    if (sections.isEmpty()) { Empty(R.string.media_empty_photos); return }
+    if (sections.isEmpty()) { Empty(R.string.media_empty_photos, Icons.Outlined.PhotoLibrary); return }
     LazyVerticalGrid(GridCells.Fixed(3), state = state, modifier = Modifier.fillMaxSize().testTag("media_photos"),
         horizontalArrangement = Arrangement.spacedBy(TILE_GAP), verticalArrangement = Arrangement.spacedBy(TILE_GAP),
         contentPadding = PaddingValues(bottom = Dimens.s16)) {
@@ -301,7 +303,7 @@ private fun PhotoTile(c: PhotoCell, thumbs: ThumbLoader, onClick: () -> Unit) {
 @Composable
 private fun FilesTab(sections: List<Section<FileRow>>?, query: String, state: LazyListState, onQuery: (String) -> Unit, onTap: (FileRow) -> Unit) {
     if (sections == null) return
-    if (sections.isEmpty() && query.isEmpty()) { Empty(R.string.media_empty_files); return }
+    if (sections.isEmpty() && query.isEmpty()) { Empty(R.string.media_empty_files, Icons.Outlined.Description); return }
     LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = Dimens.s16)) {
         item(key = "search") {
             OutlinedTextField(query, onQuery, singleLine = true, label = { Text(stringResource(R.string.media_search)) },
@@ -325,9 +327,9 @@ private fun <T> LazyListScope.sections(sections: List<Section<T>>, key: (Int, T)
 }
 
 @Composable
-private fun <T> RowsTab(sections: List<Section<T>>?, state: LazyListState, empty: Int, key: (Int, T) -> Any, row: @Composable (T) -> Unit) {
+private fun <T> RowsTab(sections: List<Section<T>>?, state: LazyListState, empty: Int, emptyIcon: ImageVector, key: (Int, T) -> Any, row: @Composable (T) -> Unit) {
     if (sections == null) return
-    if (sections.isEmpty()) { Empty(empty); return }
+    if (sections.isEmpty()) { Empty(empty, emptyIcon); return }
     LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = Dimens.s16)) { sections(sections, key, row) }
 }
 

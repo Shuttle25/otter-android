@@ -432,7 +432,7 @@ class SharedMediaScreenTest {
 
     @Test fun startTabAndSwitching() {
         show(MediaTab.FILES)
-        compose.onNodeWithText("Вложения").assertExists()
+        compose.onNodeWithText("Медиа, файлы и ссылки").assertExists()
         compose.onNodeWithText("Семья").assertExists()
         compose.onNodeWithText("Поиск по названию").assertExists()
         compose.onNodeWithText("Ссылки").performClick()

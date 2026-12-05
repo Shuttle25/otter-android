@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -38,20 +39,22 @@ import app.ottermsg.core.ui.theme.Dimens
 class MediaPreview(val key: Long, val image: ImageBitmap?, val file: Boolean = false)
 
 /**
- * D149: «Медиа, файлы и ссылки · N» with up to 4 newest previews (contact profile, group info). Stateless: the caller
+ * D149: «Медиа, файлы и ссылки» and the count N with up to 4 newest previews (contact profile, group info). Stateless: the caller
  * loads the previews. One target (tiles are decorative).
  */
 @Composable
 fun MediaSummaryCard(title: String, count: Int, previews: List<MediaPreview>, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val label = "$title · $count"
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.cardRadius), color = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.clickable(role = Role.Button, onClick = onClick).padding(Dimens.s16),
             verticalArrangement = Arrangement.spacedBy(Dimens.s12),
         ) {
             Row(Modifier.fillMaxWidth().heightIn(min = Dimens.icon), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                // M18 F11: the count is trailing text, like the «Места» row below
+                Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(Dimens.s4))
+                TrailingChevron()
             }
             if (previews.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s8)) {
                 for (i in 0 until PREVIEWS) {

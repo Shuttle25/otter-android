@@ -30,7 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Settings is one plain list without section headers (owner 2026-11-16): rows in the guide's order (§10, D124), the
+/** Settings rows in the binding order under five section headers (D170), the
  *  version footer last; the new rows open their screens. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "ru")
@@ -40,18 +40,18 @@ class SettingsOrderTest {
     private fun vm(theme: Int = 0) = SettingsViewModel(MutableStateFlow(null), MutableStateFlow(ConnectionState.Connecting),
         emptyFlow(), {}, themeMode = flowOf(theme))
 
-    @Test fun noSectionHeadersRowsInOrderFooterLast() {
+    @Test fun rowsInOrderFooterLast() {
         compose.setContent { OtterTheme { SettingsRoute(onBack = {}, onInvite = {}, onProfile = {}, versionText = "Otter 0.10.1 (abc1234)", vm = vm()) } }
         fun title(n: SemanticsNode) = n.config.getOrNull(SemanticsProperties.Text)!!.joinToString("") { it.text }
-        // the only heading is the top bar's «Настройки»
-        assertEquals(listOf("Настройки"), compose.onAllNodes(isHeading(), useUnmergedTree = true).fetchSemanticsNodes().map(::title))
+        // the top bar's «Настройки» and the five section headers (D170)
+        assertEquals(listOf("Настройки", "Общие", "Приватность", "Данные", "Звонки", "Сеть"), compose.onAllNodes(isHeading(), useUnmergedTree = true).fetchSemanticsNodes().sortedBy { it.positionInRoot.y }.map(::title))
         for (gone in listOf("Профиль", "Семья", "Безопасность", "Подключение"))
             compose.onNodeWithText(gone, useUnmergedTree = true).assertDoesNotExist()
         // these are row titles now, no longer also section headers
         for (row in listOf("Уведомления", "Оформление", "Фото и память"))
             compose.onAllNodesWithText(row, useUnmergedTree = true).assertCountEquals(1)
         val rows = listOf("Пригласить в семью", "Уведомления", "Оформление", "Фото и память", "Блокировка приложения",
-            "Запрет скриншотов", "Показывать меня в каталоге сети", "Резервная копия", "Фраза восстановления", "Подключаемся…", "Звонки только через сервер",
+            "Запрет скриншотов", "Показывать меня в каталоге сети", "Резервная копия", "Фраза восстановления", "Звонки только через сервер", "Подключаемся…",
             "Otter 0.10.1 (abc1234)")
         val ys = rows.map { compose.onNodeWithText(it, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y }
         assertEquals(rows, rows.zip(ys).sortedBy { it.second }.map { it.first })

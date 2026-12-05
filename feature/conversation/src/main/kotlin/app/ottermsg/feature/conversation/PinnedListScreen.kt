@@ -105,7 +105,7 @@ fun PinnedListScreen(
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
         topBar = { OtterTopBar(stringResource(R.string.pins_title), onBack = onBack) }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (ui.loaded && ui.pins.isEmpty()) OtterEmptyState(stringResource(R.string.pins_empty))
+            if (ui.loaded && ui.pins.isEmpty()) OtterEmptyState(stringResource(R.string.pins_empty), icon = Icons.Outlined.PushPin)
             LazyColumn(Modifier.fillMaxSize()) {
                 items(ui.pins, key = { it.localId }) { p ->
                     Row(Modifier.fillMaxWidth().heightIn(min = Dimens.settingsRowMin), verticalAlignment = Alignment.CenterVertically) {

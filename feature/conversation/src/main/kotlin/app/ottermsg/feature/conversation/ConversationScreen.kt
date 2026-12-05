@@ -35,9 +35,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarResult
 import app.ottermsg.core.data.calls.CallNotice
@@ -55,6 +62,7 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.derivedStateOf
@@ -71,6 +79,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -363,7 +373,8 @@ fun ConversationScreen(
     val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
     var newWhileAway by remember { mutableIntStateOf(0) }
     var lastSeenIncoming by remember { mutableStateOf(ui.lastIncomingId) }
-    var menuFor by remember { mutableStateOf<MessageUi?>(null) }
+    // F5: the message whose long-press menu is open; its row is highlighted until every dismiss path clears it
+    var menuFor by remember { mutableStateOf<Long?>(null) }
     var confirmDelete by remember { mutableStateOf<MessageUi?>(null) }
     // survives rotation: the id, name and sender as primitives
     var riskyId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
@@ -415,6 +426,8 @@ fun ConversationScreen(
         }
     }
     val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    // F5: the row whose menu is open, full width behind the bubble
+    val menuRowColor = MaterialTheme.colorScheme.primary.copy(alpha = MENU_ROW_ALPHA)
     val res = LocalContext.current.resources
 
     Scaffold(
@@ -464,7 +477,9 @@ fun ConversationScreen(
                     val flash by androidx.compose.animation.animateColorAsState(
                         if (item is ConversationItem.Bubble && item.message.localId == highlight) highlightColor
                         else androidx.compose.ui.graphics.Color.Transparent, label = "highlight")
-                    Box(Modifier.background(flash)) {
+                    val menuOpen = item is ConversationItem.Bubble && item.message.localId == menuFor
+                    Box(Modifier.fillMaxWidth().background(if (menuOpen) menuRowColor else flash)
+                        .then(if (menuOpen) Modifier.semantics { selected = true } else Modifier)) {
                     when (item) {
                         is ConversationItem.DateChip -> DateChip(item.date)
                         is ConversationItem.Bubble -> if (item.message.pinLine != null) {
@@ -489,16 +504,17 @@ fun ConversationScreen(
                             val u = m.news.update.takeIf { m.news.hasUpdate() && it.versionCode > update.installedCode }
                             NewsBubble(m, newsText, item.firstInGroup,
                                 slot = { if (u != null) UpdateRow(u.versionName, update.state) { update.onUpdate(u) } },
-                                onLongPress = { menuFor = m },
+                                onLongPress = { menuFor = m.localId },
                                 actions = buildList {
                                     add(CustomAccessibilityAction(copyLabel) { clipboard.setText(AnnotatedString(newsText)); true })
                                     pinAction(m)?.let { (label, act) -> add(CustomAccessibilityAction(label) { act(); true }) }
                                 },
                                 menu = {
-                                    AnchoredMenu(expanded = menuFor?.localId == m.localId, alignEnd = false,
+                                    if (menuFor == m.localId) DisposableEffect(m.localId) { onDispose { if (menuFor == m.localId) menuFor = null } }
+                                    AnchoredMenu(expanded = menuFor == m.localId, alignEnd = false,
                                         actions = buildList {
-                                            add(MenuAction(copyLabel) { clipboard.setText(AnnotatedString(newsText)) })
-                                            pinAction(m)?.let { (label, act) -> add(MenuAction(label, act)) }
+                                            add(MenuAction(copyLabel, Icons.Outlined.ContentCopy) { clipboard.setText(AnnotatedString(newsText)) })
+                                            pinAction(m)?.let { (label, act) -> add(MenuAction(label, Icons.Outlined.PushPin, onClick = act)) }
                                         },
                                         onDismiss = { menuFor = null })
                                 })
@@ -522,13 +538,13 @@ fun ConversationScreen(
                             val retryFile = { if (m.outgoing) onRetry(m.localId) else files.onDownload(m.localId) }
                             MessageBubble(
                                 m, item.firstInGroup,
-                                onLongPress = { menuFor = m },
+                                onLongPress = { menuFor = m.localId },
                                 file = file,
                                 fileButtons = FileButtons(onDownload = { files.onDownload(m.localId) }, onCancel = { files.onCancel(m.localId) },
                                     onRetry = retryFile),
                                 onTap = {
                                     when {
-                                        failed -> menuFor = m
+                                        failed -> menuFor = m.localId
                                         file != null -> when (fileTap(file.state)) {
                                             FileTap.OPEN -> openFile()
                                             FileTap.DOWNLOAD -> files.onDownload(m.localId)
@@ -557,19 +573,21 @@ fun ConversationScreen(
                                     add(CustomAccessibilityAction(deleteLabel) { confirmDelete = m; true })
                                 },
                                 menu = {
+                                    if (menuFor == m.localId) DisposableEffect(m.localId) { onDispose { if (menuFor == m.localId) menuFor = null } }
                                     AnchoredMenu(
-                                        expanded = menuFor?.localId == m.localId, alignEnd = m.outgoing,
+                                        expanded = menuFor == m.localId, alignEnd = m.outgoing,
                                         actions = buildList {
-                                            if (canRetry) add(MenuAction(retryLabel) { onRetry(m.localId) })
-                                            if (photoReady) add(MenuAction(saveLabel) { photoActions.onSave(m.localId) })
+                                            // F5: every row has an icon (D170); delete is the one destructive row
+                                            if (canRetry) add(MenuAction(retryLabel, Icons.Outlined.Refresh) { onRetry(m.localId) })
+                                            if (photoReady) add(MenuAction(saveLabel, Icons.Outlined.Download) { photoActions.onSave(m.localId) })
                                             if (fileReady && file != null) {
-                                                add(MenuAction(saveDownloadsLabel) { files.onSave(m.localId) })
-                                                add(MenuAction(shareLabel) { files.onShare(m.localId, file.name) })
+                                                add(MenuAction(saveDownloadsLabel, Icons.Outlined.Download) { files.onSave(m.localId) })
+                                                add(MenuAction(shareLabel, Icons.Outlined.Share) { files.onShare(m.localId, file.name) })
                                             }
-                                            if (canCopy) add(MenuAction(copyLabel) { clipboard.setText(AnnotatedString(m.text)) })
-                                            pinAction(m)?.let { (label, act) -> add(MenuAction(label, act)) }
-                                            if (ui.isGroup && m.outgoing) add(MenuAction(infoLabel) { onMessageInfo(m.localId) })
-                                            add(MenuAction(deleteLabel) { confirmDelete = m })
+                                            if (canCopy) add(MenuAction(copyLabel, Icons.Outlined.ContentCopy) { clipboard.setText(AnnotatedString(m.text)) })
+                                            pinAction(m)?.let { (label, act) -> add(MenuAction(label, Icons.Outlined.PushPin, onClick = act)) }
+                                            if (ui.isGroup && m.outgoing) add(MenuAction(infoLabel, Icons.Outlined.Info) { onMessageInfo(m.localId) })
+                                            add(MenuAction(deleteLabel, Icons.Outlined.Delete, destructive = true) { confirmDelete = m })
                                         },
                                         onDismiss = { menuFor = null },
                                     )
@@ -617,6 +635,9 @@ fun ConversationScreen(
 
 /** D161: how long a focused message stays highlighted. */
 private const val HIGHLIGHT_MS = 1_500L
+
+/** F5 (D170): the long-pressed message's row while its menu is open — `primary` at 12 %. */
+private const val MENU_ROW_ALPHA = 0.12f
 
 /** Calm notice instead of the composer once we are no longer a member of the group. */
 @Composable
